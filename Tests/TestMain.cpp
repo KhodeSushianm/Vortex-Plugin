@@ -2,11 +2,16 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
+#include "Adapters/JuceFileDecoder.h"
+#include "Adapters/RubberBandStretcher.h"
+#include "Core/LoopExporter.h"
+#include "Core/OfflineEngine.h"
 #include "Core/OfflineStretch.h"
 #include "Core/TempoMath.h"
 #include "Core/TestTone.h"
 #include "Core/WavExport.h"
 
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -29,6 +34,12 @@ void check (bool condition, const juce::String& what)
     {
         std::cout << "  [ ok ] " << what << std::endl;
     }
+}
+
+/** Same check, with an engine/decoder error string appended when it fails. */
+void check (bool condition, const juce::String& what, const std::string& detail)
+{
+    check (condition, detail.empty() ? what : what + "  [" + juce::String (detail) + "]");
 }
 
 juce::AudioBuffer<float> makeSine (double sampleRate, double seconds, double freq, float amp, int channels)
@@ -63,7 +74,7 @@ double rms (const juce::AudioBuffer<float>& b, int start, int count)
     return std::sqrt (sum / static_cast<double> (count));
 }
 
-double estimateFrequencyByZeroCrossings (const juce::AudioBuffer<float>& b, int start, int count)
+double estimateFrequencyByZeroCrossings (const juce::AudioBuffer<float>& b, double sampleRate, int start, int count)
 {
     start = juce::jlimit (0, b.getNumSamples() - 2, start);
     count = juce::jmin (count, b.getNumSamples() - start);
@@ -75,7 +86,7 @@ double estimateFrequencyByZeroCrossings (const juce::AudioBuffer<float>& b, int 
         if ((d[i - 1] <= 0.0f && d[i] > 0.0f) || (d[i - 1] >= 0.0f && d[i] < 0.0f))
             ++crossings;
 
-    const double seconds = static_cast<double> (count) / 48000.0;
+    const double seconds = static_cast<double> (count) / sampleRate;
     return (crossings / 2.0) / seconds;
 }
 
@@ -143,7 +154,7 @@ void testOfflineStretch()
         check (rms (out, 12000, 48000) > 0.15, "stretched output keeps energy");
 
         // Stretched 440 Hz tone should still be ~440 Hz, not shifted.
-        const double f = estimateFrequencyByZeroCrossings (out, 12000, 48000);
+        const double f = estimateFrequencyByZeroCrossings (out, 48000.0, 12000, 48000);
         check (std::abs (f - 440.0) < 20.0, "time stretch does not shift pitch (~440 Hz)");
     }
 
@@ -163,7 +174,7 @@ void testOfflineStretch()
                                          StretchQuality::Finer, false);
 
         check (out.getNumSamples() == 96000, "pitch shift keeps exact length");
-        const double f = estimateFrequencyByZeroCrossings (out, 24000, 48000);
+        const double f = estimateFrequencyByZeroCrossings (out, 48000.0, 24000, 48000);
         check (std::abs (f - 880.0) < 25.0, "pitch +12 semitones moves 440 Hz to ~880 Hz");
         check (rms (out, 24000, 48000) > 0.15, "pitch-shifted output keeps energy");
     }
@@ -224,6 +235,91 @@ void testWavExport()
     file.deleteFile();
 }
 
+
+void testOfflineEngineWithRubberBand()
+{
+    std::cout << "OfflineEngine (Rubber Band + JUCE decoder)" << std::endl;
+
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                         .getChildFile ("vortex_engine_test");
+    dir.deleteRecursively();
+    dir.createDirectory();
+
+    const auto sourceFile = dir.getChildFile ("click_120.wav");
+    const auto click = vortex::audio::renderClickLoop (2, 120.0, 48000.0, 4);
+
+    check (vortex::io::writeWav24 (sourceFile, click, 48000.0), "engine fixture is written");
+
+    vortex::adapters::JuceFileDecoder decoder;
+    vortex::adapters::RubberBandClipStretcher stretcher;
+    vortex::engine::OfflineEngine engine (decoder, stretcher);
+
+    vortex::engine::EngineRequest request;
+    request.inputPath = sourceFile.getFullPathName().toStdString();
+    request.loopSettings.bars = 2;
+    request.loopSettings.slicesPerBar = 4;
+    request.loopSettings.targetBpm = 120.0;
+
+    const auto result = engine.run (request);
+
+    check (result.ok, "engine run succeeds", result.error);
+
+    if (result.ok)
+    {
+        check (std::abs (result.analysis.bpm - 120.0) < 1.5, "engine detects 120 BPM");
+        check (result.analysis.valid, "analysis is valid");
+        check (result.loopAudio.numFrames() == 192000, "2-bar loop is exactly 192000 frames at 48 kHz");
+        check (result.plan.sliceCount == 8, "2 bars x 4 slices = 8 slices");
+        check (std::abs (result.plan.timeRatio - 1.0) < 0.02, "same tempo => ratio 1.0");
+        check (result.loopAudio.numChannels() == 2, "stereo is preserved through Rubber Band");
+        check (vortex::clipPeak (result.loopAudio) > 0.05f, "rendered loop contains audio");
+
+        // Export and read it back with JUCE, the same path the editor uses.
+        vortex::io::ExportSettings exportSettings;
+        exportSettings.directory = dir.getFullPathName().toStdString();
+        exportSettings.baseName = "Click Test";
+
+        vortex::io::ExportResult exportResult;
+        std::string error;
+
+        check (vortex::io::exportLoop (result.loopAudio, result.plan, result.analysis.key, exportSettings, exportResult, &error),
+               "engine output exports to WAV", error);
+
+        const juce::File exported (juce::String (exportResult.loopPath));
+        check (exported.existsAsFile() && exported.getSize() > 1024, "exported file exists with content");
+
+        juce::WavAudioFormat format;
+        std::unique_ptr<juce::AudioFormatReader> reader (
+            format.createReaderFor (exported.createInputStream().release(), true));
+
+        if (reader != nullptr)
+        {
+            check (reader->sampleRate == 48000.0, "exported sample rate is 48 kHz");
+            check (reader->numChannels == 2, "exported channel count is 2");
+            check (reader->bitsPerSample == 24, "exported bit depth is 24");
+            check (reader->lengthInSamples == 192000, "exported length matches the loop");
+        }
+        else
+        {
+            check (false, "exported file can be read back");
+        }
+
+        // A 2-bar source asked for 4 bars must be tiled, not rejected.
+        request.loopSettings.bars = 4;
+        const auto tiled = engine.run (request);
+
+        check (tiled.ok && tiled.plan.tiled, "short source is tiled into a longer loop", tiled.error);
+        check (tiled.ok && tiled.loopAudio.numFrames() == 384000, "4-bar loop is 384000 frames");
+    }
+
+    // Cancellation must not leave a partial result behind.
+    std::atomic<bool> cancel { true };
+    const auto cancelled = engine.run (request, {}, &cancel);
+    check (! cancelled.ok && cancelled.error == "cancelled", "engine honours cancellation");
+
+    dir.deleteRecursively();
+}
+
 } // namespace
 
 int main()
@@ -234,6 +330,7 @@ int main()
     testClickLoop();
     testWavExport();
     testOfflineStretch();
+    testOfflineEngineWithRubberBand();
 
     std::cout << checks << " checks, " << failures << " failed" << std::endl;
     return failures == 0 ? 0 : 1;
