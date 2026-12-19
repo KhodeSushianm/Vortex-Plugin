@@ -1,0 +1,240 @@
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_core/juce_core.h>
+
+#include "Core/OfflineStretch.h"
+#include "Core/TempoMath.h"
+#include "Core/TestTone.h"
+#include "Core/WavExport.h"
+
+#include <cmath>
+#include <iostream>
+#include <memory>
+
+namespace
+{
+int failures = 0;
+int checks = 0;
+
+void check (bool condition, const juce::String& what)
+{
+    ++checks;
+
+    if (! condition)
+    {
+        ++failures;
+        std::cout << "  [FAIL] " << what << std::endl;
+    }
+    else
+    {
+        std::cout << "  [ ok ] " << what << std::endl;
+    }
+}
+
+juce::AudioBuffer<float> makeSine (double sampleRate, double seconds, double freq, float amp, int channels)
+{
+    const int n = static_cast<int> (std::llround (sampleRate * seconds));
+    juce::AudioBuffer<float> b (channels, n);
+
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        auto* d = b.getWritePointer (ch);
+
+        for (int i = 0; i < n; ++i)
+            d[i] = amp * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * freq * i / sampleRate));
+    }
+
+    return b;
+}
+
+double rms (const juce::AudioBuffer<float>& b, int start, int count)
+{
+    start = juce::jlimit (0, b.getNumSamples() - 1, start);
+    count = juce::jmin (count, b.getNumSamples() - start);
+
+    if (count <= 0)
+        return 0.0;
+
+    double sum = 0.0;
+
+    for (int i = 0; i < count; ++i)
+        sum += static_cast<double> (b.getSample (0, start + i)) * b.getSample (0, start + i);
+
+    return std::sqrt (sum / static_cast<double> (count));
+}
+
+double estimateFrequencyByZeroCrossings (const juce::AudioBuffer<float>& b, int start, int count)
+{
+    start = juce::jlimit (0, b.getNumSamples() - 2, start);
+    count = juce::jmin (count, b.getNumSamples() - start);
+
+    int crossings = 0;
+    const float* d = b.getReadPointer (0);
+
+    for (int i = start + 1; i < start + count; ++i)
+        if ((d[i - 1] <= 0.0f && d[i] > 0.0f) || (d[i - 1] >= 0.0f && d[i] < 0.0f))
+            ++crossings;
+
+    const double seconds = static_cast<double> (count) / 48000.0;
+    return (crossings / 2.0) / seconds;
+}
+
+void testTempoMath()
+{
+    std::cout << "TempoMath" << std::endl;
+
+    using namespace vortex::tempo;
+
+    check (std::abs (samplesPerBeat (120.0, 48000.0) - 24000.0) < 1e-9,
+           "120 BPM @ 48k = 24000 samples per beat");
+    check (std::abs (samplesPerBar (120.0, 48000.0) - 96000.0) < 1e-9,
+           "120 BPM @ 48k = 96000 samples per 4/4 bar");
+    check (totalSamplesForBars (4, 120.0, 48000.0) == 384000,
+           "4 bars @ 120 BPM @ 48k = 384000 samples");
+    check (totalSamplesForBars (8, 140.0, 44100.0) == 604800,
+           "8 bars @ 140 BPM @ 44.1k = 604800 samples");
+    check (std::abs (stretchRatioForTempos (100.0, 120.0) - (100.0 / 120.0)) < 1e-12,
+           "stretch ratio: 100 BPM source -> 120 BPM project = 100/120");
+    check (std::abs (stretchRatioForTempos (120.0, 120.0) - 1.0) < 1e-12,
+           "stretch ratio: same tempo = 1.0");
+    check (std::abs (pitchScaleForSemitones (12.0) - 2.0) < 1e-12,
+           "pitch scale: +12 semitones = 2.0");
+    check (std::abs (pitchScaleForSemitones (-12.0) - 0.5) < 1e-12,
+           "pitch scale: -12 semitones = 0.5");
+}
+
+void testClickLoop()
+{
+    std::cout << "TestTone" << std::endl;
+
+    const auto click = vortex::audio::renderClickLoop (2, 120.0, 48000.0, 4);
+
+    check (click.getNumChannels() == 2, "click loop is stereo");
+    check (click.getNumSamples() == 192000, "2 bars @ 120 BPM @ 48k = 192000 samples");
+
+    float peakFirstBeat = 0.0f;
+
+    for (int i = 0; i < 3000; ++i)
+        peakFirstBeat = juce::jmax (peakFirstBeat, std::abs (click.getSample (0, i)));
+
+    float peakSecondBeat = 0.0f;
+
+    for (int i = 24000; i < 27000; ++i)
+        peakSecondBeat = juce::jmax (peakSecondBeat, std::abs (click.getSample (0, i)));
+
+    check (peakFirstBeat > 0.2f, "beat 1 click is audible");
+    check (peakSecondBeat > 0.2f, "beat 2 click lands at sample 24000");
+    check (rms (click, 30000, 6000) < 0.01, "silence between clicks");
+}
+
+void testOfflineStretch()
+{
+    std::cout << "OfflineStretch" << std::endl;
+
+    using namespace vortex::audio;
+
+    // Time stretch: 1.0 s -> 1.5 s (ratio 1.5) at 48k
+    {
+        const auto src = makeSine (48000.0, 1.0, 440.0, 0.5f, 2);
+        const auto out = stretchOffline (src, 48000.0, 1.5, 1.0, StretchQuality::Finer, false);
+
+        check (out.getNumChannels() == 2, "stretch keeps channel count");
+        check (out.getNumSamples() == 72000, "stretch 1.5x of 48000 = exactly 72000 frames");
+        check (rms (out, 12000, 48000) > 0.15, "stretched output keeps energy");
+
+        // Stretched 440 Hz tone should still be ~440 Hz, not shifted.
+        const double f = estimateFrequencyByZeroCrossings (out, 12000, 48000);
+        check (std::abs (f - 440.0) < 20.0, "time stretch does not shift pitch (~440 Hz)");
+    }
+
+    // Time compression: 2.0 s -> 1.0 s (ratio 0.5)
+    {
+        const auto src = makeSine (48000.0, 2.0, 330.0, 0.4f, 1);
+        const auto out = stretchOffline (src, 48000.0, 0.5, 1.0, StretchQuality::Finer, false);
+
+        check (out.getNumSamples() == 48000, "compress 0.5x of 96000 = exactly 48000 frames");
+        check (rms (out, 8000, 32000) > 0.1, "compressed output keeps energy");
+    }
+
+    // Pitch shift +12 semitones without changing length.
+    {
+        const auto src = makeSine (48000.0, 2.0, 440.0, 0.5f, 2);
+        const auto out = stretchOffline (src, 48000.0, 1.0, vortex::tempo::pitchScaleForSemitones (12.0),
+                                         StretchQuality::Finer, false);
+
+        check (out.getNumSamples() == 96000, "pitch shift keeps exact length");
+        const double f = estimateFrequencyByZeroCrossings (out, 24000, 48000);
+        check (std::abs (f - 880.0) < 25.0, "pitch +12 semitones moves 440 Hz to ~880 Hz");
+        check (rms (out, 24000, 48000) > 0.15, "pitch-shifted output keeps energy");
+    }
+
+    // Faster engine smoke test.
+    {
+        const auto src = makeSine (44100.0, 1.0, 440.0, 0.5f, 2);
+        const auto out = stretchOffline (src, 44100.0, 1.25, 1.0, StretchQuality::Faster, true);
+
+        check (out.getNumSamples() == 55125, "faster engine output length is exact");
+        check (rms (out, 8000, 8000) > 0.1, "faster engine produces audio");
+    }
+
+    // Degenerate input.
+    {
+        juce::AudioBuffer<float> empty (2, 0);
+        const auto out = stretchOffline (empty, 48000.0, 1.0);
+        check (out.getNumSamples() == 0, "empty input returns empty output");
+    }
+}
+
+void testWavExport()
+{
+    std::cout << "WavExport" << std::endl;
+
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                          .getChildFile ("vortex_test_roundtrip.wav");
+    const auto src = makeSine (48000.0, 0.5, 440.0, 0.5f, 2);
+
+    const bool ok = vortex::io::writeWav24 (file, src, 48000.0);
+    check (ok, "writeWav24 succeeds");
+    check (file.existsAsFile() && file.getSize() > 44, "wav file exists with content");
+
+    juce::WavAudioFormat format;
+    std::unique_ptr<juce::AudioFormatReader> reader (
+        format.createReaderFor (file.createInputStream().release(), true));
+
+    check (reader != nullptr, "wav can be read back");
+
+    if (reader != nullptr)
+    {
+        check (reader->sampleRate == 48000.0, "roundtrip sample rate");
+        check (reader->numChannels == 2, "roundtrip channel count");
+        check (reader->bitsPerSample == 24, "roundtrip bit depth is 24");
+        check (reader->lengthInSamples == src.getNumSamples(), "roundtrip length");
+
+        juce::AudioBuffer<float> back (2, src.getNumSamples());
+        reader->read (&back, 0, src.getNumSamples(), 0, true, true);
+
+        double maxDiff = 0.0;
+
+        for (int i = 0; i < src.getNumSamples(); i += 17)
+            maxDiff = juce::jmax (maxDiff, static_cast<double> (std::abs (back.getSample (0, i) - src.getSample (0, i))));
+
+        check (maxDiff < 0.001, "roundtrip audio matches source (24-bit precision)");
+    }
+
+    file.deleteFile();
+}
+
+} // namespace
+
+int main()
+{
+    std::cout << "VortexTests" << std::endl;
+
+    testTempoMath();
+    testClickLoop();
+    testWavExport();
+    testOfflineStretch();
+
+    std::cout << checks << " checks, " << failures << " failed" << std::endl;
+    return failures == 0 ? 0 : 1;
+}

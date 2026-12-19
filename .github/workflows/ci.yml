@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, "phase/**" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build & test (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build plugin and tests
+        run: cmake --build build --config Release --target Vortex_VST3 VortexTests --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package VST3
+        if: success()
+        shell: pwsh
+        run: |
+          $vst3 = "build/Vortex_artefacts/Release/VST3/Vortex.vst3"
+          if (!(Test-Path $vst3)) { throw "VST3 bundle not found at $vst3" }
+          Compress-Archive -Path $vst3 -DestinationPath "Vortex-Windows-VST3.zip" -Force
+
+      - name: Upload VST3 artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vortex-VST3-Windows
+          path: Vortex-Windows-VST3.zip
+          if-no-files-found: error
