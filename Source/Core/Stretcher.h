@@ -1,0 +1,57 @@
+#pragma once
+
+#include "Core/AudioClip.h"
+
+#include <string>
+
+namespace vortex
+{
+
+enum class StretchQuality
+{
+    Finer,  // Rubber Band R3 - highest quality, for melodic/instrument content
+    Faster  // Rubber Band R2 - lighter on CPU
+};
+
+struct StretchSettings
+{
+    double timeRatio = 1.0;      // output length / input length
+    double pitchScale = 1.0;     // 2^(semitones/12)
+    StretchQuality quality = StretchQuality::Finer;
+    bool preserveFormants = true;
+};
+
+/**
+    Time-stretch backend.
+
+    The engine depends on this interface rather than on Rubber Band directly, so
+    the pipeline can run in unit tests with a deterministic implementation and
+    still use the R3/R2 engines in the plugin.
+*/
+class IStretcher
+{
+public:
+    virtual ~IStretcher() = default;
+
+    /** Must return exactly round(input.numFrames() * timeRatio) frames on success. */
+    virtual bool stretch (const AudioClip& input,
+                          const StretchSettings& settings,
+                          AudioClip& output,
+                          std::string* error) = 0;
+};
+
+/**
+    Deterministic, quality-neutral stretcher: linear interpolation, pitch follows
+    tempo. Used by Tests/CoreTests.cpp and as a fallback when Rubber Band is
+    unavailable.
+*/
+class LinearResampleStretcher final : public IStretcher
+{
+public:
+    bool stretch (const AudioClip& input,
+                  const StretchSettings& settings,
+                  AudioClip& output,
+                  std::string* error) override;
+};
+
+} // namespace vortex
