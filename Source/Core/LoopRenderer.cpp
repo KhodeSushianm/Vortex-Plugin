@@ -62,10 +62,20 @@ bool renderLoop (const AudioClip& source,
     if (stretched.isEmpty())
         return fail ("time stretch produced no audio");
 
-    // The interface promises an exact length, but never trust a backend blindly:
-    // trim/pad so the loop is sample-accurate for the DAW.
+    // The interface promises an exact length. A few frames of rounding are fine;
+    // anything more means the backend or the plan is wrong, and silently padding
+    // would ship a loop with a silent tail.
     if (stretched.numFrames() != plan.loopFrames)
+    {
+        const auto delta = std::llabs (stretched.numFrames() - plan.loopFrames);
+        const auto tolerance = std::max<int64_t> (2, static_cast<int64_t> (plan.loopFrames / 100));
+
+        if (delta > tolerance)
+            return fail ("stretcher returned " + std::to_string (stretched.numFrames())
+                         + " frames, expected " + std::to_string (plan.loopFrames));
+
         resizeTo (stretched, plan.loopFrames);
+    }
 
     // 3. Clean-up.
     if (settings.removeDc)

@@ -53,7 +53,7 @@ struct LoopPlan
     int64_t loopFrames = 0;
     double loopSeconds = 0.0;
 
-    int64_t sourceFramesNeeded = 0;  // sourceFramesNeeded / timeRatio == loopFrames
+    int64_t sourceFramesNeeded = 0;  // loopFrames / timeRatio: material consumed
     bool tiled = false;              // source had to be repeated to fill the loop
 
     std::vector<int64_t> sliceMarkers;       // sliceCount + 1 entries, loop domain
