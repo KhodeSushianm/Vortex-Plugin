@@ -30,7 +30,7 @@ FetchContent_MakeAvailable(JUCE rubberband)
 add_library(rubberband_single STATIC
     ${rubberband_SOURCE_DIR}/single/RubberBandSingle.cpp)
 target_include_directories(rubberband_single SYSTEM PUBLIC ${rubberband_SOURCE_DIR})
-target_compile_definitions(rubberband_single PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(rubberband_single PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 if(MSVC)
     target_compile_options(rubberband_single PRIVATE /w /bigobj)
 endif()
