@@ -1,6 +1,8 @@
 #include "Core/WavExport.h"
 
-#include <juce_audio_formats/juce_audio_formats.h>
+#include "Core/WavIo.h"
+
+#include <algorithm>
 
 namespace vortex::io
 {
@@ -13,27 +15,16 @@ bool writeWav24 (const juce::File& file,
         return false;
 
     file.getParentDirectory().createDirectory();
-    file.deleteFile();
 
-    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+    // One WAV writer for the whole project (Core/WavIo.cpp): the spike helper no
+    // longer needs juce::AudioFormatWriter, which avoids a second implementation
+    // and the deprecated JUCE writer API.
+    auto clip = AudioClip::silent (buffer.getNumChannels(), buffer.getNumSamples(), sampleRate);
 
-    if (stream == nullptr)
-        return false;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        std::copy_n (buffer.getReadPointer (ch), buffer.getNumSamples(), clip.getWrite (ch));
 
-    juce::WavAudioFormat format;
-    const auto numChannels = static_cast<unsigned int> (buffer.getNumChannels());
-
-    std::unique_ptr<juce::AudioFormatWriter> writer (
-        format.createWriterFor (stream.get(), sampleRate, numChannels, 24, {}, 0));
-
-    if (writer == nullptr)
-        return false;
-
-    stream.release(); // writer now owns the stream
-
-    const bool wrote = writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
-    writer->flush();
-    return wrote;
+    return writeWav24File (file.getFullPathName().toStdString(), clip, {}, nullptr);
 }
 
 } // namespace vortex::io
