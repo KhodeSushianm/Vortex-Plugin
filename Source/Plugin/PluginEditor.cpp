@@ -17,7 +17,7 @@ const juce::Colour kSurfaceHi  = juce::Colour::fromRGB (42, 46, 55);
 //==============================================================================
 void VortexDragTile::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
+    auto bounds = getLocalBounds().toFloat();
 
     g.setColour (hovered ? kSurfaceHi : kSurface);
     g.fillRoundedRectangle (bounds, 14.0f);
