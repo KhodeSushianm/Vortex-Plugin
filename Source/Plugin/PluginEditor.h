@@ -2,9 +2,16 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
+#include "Adapters/JuceFileDecoder.h"
+#include "Adapters/RubberBandStretcher.h"
+#include "Core/OfflineEngine.h"
 #include "Plugin/PluginProcessor.h"
+
+class VortexEngineJob;
 
 /** Custom drag tile that starts an OS-level file drag when dragged. */
 class VortexDragTile : public juce::Component
@@ -12,6 +19,7 @@ class VortexDragTile : public juce::Component
 public:
     std::function<void()> onDragStart;
 
+    void setReady (bool shouldBeReady);
     void paint (juce::Graphics& g) override;
     void mouseEnter (const juce::MouseEvent&) override { hovered = true; repaint(); }
     void mouseExit (const juce::MouseEvent&) override { hovered = false; repaint(); }
@@ -22,12 +30,15 @@ public:
 private:
     bool hovered = false;
     bool dragging = false;
+    bool ready = false;
 };
 
 /**
-    Phase 0 spike editor: verifies host tempo readout, live click sync and
-    external drag-and-drop of a rendered WAV onto FL Studio's Playlist.
-    The full visual identity arrives in Phase 3.
+    Phase 1 editor: import a melodic sample, show what the analyser found, slice
+    it into a tempo-matched loop and drag the result onto FL Studio's Playlist.
+
+    The visual identity (3D, palette, animation) is Phase 3; this is the working
+    control surface for the offline engine.
 */
 class VortexAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::DragAndDropContainer,
@@ -36,7 +47,7 @@ class VortexAudioProcessorEditor : public juce::AudioProcessorEditor,
 {
 public:
     explicit VortexAudioProcessorEditor (VortexAudioProcessor&);
-    ~VortexAudioProcessorEditor() override = default;
+    ~VortexAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -48,21 +59,53 @@ public:
 
 private:
     void timerCallback() override;
-    juce::File buildRenderFile (int bars) const;
-    bool renderTestWav (int bars);
+
+    void chooseSample();
+    void beginLoad (const juce::File& file);
+    void beginSlice();
+    void onJobFinished (vortex::engine::EngineResult result, bool wasRender);
+    void cancelJob();
+
+    void updateAnalyserLabels();
+    void updateControls();
+    void exportRenderedLoop();
     void startExportDrag();
+
+    juce::String destinationText() const;
+    juce::File renderFolder() const;
+    juce::String baseNameForFile() const;
+
+    vortex::engine::EngineRequest makeRequest() const;
 
     VortexAudioProcessor& processorRef;
 
+    vortex::adapters::JuceFileDecoder decoder;
+    vortex::adapters::RubberBandClipStretcher stretcher;
+    vortex::engine::OfflineEngine engine;
+
+    std::unique_ptr<VortexEngineJob> job;
+    std::unique_ptr<juce::FileChooser> chooser;
+
+    vortex::engine::EngineResult analysed;   // source + analysis, no loop yet
+    vortex::engine::EngineResult rendered;   // loop + plan
+
+    std::atomic<float> jobProgress { 0.0f };
+    juce::String jobStatus;
+    juce::CriticalSection jobStatusLock;
+
+    double progressValue = 0.0;
+    bool dropHighlight = false;
+    juce::File lastExportedFile;
+
     juce::Label titleLabel, subtitleLabel;
     juce::Label bpmCaption, bpmValue;
-    juce::Label transportLabel, sampleRateLabel;
-    juce::Label dropLabel, footerLabel;
-    juce::TextButton renderButton { "Render 2-bar test WAV" };
+    juce::Label targetLabel, sourceLabel;
+    juce::Label analysisLabel, statusLabel, footerLabel;
+    juce::TextButton loadButton { "LOAD SAMPLE" };
+    juce::TextButton sliceButton { "SLICE" };
+    juce::ComboBox barsBox, gridBox;
+    juce::ProgressBar progressBar { progressValue };
     VortexDragTile dragTile;
-
-    juce::File lastExportedFile;
-    bool dropHighlight = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VortexAudioProcessorEditor)
 };

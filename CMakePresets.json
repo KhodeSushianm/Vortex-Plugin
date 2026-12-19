@@ -22,7 +22,7 @@
       "name": "windows-release",
       "configurePreset": "windows-release",
       "configuration": "Release",
-      "targets": [ "Vortex_VST3", "VortexTests" ]
+      "targets": [ "Vortex_VST3", "VortexTests", "VortexCoreTests" ]
     }
   ],
   "testPresets": [

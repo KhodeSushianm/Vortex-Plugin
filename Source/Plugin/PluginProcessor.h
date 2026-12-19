@@ -5,10 +5,12 @@
 #include <atomic>
 
 /**
-    Vortex — melodic sampler / loop generator (VST3 instrument).
+    Vortex - melodic sampler / loop generator (VST3 instrument).
 
-    Phase 0 (spike): verifies host tempo access, audio output, WAV export and
-    drag-and-drop plumbing inside FL Studio.
+    The processor owns host-facing state (tempo, transport, session settings) and
+    the audible click preview. All of the actual import/analyse/slice work lives
+    in the offline engine (Core/OfflineEngine.h), which the editor runs on a
+    worker thread.
 */
 class VortexAudioProcessor : public juce::AudioProcessor
 {
@@ -39,6 +41,18 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    /** Settings the editor persists with the project. */
+    struct SessionState
+    {
+        juce::String samplePath;
+        int bars = 4;
+        int slicesPerBar = 8;
+        double manualSourceBpm = 0.0;
+    };
+
+    SessionState getSessionState() const;
+    void setSessionState (const SessionState& state);
+
     // ---- UI accessors (thread-safe) ----
     double getHostBpm() const noexcept { return hostBpm.load (std::memory_order_relaxed); }
     double getHostSampleRate() const noexcept { return hostSampleRate.load (std::memory_order_relaxed); }
@@ -54,7 +68,10 @@ private:
     std::atomic<bool> hostPlaying { false };
     std::atomic<bool> hostHasTempo { false };
 
-    // Live click preview state — audio thread only.
+    mutable juce::CriticalSection stateLock;
+    SessionState sessionState;
+
+    // Live click preview state - audio thread only.
     double lastBeatPos = 0.0;
     int lastBeatIndex = -1;
     double clickEnv = 0.0;

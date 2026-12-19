@@ -1,0 +1,114 @@
+#pragma once
+
+#include "Core/Analysis/AudioAnalyzer.h"
+#include "Core/AudioClip.h"
+#include "Core/Stretcher.h"
+#include "Core/TimeMap.h"
+
+#include <atomic>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace vortex::engine
+{
+
+/** Decodes a file into a planar clip; implemented by the JUCE adapter in the plugin. */
+class IAudioDecoder
+{
+public:
+    virtual ~IAudioDecoder() = default;
+
+    virtual bool decode (const std::string& path,
+                         AudioClip& output,
+                         std::string* formatDescription,
+                         std::string* error) = 0;
+};
+
+struct EngineRequest
+{
+    std::string inputPath;
+
+    loop::LoopSettings loopSettings;
+    analysis::AnalysisSettings analysisSettings;
+
+    /** > 0 overrides the detected tempo (the "source BPM" field in the UI). */
+    double manualSourceBpm = 0.0;
+
+    int maxInputSeconds = 120;
+    int maxChannels = 2;
+};
+
+enum class EngineStage
+{
+    Idle,
+    Decoding,
+    Analysing,
+    Planning,
+    Rendering,
+    Done,
+    Failed
+};
+
+const char* toString (EngineStage stage);
+
+using ProgressCallback = std::function<void (EngineStage stage, float progress, const std::string& message)>;
+
+struct EngineResult
+{
+    bool ok = false;
+    std::string error;
+
+    std::string sourceName;
+    std::string sourceFormat;
+    AudioClip source;
+
+    analysis::AnalysisResult analysis;
+    loop::LoopPlan plan;
+    AudioClip loopAudio;
+
+    std::vector<std::string> warnings;
+
+    double decodeMs = 0.0;
+    double analysisMs = 0.0;
+    double renderMs = 0.0;
+};
+
+/**
+    The Phase 1 offline engine: import -> analyse -> time-map -> slice -> export.
+
+    Deliberately synchronous and host-free: the plugin runs it on a worker thread,
+    Tests/CoreTests.cpp runs it inline. Both share the exact same code path.
+*/
+class OfflineEngine
+{
+public:
+    OfflineEngine (IAudioDecoder& decoder, IStretcher& stretcher);
+
+    /** Import + analyse only, for the UI's "detected BPM" readout. */
+    EngineResult loadAndAnalyze (const EngineRequest& request, const ProgressCallback& progress = {});
+
+    /** Builds the plan and renders the loop from an existing analysis. */
+    bool renderFromAnalysis (const AudioClip& source,
+                             const analysis::AnalysisResult& analysis,
+                             const EngineRequest& request,
+                             loop::LoopPlan& plan,
+                             AudioClip& renderedLoop,
+                             std::vector<std::string>& warnings,
+                             std::string* error,
+                             const ProgressCallback& progress = {});
+
+    /** Full pipeline. `cancel` is polled between stages. */
+    EngineResult run (const EngineRequest& request,
+                      const ProgressCallback& progress = {},
+                      const std::atomic<bool>* cancel = nullptr);
+
+    /** Effective source tempo: manual override, detected value, or the fallback. */
+    static double resolveSourceBpm (const analysis::AnalysisResult& analysis, double manualBpm);
+
+private:
+    IAudioDecoder& decoderRef;
+    IStretcher& stretcherRef;
+};
+
+} // namespace vortex::engine

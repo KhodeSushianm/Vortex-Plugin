@@ -35,6 +35,40 @@ if(MSVC)
     target_compile_options(rubberband_single PRIVATE /w /bigobj)
 endif()
 
+
+# ---------------------------------------------------------------------------
+# Core: portable import -> analyse -> time-map -> slice -> export engine
+# Deliberately JUCE-free so it can be unit-tested without a plugin host
+# (Tests/CoreTests.cpp). The plugin and the tests link the very same library.
+# ---------------------------------------------------------------------------
+add_library(VortexCore STATIC
+    Source/Core/AudioClip.cpp
+    Source/Core/WavIo.cpp
+    Source/Core/TimeMap.cpp
+    Source/Core/Stretcher.cpp
+    Source/Core/LoopRenderer.cpp
+    Source/Core/LoopExporter.cpp
+    Source/Core/OfflineEngine.cpp
+    Source/Core/Dsp/Fft.cpp
+    Source/Core/Analysis/OnsetDetector.cpp
+    Source/Core/Analysis/TempoEstimator.cpp
+    Source/Core/Analysis/KeyDetector.cpp
+    Source/Core/Analysis/AudioAnalyzer.cpp)
+
+set_target_properties(VortexCore PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+
+target_include_directories(VortexCore PUBLIC Source)
+target_compile_features(VortexCore PUBLIC cxx_std_23)
+
+if(MSVC)
+    target_compile_options(VortexCore PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(VortexCore PRIVATE -Wall -Wextra)
+endif()
+
 # ---------------------------------------------------------------------------
 # Plugin: Vortex (VST3 instrument)
 # ---------------------------------------------------------------------------
@@ -56,11 +90,18 @@ juce_add_plugin(Vortex
 target_sources(Vortex PRIVATE
     Source/Plugin/PluginProcessor.cpp
     Source/Plugin/PluginEditor.cpp
+    Source/Adapters/JuceFileDecoder.cpp
+    Source/Adapters/RubberBandStretcher.cpp
     Source/Core/OfflineStretch.cpp
     Source/Core/TestTone.cpp
     Source/Core/WavExport.cpp)
 
 target_include_directories(Vortex PRIVATE Source)
+
+if(MSVC)
+    # The UI strings are UTF-8; without this MSVC reads them in the system code page.
+    target_compile_options(Vortex PRIVATE /utf-8)
+endif()
 
 target_compile_definitions(Vortex PUBLIC
     JUCE_WEB_BROWSER=0
@@ -71,6 +112,7 @@ target_compile_definitions(Vortex PUBLIC
 target_link_libraries(Vortex PRIVATE
     juce::juce_audio_utils
     juce::juce_dsp
+    VortexCore
     rubberband_single
     PUBLIC
     juce::juce_recommended_config_flags
@@ -83,6 +125,8 @@ juce_add_console_app(VortexTests PRODUCT_NAME "VortexTests")
 
 target_sources(VortexTests PRIVATE
     Tests/TestMain.cpp
+    Source/Adapters/JuceFileDecoder.cpp
+    Source/Adapters/RubberBandStretcher.cpp
     Source/Core/OfflineStretch.cpp
     Source/Core/TestTone.cpp
     Source/Core/WavExport.cpp)
@@ -98,8 +142,26 @@ target_link_libraries(VortexTests PRIVATE
     juce::juce_audio_basics
     juce::juce_audio_formats
     juce::juce_core
+    VortexCore
     rubberband_single
     juce::juce_recommended_config_flags)
 
+# The engine tests need nothing but a C++23 compiler: no JUCE, no device, no host.
+add_executable(VortexCoreTests Tests/CoreTests.cpp)
+target_link_libraries(VortexCoreTests PRIVATE VortexCore)
+
+set_target_properties(VortexCoreTests PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON)
+
+if(MSVC)
+    target_compile_options(VortexCoreTests PRIVATE /W4 /permissive- /utf-8)
+endif()
+
+# CI builds named targets only, so the core tests ride along with the JUCE test
+# binary: that keeps them in the ctest run without touching the workflow file.
+add_dependencies(VortexTests VortexCoreTests)
+
 enable_testing()
+add_test(NAME VortexCoreTests COMMAND VortexCoreTests)
 add_test(NAME VortexTests COMMAND VortexTests)

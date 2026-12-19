@@ -1,6 +1,8 @@
 #include "Plugin/PluginEditor.h"
 
-#include "Core/WavExport.h"
+#include "Core/LoopExporter.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -12,33 +14,132 @@ const juce::Colour kMuted      = juce::Colour::fromRGB (154, 160, 170);
 const juce::Colour kAccent     = juce::Colour::fromRGB (201, 184, 163);
 const juce::Colour kSurface    = juce::Colour::fromRGB (32, 35, 42);
 const juce::Colour kSurfaceHi  = juce::Colour::fromRGB (42, 46, 55);
+const juce::Colour kWarning    = juce::Colour::fromRGB (214, 168, 106);
+
+constexpr int kWindowWidth = 720;
+constexpr int kWindowHeight = 500;
 } // namespace
 
 //==============================================================================
+/** Runs the offline engine without touching the message thread. */
+class VortexEngineJob final : public juce::Thread
+{
+public:
+    using Callback = std::function<void (vortex::engine::EngineResult, bool wasRender)>;
+    using StatusCallback = std::function<void (const juce::String&)>;
+
+    VortexEngineJob (vortex::engine::OfflineEngine& engineToUse,
+                     vortex::engine::EngineRequest requestToRun,
+                     bool renderOnly,
+                     vortex::AudioClip cachedSource,
+                     vortex::analysis::AnalysisResult cachedAnalysis,
+                     std::atomic<float>& progressRef,
+                     StatusCallback statusCallback,
+                     Callback callback)
+        : juce::Thread ("Vortex engine job"),
+          engine (engineToUse),
+          request (std::move (requestToRun)),
+          source (std::move (cachedSource)),
+          analysis (std::move (cachedAnalysis)),
+          isRender (renderOnly),
+          progress (progressRef),
+          onStatus (std::move (statusCallback)),
+          onFinished (std::move (callback))
+    {
+    }
+
+    void run() override
+    {
+        auto reportProgress = [this] (vortex::engine::EngineStage stage, float value, const std::string& message)
+        {
+            progress.store (value);
+
+            if (onStatus != nullptr)
+                onStatus (juce::String (vortex::engine::toString (stage)) + "   -   " + juce::String (message));
+        };
+
+        vortex::engine::EngineResult result;
+
+        if (isRender)
+        {
+            result.source = source;
+            result.analysis = analysis;
+            result.sourceName = request.inputPath;
+            result.decodeMs = 0.0;
+            result.analysisMs = 0.0;
+
+            std::string error;
+            result.ok = engine.renderFromAnalysis (source, analysis, request, result.plan,
+                                                   result.loopAudio, result.warnings, &error, reportProgress);
+
+            if (! result.ok)
+                result.error = error;
+        }
+        else
+        {
+            result = engine.loadAndAnalyze (request, reportProgress);
+        }
+
+        if (threadShouldExit())
+            return;
+
+        auto callback = onFinished;
+        const auto wasRender = isRender;
+
+        juce::MessageManager::callAsync ([callback, result, wasRender]() mutable
+        {
+            if (callback != nullptr)
+                callback (std::move (result), wasRender);
+        });
+    }
+
+private:
+    vortex::engine::OfflineEngine& engine;
+    vortex::engine::EngineRequest request;
+    vortex::AudioClip source;
+    vortex::analysis::AnalysisResult analysis;
+    bool isRender = false;
+    std::atomic<float>& progress;
+    StatusCallback onStatus;
+    Callback onFinished;
+};
+
+//==============================================================================
+void VortexDragTile::setReady (bool shouldBeReady)
+{
+    if (ready == shouldBeReady)
+        return;
+
+    ready = shouldBeReady;
+    repaint();
+}
+
 void VortexDragTile::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
 
-    g.setColour (hovered ? kSurfaceHi : kSurface);
+    g.setColour (hovered && ready ? kSurfaceHi : kSurface);
     g.fillRoundedRectangle (bounds, 14.0f);
 
-    g.setColour (hovered ? kAccent.withAlpha (0.85f) : kBorder);
+    g.setColour (ready ? (hovered ? kAccent : kAccent.withAlpha (0.55f)) : kBorder);
     g.drawRoundedRectangle (bounds.reduced (0.5f), 14.0f, 1.0f);
 
-    g.setColour (hovered ? kText : kAccent);
+    g.setColour (ready ? (hovered ? kText : kAccent) : kMuted.withAlpha (0.6f));
     g.setFont (juce::Font (juce::FontOptions (17.0f, juce::Font::bold)));
-    g.drawText ("DRAG TO FL STUDIO", bounds.removeFromTop (bounds.getHeight() * 0.56f),
+    g.drawText (ready ? "DRAG TO FL STUDIO" : "SLICE FIRST",
+                bounds.removeFromTop (bounds.getHeight() * 0.56f),
                 juce::Justification::centredBottom, false);
 
     g.setColour (kMuted);
     g.setFont (juce::Font (juce::FontOptions (12.5f)));
-    g.drawText ("drop on Playlist / Channel Rack", bounds.reduced (10.0f, 6.0f),
-                juce::Justification::centredTop, false);
+    g.drawText (ready ? "drop on Playlist / Channel Rack"
+                      : "the rendered loop arrives here",
+                bounds.reduced (10.0f, 6.0f), juce::Justification::centredTop, false);
 }
 
 void VortexDragTile::mouseDrag (const juce::MouseEvent& e)
 {
-    if (dragging)
+    if (dragging || ! ready)
         return;
 
     if (e.getDistanceFromDragStart() < 3)
@@ -54,18 +155,20 @@ void VortexDragTile::mouseDrag (const juce::MouseEvent& e)
 
 //==============================================================================
 VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
-    : AudioProcessorEditor (&p), processorRef (p)
+    : AudioProcessorEditor (&p),
+      processorRef (p),
+      engine (decoder, stretcher)
 {
     setOpaque (true);
     setResizable (false, false);
-    setSize (640, 420);
+    setSize (kWindowWidth, kWindowHeight);
 
     titleLabel.setText ("VORTEX", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (juce::FontOptions (30.0f, juce::Font::bold)));
     titleLabel.setColour (juce::Label::textColourId, kText);
     addAndMakeVisible (titleLabel);
 
-    subtitleLabel.setText ("melodic sampler  ·  phase 0 spike", juce::dontSendNotification);
+    subtitleLabel.setText ("melodic sampler   -   offline loop engine", juce::dontSendNotification);
     subtitleLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
     subtitleLabel.setColour (juce::Label::textColourId, kMuted);
     addAndMakeVisible (subtitleLabel);
@@ -76,51 +179,131 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     addAndMakeVisible (bpmCaption);
 
     bpmValue.setText ("120.0", juce::dontSendNotification);
-    bpmValue.setFont (juce::Font (juce::FontOptions (44.0f, juce::Font::bold)));
+    bpmValue.setFont (juce::Font (juce::FontOptions (42.0f, juce::Font::bold)));
     bpmValue.setColour (juce::Label::textColourId, kAccent);
     addAndMakeVisible (bpmValue);
 
-    transportLabel.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
-    transportLabel.setJustificationType (juce::Justification::centredRight);
-    transportLabel.setColour (juce::Label::textColourId, kMuted);
-    addAndMakeVisible (transportLabel);
+    targetLabel.setFont (juce::Font (juce::FontOptions (12.5f)));
+    targetLabel.setColour (juce::Label::textColourId, kMuted);
+    addAndMakeVisible (targetLabel);
 
-    sampleRateLabel.setFont (juce::Font (juce::FontOptions (12.5f)));
-    sampleRateLabel.setJustificationType (juce::Justification::centredRight);
-    sampleRateLabel.setColour (juce::Label::textColourId, kMuted);
-    addAndMakeVisible (sampleRateLabel);
+    analysisLabel.setJustificationType (juce::Justification::topLeft);
+    analysisLabel.setFont (juce::Font (juce::FontOptions (13.5f)));
+    analysisLabel.setColour (juce::Label::textColourId, kText);
+    analysisLabel.setText ("No sample loaded.\nDrop a melodic sample below, or press LOAD SAMPLE.",
+                           juce::dontSendNotification);
+    addAndMakeVisible (analysisLabel);
 
-    renderButton.setColour (juce::TextButton::buttonColourId, kSurface);
-    renderButton.setColour (juce::TextButton::buttonOnColourId, kSurfaceHi);
-    renderButton.setColour (juce::TextButton::textColourOffId, kText);
-    renderButton.setColour (juce::TextButton::textColourOnId, kText);
-    renderButton.onClick = [this]
+    sourceLabel.setFont (juce::Font (juce::FontOptions (12.0f)));
+    sourceLabel.setColour (juce::Label::textColourId, kMuted);
+    sourceLabel.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (sourceLabel);
+
+    loadButton.setColour (juce::TextButton::buttonColourId, kSurface);
+    loadButton.setColour (juce::TextButton::buttonOnColourId, kSurfaceHi);
+    loadButton.setColour (juce::TextButton::textColourOffId, kText);
+    loadButton.setColour (juce::TextButton::textColourOnId, kText);
+    loadButton.onClick = [this] { chooseSample(); };
+    addAndMakeVisible (loadButton);
+
+    sliceButton.setColour (juce::TextButton::buttonColourId, kAccent.withAlpha (0.85f));
+    sliceButton.setColour (juce::TextButton::buttonOnColourId, kAccent);
+    sliceButton.setColour (juce::TextButton::textColourOffId, juce::Colour::fromRGB (18, 19, 23));
+    sliceButton.setColour (juce::TextButton::textColourOnId, juce::Colour::fromRGB (18, 19, 23));
+    sliceButton.onClick = [this] { beginSlice(); };
+    addAndMakeVisible (sliceButton);
+
+    const int barOptions[] { 2, 4, 8 };
+
+    for (int i = 0; i < 3; ++i)
+        barsBox.addItem (juce::String (barOptions[i]) + " bars", i + 1);
+
+    barsBox.setSelectedId (2, juce::dontSendNotification);
+    barsBox.onChange = [this]
     {
-        renderTestWav (2);
+        auto state = processorRef.getSessionState();
+        state.bars = barsBox.getSelectedId() == 1 ? 2 : (barsBox.getSelectedId() == 3 ? 8 : 4);
+        processorRef.setSessionState (state);
+        updateControls();
     };
-    addAndMakeVisible (renderButton);
+    barsBox.setColour (juce::ComboBox::backgroundColourId, kSurface);
+    barsBox.setColour (juce::ComboBox::textColourId, kText);
+    barsBox.setColour (juce::ComboBox::outlineColourId, kBorder);
+    addAndMakeVisible (barsBox);
 
-    dragTile.onDragStart = [this]
+    const int gridOptions[] { 4, 8, 16 };
+
+    for (int i = 0; i < 3; ++i)
+        gridBox.addItem (juce::String (gridOptions[i]) + " / bar", i + 1);
+
+    gridBox.setSelectedId (2, juce::dontSendNotification);
+    gridBox.onChange = [this]
     {
-        startExportDrag();
+        auto state = processorRef.getSessionState();
+        state.slicesPerBar = gridBox.getSelectedId() == 1 ? 4 : (gridBox.getSelectedId() == 3 ? 16 : 8);
+        processorRef.setSessionState (state);
+        updateControls();
     };
+    gridBox.setColour (juce::ComboBox::backgroundColourId, kSurface);
+    gridBox.setColour (juce::ComboBox::textColourId, kText);
+    gridBox.setColour (juce::ComboBox::outlineColourId, kBorder);
+    addAndMakeVisible (gridBox);
+
+    progressBar.setPercentageDisplay (false);
+    progressBar.setColour (juce::ProgressBar::backgroundColourId, kSurface);
+    progressBar.setColour (juce::ProgressBar::foregroundColourId, kAccent.withAlpha (0.8f));
+    addAndMakeVisible (progressBar);
+
+    statusLabel.setJustificationType (juce::Justification::topLeft);
+    statusLabel.setFont (juce::Font (juce::FontOptions (12.5f)));
+    statusLabel.setColour (juce::Label::textColourId, kMuted);
+    statusLabel.setText ("Ready.", juce::dontSendNotification);
+    addAndMakeVisible (statusLabel);
+
+    dragTile.onDragStart = [this] { startExportDrag(); };
     addAndMakeVisible (dragTile);
 
-    dropLabel.setText ("Drop a melodic sample here (incoming drag-and-drop test)", juce::dontSendNotification);
-    dropLabel.setJustificationType (juce::Justification::centred);
-    dropLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
-    dropLabel.setColour (juce::Label::textColourId, kMuted);
-    dropLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-    addAndMakeVisible (dropLabel);
-
-    footerLabel.setText ("VST3 instrument  ·  JUCE 9.0.7  ·  Rubber Band 4.0.0", juce::dontSendNotification);
-    footerLabel.setJustificationType (juce::Justification::centredLeft);
+    footerLabel.setText ("VST3 instrument   -   JUCE 9.0.7   -   Rubber Band 4.0.0   -   phase 1",
+                         juce::dontSendNotification);
     footerLabel.setFont (juce::Font (juce::FontOptions (11.5f)));
     footerLabel.setColour (juce::Label::textColourId, kMuted.withAlpha (0.8f));
     addAndMakeVisible (footerLabel);
 
+    // Restore the session (sample path, bar count, grid) saved with the project.
+    const auto state = processorRef.getSessionState();
+
+    if (state.bars == 2)
+        barsBox.setSelectedId (1, juce::dontSendNotification);
+    else if (state.bars == 8)
+        barsBox.setSelectedId (3, juce::dontSendNotification);
+    else
+        barsBox.setSelectedId (2, juce::dontSendNotification);
+
+    if (state.slicesPerBar == 4)
+        gridBox.setSelectedId (1, juce::dontSendNotification);
+    else if (state.slicesPerBar == 16)
+        gridBox.setSelectedId (3, juce::dontSendNotification);
+    else
+        gridBox.setSelectedId (2, juce::dontSendNotification);
+
+    updateControls();
+
     startTimerHz (10);
-    timerCallback();
+
+    if (state.samplePath.isNotEmpty())
+    {
+        const juce::File saved (state.samplePath);
+
+        if (saved.existsAsFile())
+            beginLoad (saved);
+        else
+            statusLabel.setText ("Previous sample not found: " + state.samplePath, juce::dontSendNotification);
+    }
+}
+
+VortexAudioProcessorEditor::~VortexAudioProcessorEditor()
+{
+    cancelJob();
 }
 
 void VortexAudioProcessorEditor::paint (juce::Graphics& g)
@@ -133,125 +316,414 @@ void VortexAudioProcessorEditor::paint (juce::Graphics& g)
     g.setGradientFill (grad);
     g.fillAll();
 
-    // Outer panel
     const auto panel = getLocalBounds().toFloat().reduced (16.0f);
     g.setColour (kPanel);
     g.fillRoundedRectangle (panel, 18.0f);
     g.setColour (kBorder);
     g.drawRoundedRectangle (panel.reduced (0.5f), 18.0f, 1.0f);
 
-    // BPM block backdrop
-    const auto bpmArea = juce::Rectangle<float> (36.0f, 92.0f, 240.0f, 92.0f);
+    // Tempo block
     g.setColour (kSurface.withAlpha (0.55f));
-    g.fillRoundedRectangle (bpmArea, 14.0f);
+    g.fillRoundedRectangle (juce::Rectangle<float> (36.0f, 100.0f, 250.0f, 112.0f), 14.0f);
     g.setColour (kBorder.withAlpha (0.7f));
-    g.drawRoundedRectangle (bpmArea.reduced (0.5f), 14.0f, 1.0f);
+    g.drawRoundedRectangle (juce::Rectangle<float> (36.5f, 100.5f, 249.0f, 111.0f), 14.0f, 1.0f);
 
-    // Drop zone
-    const auto dropArea = juce::Rectangle<float> (36.0f, 316.0f, 568.0f, 52.0f);
-    g.setColour (dropHighlight ? kAccent.withAlpha (0.16f) : kSurface.withAlpha (0.35f));
-    g.fillRoundedRectangle (dropArea, 12.0f);
+    // Analysis block
+    g.setColour (kSurface.withAlpha (0.35f));
+    g.fillRoundedRectangle (juce::Rectangle<float> (300.0f, 100.0f, 384.0f, 112.0f), 14.0f);
+    g.setColour (kBorder.withAlpha (0.7f));
+    g.drawRoundedRectangle (juce::Rectangle<float> (300.5f, 100.5f, 383.0f, 111.0f), 14.0f, 1.0f);
+
+    // Status panel behind the drag tile's right-hand side
+    g.setColour (dropHighlight ? kAccent.withAlpha (0.10f) : kSurface.withAlpha (0.3f));
+    g.fillRoundedRectangle (juce::Rectangle<float> (380.0f, 306.0f, 304.0f, 132.0f), 14.0f);
     g.setColour (dropHighlight ? kAccent : kBorder.withAlpha (0.8f));
-    g.drawRoundedRectangle (dropArea.reduced (0.5f), 12.0f, 1.0f);
+    g.drawRoundedRectangle (juce::Rectangle<float> (380.5f, 306.5f, 303.0f, 131.0f), 14.0f, 1.0f);
 
-    // Divider
     g.setColour (kBorder.withAlpha (0.6f));
-    g.fillRect (36.0f, 372.0f, 568.0f, 1.0f);
+    g.fillRect (36.0f, 454.0f, 648.0f, 1.0f);
 
-    // Small accent dot
     g.setColour (kAccent);
-    g.fillEllipse (44.0f, 46.0f, 7.0f, 7.0f);
+    g.fillEllipse (44.0f, 44.0f, 7.0f, 7.0f);
 }
 
 void VortexAudioProcessorEditor::resized()
 {
-    titleLabel.setBounds (60, 34, 260, 40);
-    subtitleLabel.setBounds (62, 70, 320, 18);
+    titleLabel.setBounds (60, 30, 300, 40);
+    subtitleLabel.setBounds (62, 68, 420, 18);
 
-    bpmCaption.setBounds (50, 100, 200, 16);
-    bpmValue.setBounds (50, 118, 220, 56);
+    bpmCaption.setBounds (50, 108, 200, 16);
+    bpmValue.setBounds (50, 126, 220, 52);
+    targetLabel.setBounds (50, 178, 226, 26);
 
-    transportLabel.setBounds (300, 104, 304, 22);
-    sampleRateLabel.setBounds (300, 132, 304, 20);
+    analysisLabel.setBounds (316, 112, 352, 74);
+    sourceLabel.setBounds (316, 182, 352, 22);
 
-    renderButton.setBounds (44, 214, 240, 44);
-    dragTile.setBounds (300, 200, 296, 112);
+    loadButton.setBounds (36, 232, 150, 38);
+    barsBox.setBounds (196, 232, 118, 38);
+    gridBox.setBounds (324, 232, 118, 38);
+    sliceButton.setBounds (452, 232, 232, 38);
 
-    dropLabel.setBounds (36, 316, 568, 52);
-    footerLabel.setBounds (44, 380, 552, 20);
+    progressBar.setBounds (36, 282, 648, 8);
+
+    dragTile.setBounds (36, 306, 328, 132);
+    statusLabel.setBounds (392, 316, 280, 112);
+
+    footerLabel.setBounds (36, 462, 648, 20);
+}
+//==============================================================================
+vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
+{
+    const auto state = processorRef.getSessionState();
+
+    vortex::engine::EngineRequest request;
+    request.inputPath = state.samplePath.toStdString();
+    request.loopSettings.bars = state.bars;
+    request.loopSettings.beatsPerBar = 4;
+    request.loopSettings.slicesPerBar = state.slicesPerBar;
+
+    const auto hostBpm = processorRef.getHostBpm();
+    request.loopSettings.targetBpm = (hostBpm >= 20.0 && hostBpm <= 300.0) ? hostBpm : 120.0;
+    request.manualSourceBpm = state.manualSourceBpm;
+
+    return request;
 }
 
-void VortexAudioProcessorEditor::timerCallback()
+juce::File VortexAudioProcessorEditor::renderFolder() const
 {
-    const double bpm = processorRef.getHostBpm();
-    const double sr = processorRef.getHostSampleRate();
-    const bool playing = processorRef.isHostPlaying();
-
-    bpmValue.setText (juce::String (bpm, 1), juce::dontSendNotification);
-
-    transportLabel.setText (playing ? "HOST TRANSPORT: PLAYING" : "HOST TRANSPORT: STOPPED",
-                            juce::dontSendNotification);
-    transportLabel.setColour (juce::Label::textColourId, playing ? kAccent : kMuted);
-
-    juce::String info;
-    info << "Sample rate: " << juce::String (sr, 0) << " Hz";
-
-    if (! processorRef.hasHostTempo())
-        info << "  ·  host tempo fallback 120";
-
-    sampleRateLabel.setText (info, juce::dontSendNotification);
-}
-
-juce::File VortexAudioProcessorEditor::buildRenderFile (int bars) const
-{
-    const juce::String name = "Vortex_Test_" + juce::String (processorRef.getHostBpm(), 1)
-                            + "bpm_" + juce::String (bars) + "bars.wav";
-
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
         .getChildFile ("Vortex")
-        .getChildFile ("Renders")
-        .getChildFile (name);
+        .getChildFile ("Renders");
 }
 
-bool VortexAudioProcessorEditor::renderTestWav (int bars)
+juce::String VortexAudioProcessorEditor::baseNameForFile() const
 {
-    const auto buffer = processorRef.renderTestLoop (bars);
-    const auto file = buildRenderFile (bars);
-
-    const bool ok = vortex::io::writeWav24 (file, buffer, processorRef.getHostSampleRate());
-
-    if (ok)
+    if (analysed.ok)
     {
-        lastExportedFile = file;
-        dropLabel.setText ("Rendered: " + file.getFullPathName(), juce::dontSendNotification);
-        dropLabel.setTooltip (file.getFullPathName());
+        const juce::File source (juce::String (analysed.sourceName));
+        return source.getFileNameWithoutExtension();
+    }
+
+    return "Vortex Loop";
+}
+
+juce::String VortexAudioProcessorEditor::destinationText() const
+{
+    const auto state = processorRef.getSessionState();
+    const auto bpm = processorRef.getHostBpm();
+
+    return juce::String (state.bars) + " bars   -   " + juce::String (state.slicesPerBar)
+         + " slices/bar   -   target " + juce::String (bpm, 1) + " BPM";
+}
+
+//==============================================================================
+void VortexAudioProcessorEditor::timerCallback()
+{
+    const auto bpm = processorRef.getHostBpm();
+    bpmValue.setText (juce::String (bpm, 1), juce::dontSendNotification);
+    targetLabel.setText (destinationText(), juce::dontSendNotification);
+
+    progressValue = static_cast<double> (jobProgress.load());
+    progressBar.repaint();
+
+    if (job != nullptr)
+    {
+        const juce::ScopedLock lock (jobStatusLock);
+        statusLabel.setText (jobStatus, juce::dontSendNotification);
+    }
+}
+
+void VortexAudioProcessorEditor::chooseSample()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Load a melodic sample",
+                                                   juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+
+    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
+
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [safe] (const juce::FileChooser& fileChooser)
+                          {
+                              if (safe == nullptr)
+                                  return;
+
+                              const auto file = fileChooser.getResult();
+
+                              if (file.existsAsFile())
+                                  safe->beginLoad (file);
+                          });
+}
+
+void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
+{
+    cancelJob();
+
+    auto state = processorRef.getSessionState();
+    state.samplePath = file.getFullPathName();
+    processorRef.setSessionState (state);
+
+    analysed = {};
+    rendered = {};
+    lastExportedFile = juce::File();
+    dragTile.setReady (false);
+    jobProgress.store (0.0f);
+    progressValue = 0.0;
+
+    {
+        const juce::ScopedLock lock (jobStatusLock);
+        jobStatus = "Reading " + file.getFileName();
+    }
+
+    statusLabel.setText ("Reading " + file.getFileName() + "...", juce::dontSendNotification);
+
+    auto statusCallback = [this] (const juce::String& text)
+    {
+        const juce::ScopedLock lock (jobStatusLock);
+        jobStatus = text;
+    };
+
+    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
+                    (vortex::engine::EngineResult result, bool wasRender)
+    {
+        if (safe != nullptr)
+            safe->onJobFinished (std::move (result), wasRender);
+    };
+
+    job = std::make_unique<VortexEngineJob> (engine,
+                                             makeRequest(),
+                                             false,
+                                             vortex::AudioClip {},
+                                             vortex::analysis::AnalysisResult {},
+                                             jobProgress,
+                                             std::move (statusCallback),
+                                             std::move (finished));
+
+    job->startThread (juce::Thread::Priority::normal);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::beginSlice()
+{
+    if (job != nullptr || ! analysed.ok)
+        return;
+
+    rendered = {};
+    lastExportedFile = juce::File();
+    dragTile.setReady (false);
+    jobProgress.store (0.0f);
+    progressValue = 0.0;
+
+    {
+        const juce::ScopedLock lock (jobStatusLock);
+        jobStatus = "Preparing the slice";
+    }
+
+    auto statusCallback = [this] (const juce::String& text)
+    {
+        const juce::ScopedLock lock (jobStatusLock);
+        jobStatus = text;
+    };
+
+    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
+                    (vortex::engine::EngineResult result, bool wasRender)
+    {
+        if (safe != nullptr)
+            safe->onJobFinished (std::move (result), wasRender);
+    };
+
+    job = std::make_unique<VortexEngineJob> (engine,
+                                             makeRequest(),
+                                             true,
+                                             analysed.source,
+                                             analysed.analysis,
+                                             jobProgress,
+                                             std::move (statusCallback),
+                                             std::move (finished));
+
+    job->startThread (juce::Thread::Priority::normal);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult result, bool wasRender)
+{
+    if (job != nullptr)
+    {
+        // This callback is posted as the last thing the worker does; join it
+        // before releasing the object (never delete a thread that may still run).
+        job->signalThreadShouldExit();
+        job->stopThread (2000);
+
+        if (! job->isThreadRunning())
+            job.reset();
+    }
+
+    jobProgress.store (result.ok ? 1.0f : 0.0f);
+    progressValue = result.ok ? 1.0 : 0.0;
+
+    if (! result.ok)
+    {
+        statusLabel.setText ("Failed: " + juce::String (result.error), juce::dontSendNotification);
+        statusLabel.setColour (juce::Label::textColourId, kWarning);
+        dragTile.setReady (false);
+        updateControls();
+        return;
+    }
+
+    if (wasRender)
+    {
+        rendered = std::move (result);
+        exportRenderedLoop();
     }
     else
     {
-        dropLabel.setText ("Render failed — could not write WAV", juce::dontSendNotification);
+        analysed = std::move (result);
+        updateAnalyserLabels();
+
+        statusLabel.setColour (juce::Label::textColourId, kMuted);
+        statusLabel.setText ("Analysed " + juce::String (analysed.sourceName)
+                                 + "\nTempo, key and transients found - press SLICE.",
+                             juce::dontSendNotification);
+
+        if (! analysed.warnings.empty())
+            statusLabel.setText ("Note: " + juce::String (analysed.warnings.front()) + "\nPress SLICE.",
+                                 juce::dontSendNotification);
     }
 
-    return ok;
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::cancelJob()
+{
+    if (job == nullptr)
+        return;
+
+    job->signalThreadShouldExit();
+    job->stopThread (-1);
+    job.reset();
+    jobProgress.store (0.0f);
+}
+
+void VortexAudioProcessorEditor::updateAnalyserLabels()
+{
+    if (! analysed.ok)
+    {
+        analysisLabel.setText ("No sample loaded.\nDrop a melodic sample below, or press LOAD SAMPLE.",
+                               juce::dontSendNotification);
+        sourceLabel.setText ({}, juce::dontSendNotification);
+        return;
+    }
+
+    const auto& a = analysed.analysis;
+
+    juce::String text;
+    text << "TEMPO   " << juce::String (a.bpm, 1) << " BPM";
+
+    if (a.bpmDetected)
+        text << "   (" << juce::String (juce::roundToInt (a.bpmConfidence * 100.0)) << "% match)";
+    else
+        text << "   (fallback)";
+
+    text << "\nKEY        " << juce::String (a.key.valid ? a.key.name() : "unknown");
+
+    if (a.key.valid)
+        text << "   (" << juce::String (juce::roundToInt (a.key.confidence * 100.0)) << "%)";
+
+    text << "\nLENGTH  " << juce::String (a.durationSeconds, 2) << " s    -    PEAK   "
+         << juce::String (a.peakDb, 1) << " dBFS"
+         << "\nONSETS  " << juce::String (a.onsetCount) << "    -    "
+         << juce::String (a.sampleRate / 1000.0, 1) << " kHz";
+
+    analysisLabel.setText (text, juce::dontSendNotification);
+
+    sourceLabel.setText (juce::String (analysed.sourceName) + "   -   " + juce::String (analysed.sourceFormat),
+                         juce::dontSendNotification);
+}
+
+void VortexAudioProcessorEditor::updateControls()
+{
+    const bool busy = job != nullptr;
+    const bool haveSample = analysed.ok;
+
+    loadButton.setEnabled (! busy);
+    barsBox.setEnabled (! busy);
+    gridBox.setEnabled (! busy);
+    sliceButton.setEnabled (! busy && haveSample);
+    sliceButton.setButtonText (busy ? "WORKING..." : "SLICE");
+
+    dragTile.setReady (rendered.ok && lastExportedFile.existsAsFile());
+}
+
+void VortexAudioProcessorEditor::exportRenderedLoop()
+{
+    vortex::io::ExportSettings settings;
+    settings.directory = renderFolder().getFullPathName().toStdString();
+    settings.baseName = baseNameForFile().toStdString();
+    settings.writeSlices = false;
+
+    vortex::io::ExportResult exportResult;
+    std::string error;
+
+    if (! vortex::io::exportLoop (rendered.loopAudio, rendered.plan, rendered.analysis.key,
+                                  settings, exportResult, &error))
+    {
+        statusLabel.setColour (juce::Label::textColourId, kWarning);
+        statusLabel.setText ("Loop rendered, but the WAV could not be written:\n" + juce::String (error),
+                             juce::dontSendNotification);
+        dragTile.setReady (false);
+        return;
+    }
+
+    lastExportedFile = juce::File (juce::String (exportResult.loopPath));
+    dragTile.setReady (true);
+
+    const auto& plan = rendered.plan;
+
+    juce::String text;
+    text << "Loop ready: " << juce::String (plan.bars) << " bars at "
+         << juce::String (plan.targetBpm, 1) << " BPM   -   "
+         << juce::String (plan.sliceCount) << " slices"
+         << "\nStretch " << juce::String (plan.timeRatio, 3) << "x";
+
+    if (plan.tiled)
+        text << "   -   source tiled";
+
+    if (! rendered.warnings.empty())
+        text << "\nNote: " << juce::String (rendered.warnings.front());
+
+    statusLabel.setColour (juce::Label::textColourId, kMuted);
+    statusLabel.setText (text, juce::dontSendNotification);
 }
 
 void VortexAudioProcessorEditor::startExportDrag()
 {
-    if (! renderTestWav (2))
+    if (! lastExportedFile.existsAsFile())
+    {
+        if (! rendered.ok)
+            return;
+
+        exportRenderedLoop();
+    }
+
+    if (! lastExportedFile.existsAsFile())
         return;
 
-    performExternalDragDropOfFiles ({ lastExportedFile.getFullPathName() },
-                                    false,
-                                    &dragTile,
+    performExternalDragDropOfFiles ({ lastExportedFile.getFullPathName() }, false, &dragTile,
                                     [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
                                     {
                                         if (safe != nullptr)
-                                            safe->dropLabel.setText ("Drag finished", juce::dontSendNotification);
+                                            safe->statusLabel.setText ("Drag finished - keep the file wherever you dropped it.",
+                                                                       juce::dontSendNotification);
                                     });
 }
 
 bool VortexAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    return ! files.isEmpty();
+    if (files.size() != 1)
+        return false;
+
+    const auto extension = juce::File (files[0]).getFileExtension().toLowerCase();
+    return extension == ".wav" || extension == ".aif" || extension == ".aiff"
+        || extension == ".flac" || extension == ".mp3" || extension == ".ogg";
 }
 
 void VortexAudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, int)
@@ -275,8 +747,7 @@ void VortexAudioProcessorEditor::filesDropped (const juce::StringArray& files, i
         return;
 
     const juce::File dropped (files[0]);
-    dropLabel.setText ("Dropped: " + dropped.getFileName()
-                           + "  (" + juce::String (dropped.getSize() / 1024) + " KB)",
-                       juce::dontSendNotification);
-    dropLabel.setTooltip (dropped.getFullPathName());
+
+    if (dropped.existsAsFile())
+        beginLoad (dropped);
 }

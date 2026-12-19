@@ -69,6 +69,8 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
+    const bool wasPlaying = hostPlaying.load (std::memory_order_relaxed);
+
     hostPlaying.store (playing && haveBpm, std::memory_order_relaxed);
     hostHasTempo.store (haveBpm, std::memory_order_relaxed);
 
@@ -82,6 +84,16 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         clickEnv = 0.0;
         clickPhase = 0.0;
         return;
+    }
+
+    // Starting the transport mid-bar must not fire a click on the first sample:
+    // seed the beat index from the playhead so the first click lands on a beat.
+    if (! wasPlaying)
+    {
+        const auto nearestBeat = std::round (ppqStart);
+        lastBeatIndex = std::abs (ppqStart - nearestBeat) < 1.0e-6
+                            ? static_cast<int> (nearestBeat) - 1
+                            : static_cast<int> (std::floor (ppqStart));
     }
 
     const double sr = std::max (1.0, hostSampleRate.load (std::memory_order_relaxed));
@@ -136,11 +148,28 @@ juce::AudioBuffer<float> VortexAudioProcessor::renderTestLoop (int bars) const
                                            4);
 }
 
+VortexAudioProcessor::SessionState VortexAudioProcessor::getSessionState() const
+{
+    const juce::ScopedLock lock (stateLock);
+    return sessionState;
+}
+
+void VortexAudioProcessor::setSessionState (const SessionState& state)
+{
+    const juce::ScopedLock lock (stateLock);
+    sessionState = state;
+}
+
 void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    const auto state = getSessionState();
+
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 1);
-    xml.setAttribute ("bpm", getHostBpm());
+    xml.setAttribute ("version", 2);
+    xml.setAttribute ("samplePath", state.samplePath);
+    xml.setAttribute ("bars", state.bars);
+    xml.setAttribute ("slicesPerBar", state.slicesPerBar);
+    xml.setAttribute ("manualSourceBpm", state.manualSourceBpm);
     copyXmlToBinary (xml, destData);
 }
 
@@ -151,10 +180,15 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
     if (xml == nullptr || ! xml->hasTagName ("VortexState"))
         return;
 
-    const double savedBpm = xml->getDoubleAttribute ("bpm", 0.0);
+    // Version 1 saved the host tempo, which is owned by the DAW - never restore
+    // that. Only the plugin's own session settings are persisted.
+    SessionState state;
+    state.samplePath = xml->getStringAttribute ("samplePath");
+    state.bars = juce::jlimit (1, 16, xml->getIntAttribute ("bars", 4));
+    state.slicesPerBar = juce::jlimit (2, 16, xml->getIntAttribute ("slicesPerBar", 8));
+    state.manualSourceBpm = juce::jlimit (0.0, 300.0, xml->getDoubleAttribute ("manualSourceBpm", 0.0));
 
-    if (savedBpm > 1.0 && savedBpm < 1000.0)
-        hostBpm.store (savedBpm, std::memory_order_relaxed);
+    setSessionState (state);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

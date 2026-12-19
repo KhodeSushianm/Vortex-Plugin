@@ -2,14 +2,13 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include "Core/Stretcher.h"
+
 namespace vortex::audio
 {
 
-enum class StretchQuality
-{
-    Finer,  // Rubber Band R3 - highest quality, for melodic/instrument content
-    Faster  // Rubber Band R2 - faster, lighter on CPU
-};
+/** Phase 0 name for the engine's quality setting (kept so the spike API still builds). */
+using StretchQuality = vortex::StretchQuality;
 
 /**
     Offline time-stretch / pitch-shift using Rubber Band (offline study + process pass).
