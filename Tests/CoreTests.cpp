@@ -604,7 +604,10 @@ void testTimeMap()
     check (plan.valid, "plan is valid", plan.error);
     check (plan.loopFrames == 384000, "4 bars at 120 BPM @ 48k = 384000 frames");
     checkNear (plan.timeRatio, 0.8, 1.0e-9, "96 -> 120 BPM ratio is 0.8");
-    check (plan.sourceFramesNeeded == 307200, "source frames needed = loop * ratio");
+    check (plan.sourceFramesNeeded == 480000, "source frames needed = loopFrames / ratio");
+    checkNear (static_cast<double> (plan.sourceFramesNeeded) * plan.timeRatio,
+               static_cast<double> (plan.loopFrames), 1.0,
+               "needed * ratio == loop frames (the invariant that was inverted)");
     check (! plan.tiled, "4 bars of source are enough for a 4-bar loop");
     check (plan.sliceCount == 32, "4 bars x 8 slices = 32 slices");
     check (plan.sliceMarkers.size() == 33, "there is one marker per slice boundary");
@@ -710,6 +713,24 @@ void testRenderer()
             finite = finite && std::isfinite (rendered.audio.sample (0, i));
 
         check (finite, "render has no NaN/Inf samples");
+
+        // Regression: an inverted time ratio used to leave the last ~36 % of the
+        // loop as padded silence. The tail must carry as much energy as the head.
+        const auto frames = rendered.audio.numFrames();
+        const auto window = frames / 10;
+        double head = 0.0, tail = 0.0;
+
+        for (int64_t i = 0; i < window; ++i)
+        {
+            const auto a = rendered.audio.sample (0, i);
+            const auto b = rendered.audio.sample (0, frames - 1 - i);
+            head += static_cast<double> (a) * a;
+            tail += static_cast<double> (b) * b;
+        }
+
+        check (tail > head * 0.5, "rendered loop is filled end to end (no silent padding)",
+               "head " + std::to_string (std::sqrt (head / window)) + ", tail "
+                   + std::to_string (std::sqrt (tail / window)));
 
         const auto slice = extractSlice (rendered.audio, plan, 3);
         const auto expected = plan.sliceMarkers[4] - plan.sliceMarkers[3];

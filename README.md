@@ -49,7 +49,7 @@ tempo-matched loop in five stages:
 ```
 timeRatio  = sourceBpm / targetBpm          (output length / input length)
 loopFrames = bars × beatsPerBar × 60 / targetBpm × sampleRate
-sourceFramesNeeded = loopFrames × timeRatio
+sourceFramesNeeded = loopFrames / timeRatio
 ```
 
 * `timeRatio` is clamped to 0.5–2.0 and the clamp is reported as a warning.
@@ -76,7 +76,7 @@ Source/
   Adapters/             JUCE file decoder, Rubber Band stretcher
   Plugin/               processor (host state + click preview) and editor
 Tests/
-  CoreTests.cpp         engine tests, no JUCE required (141 checks)
+  CoreTests.cpp         engine tests, no JUCE required (143 checks)
   TestMain.cpp          JUCE/Rubber Band integration + Phase 0 tests
 docs/phase-1.md         design notes, test matrix, measurements
 ```

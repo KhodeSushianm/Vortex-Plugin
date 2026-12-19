@@ -108,7 +108,10 @@ LoopPlan makeLoopPlan (const AudioClip& source,
                                  + std::to_string (ratio) + "x to protect audio quality");
 
     plan.timeRatio = ratio;
-    plan.sourceFramesNeeded = std::max<int64_t> (1, static_cast<int64_t> (std::llround (static_cast<double> (plan.loopFrames) * ratio)));
+
+    // The stretcher maps input -> output with `output = input * timeRatio`, so the
+    // amount of source material required to fill the loop is loopFrames / ratio.
+    plan.sourceFramesNeeded = std::max<int64_t> (1, static_cast<int64_t> (std::llround (static_cast<double> (plan.loopFrames) / ratio)));
     plan.tiled = plan.sourceFramesNeeded > plan.sourceFrames;
 
     if (plan.tiled)
@@ -201,7 +204,7 @@ LoopPlan makeLoopPlan (const AudioClip& source,
     plan.sliceMarkers.back() = plan.loopFrames;
 
     for (const auto marker : plan.sliceMarkers)
-        plan.sourceSliceStarts.push_back (static_cast<int64_t> (std::llround (static_cast<double> (marker) * ratio)));
+        plan.sourceSliceStarts.push_back (static_cast<int64_t> (std::llround (static_cast<double> (marker) / ratio)));
 
     plan.valid = true;
     return plan;

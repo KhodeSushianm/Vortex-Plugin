@@ -8,7 +8,7 @@ Design goals:
 
 * **Testable without JUCE.** The whole engine lives in `VortexCore`, a C++23
   static library with no JUCE dependency. `Tests/CoreTests.cpp` builds it with a
-  plain compiler and runs 141 assertions in about a second.
+  plain compiler and runs 143 assertions in about a second.
 * **No audio-thread work.** Analysis and stretching are slow, allocation-heavy
   operations; the editor runs them on a worker thread and only touches the audio
   thread to read host tempo.
@@ -88,9 +88,9 @@ in-key transposition in Phase 2.
 ```
 timeRatio           = sourceBpm / targetBpm
 loopFrames          = bars × beatsPerBar × 60 / targetBpm × sampleRate
-sourceFramesNeeded  = round(loopFrames × timeRatio)
+sourceFramesNeeded  = round(loopFrames / timeRatio)
 sliceMarkers[k]     = round(loopFrames × k / sliceCount)     k = 0…sliceCount
-sourceSliceStarts[k]= round(sliceMarkers[k] × timeRatio)
+sourceSliceStarts[k]= round(sliceMarkers[k] / timeRatio)
 ```
 
 Guard rails:
@@ -105,6 +105,13 @@ Guard rails:
 | snapping would reorder the grid | snapped marker is discarded |
 
 Markers are always strictly increasing and end exactly on `loopFrames`.
+
+> **Correction (post-merge).** The first version of this code took
+> `loopFrames × ratio` of source and then stretched it *by* `ratio`, which
+> shortened the loop by `ratio²` and padded the tail with silence. The plan now
+> consumes `loopFrames / ratio`, the renderer rejects a short backend render
+> instead of padding it, and the test suite asserts the rendered tail carries
+> as much energy as the head.
 
 ## Rendering — `Core/LoopRenderer`
 
@@ -138,7 +145,7 @@ manual offsets), not just by our own reader.
 
 ## Tests
 
-`Tests/CoreTests.cpp` — 141 checks, no JUCE:
+`Tests/CoreTests.cpp` — 143 checks, no JUCE:
 
 | Suite | Coverage |
 |---|---|
@@ -148,8 +155,8 @@ manual offsets), not just by our own reader.
 | OnsetDetector | 128 BPM click train (count + spacing), silence, tiny clip |
 | TempoEstimator | 72/96/128/174 BPM, confidence, beat grid, IOI fallback |
 | KeyDetector | C major scale, A harmonic minor, silence, naming, MIDI mapping |
-| TimeMap | exact loop frames, ratio, tiling, clamped ratio, snapping, invalid input |
-| LoopRenderer | exact length, normalisation, edge fades, finite samples, slice extraction, backend failure |
+| TimeMap | exact loop frames, ratio invariant, tiling, clamped ratio, snapping, invalid input |
+| LoopRenderer | exact length, normalisation, edge fades, head/tail energy, backend failure |
 | LoopExporter | file naming, 24-bit + ACID values, per-slice files, unique names |
 | OfflineEngine | end-to-end run, tempo detection, manual override, cancellation, decoder failure |
 
@@ -163,7 +170,7 @@ Measured on the reference machine (Linux, g++ 14, single core):
 |---|---|
 | 4-bar loop, 8 s output, Rubber Band R3 | ~470 ms |
 | Full engine run incl. analyse + 32 slices | ~500 ms |
-| Core test suite (141 checks) | ~1 s |
+| Core test suite (143 checks) | ~1 s |
 | Core test suite under ASan + UBSan | all green |
 
 ## Phase 0 fixes folded in
