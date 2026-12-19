@@ -158,6 +158,10 @@ if(MSVC)
     target_compile_options(VortexCoreTests PRIVATE /W4 /permissive- /utf-8)
 endif()
 
+# CI builds named targets only, so the core tests ride along with the JUCE test
+# binary: that keeps them in the ctest run without touching the workflow file.
+add_dependencies(VortexTests VortexCoreTests)
+
 enable_testing()
 add_test(NAME VortexCoreTests COMMAND VortexCoreTests)
 add_test(NAME VortexTests COMMAND VortexTests)
