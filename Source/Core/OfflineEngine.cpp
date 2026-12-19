@@ -1,0 +1,251 @@
+#include "Core/OfflineEngine.h"
+#include "Core/LoopRenderer.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace vortex::engine
+{
+
+namespace
+{
+
+using Clock = std::chrono::steady_clock;
+
+double elapsedMs (Clock::time_point start)
+{
+    return std::chrono::duration<double, std::milli> (Clock::now() - start).count();
+}
+
+std::string fileNameOf (const std::string& path)
+{
+    const auto slash = path.find_last_of ("/\\");
+    return slash == std::string::npos ? path : path.substr (slash + 1);
+}
+
+void report (const ProgressCallback& progress, EngineStage stage, float value, const std::string& message)
+{
+    if (progress)
+        progress (stage, value, message);
+}
+
+} // namespace
+
+const char* toString (EngineStage stage)
+{
+    switch (stage)
+    {
+        case EngineStage::Idle:      return "idle";
+        case EngineStage::Decoding:  return "decoding";
+        case EngineStage::Analysing: return "analysing";
+        case EngineStage::Planning:  return "planning";
+        case EngineStage::Rendering: return "rendering";
+        case EngineStage::Done:      return "done";
+        case EngineStage::Failed:    return "failed";
+    }
+
+    return "unknown";
+}
+
+OfflineEngine::OfflineEngine (IAudioDecoder& decoder, IStretcher& stretcher)
+    : decoderRef (decoder), stretcherRef (stretcher)
+{
+}
+
+double OfflineEngine::resolveSourceBpm (const analysis::AnalysisResult& analysis, double manualBpm)
+{
+    if (manualBpm > 0.0 && std::isfinite (manualBpm))
+        return manualBpm;
+
+    if (analysis.valid && analysis.bpm > 0.0)
+        return analysis.bpm;
+
+    return 120.0;
+}
+
+EngineResult OfflineEngine::loadAndAnalyze (const EngineRequest& request, const ProgressCallback& progress)
+{
+    EngineResult result;
+
+    if (request.inputPath.empty())
+    {
+        result.error = "no input file";
+        report (progress, EngineStage::Failed, 0.0f, result.error);
+        return result;
+    }
+
+    result.sourceName = fileNameOf (request.inputPath);
+
+    // --- decode -------------------------------------------------------------
+    report (progress, EngineStage::Decoding, 0.1f, "reading " + result.sourceName);
+
+    const auto decodeStart = Clock::now();
+    std::string format;
+    std::string decodeError;
+
+    if (! decoderRef.decode (request.inputPath, result.source, &format, &decodeError))
+    {
+        result.error = decodeError.empty() ? "could not decode the sample" : decodeError;
+        report (progress, EngineStage::Failed, 0.0f, result.error);
+        return result;
+    }
+
+    result.decodeMs = elapsedMs (decodeStart);
+    result.sourceFormat = format;
+
+    if (result.source.isEmpty())
+    {
+        result.error = "decoded sample is empty";
+        report (progress, EngineStage::Failed, 0.0f, result.error);
+        return result;
+    }
+
+    if (request.maxChannels > 0 && result.source.numChannels() > request.maxChannels)
+    {
+        result.warnings.push_back ("sample has more than " + std::to_string (request.maxChannels)
+                                   + " channels; extra channels were dropped");
+        clampChannelCount (result.source, request.maxChannels);
+    }
+
+    if (request.maxInputSeconds > 0 && result.source.durationSeconds() > static_cast<double> (request.maxInputSeconds))
+    {
+        result.error = "sample is longer than " + std::to_string (request.maxInputSeconds)
+                     + " s; trim it before importing";
+        report (progress, EngineStage::Failed, 0.0f, result.error);
+        return result;
+    }
+
+    // --- analyse ------------------------------------------------------------
+    report (progress, EngineStage::Analysing, 0.35f, "analysing tempo, key and transients");
+
+    const auto analysisStart = Clock::now();
+    result.analysis = analysis::analyzeClip (result.source, request.analysisSettings);
+    result.analysisMs = elapsedMs (analysisStart);
+
+    result.warnings.insert (result.warnings.end(), result.analysis.warnings.begin(), result.analysis.warnings.end());
+
+    if (! result.analysis.valid)
+    {
+        result.error = result.analysis.error.empty() ? "analysis failed" : result.analysis.error;
+        report (progress, EngineStage::Failed, 0.0f, result.error);
+        return result;
+    }
+
+    result.ok = true;
+    report (progress, EngineStage::Analysing, 0.55f, "analysed");
+    return result;
+}
+
+bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
+                                        const analysis::AnalysisResult& analysis,
+                                        const EngineRequest& request,
+                                        loop::LoopPlan& plan,
+                                        AudioClip& renderedLoop,
+                                        std::vector<std::string>& warnings,
+                                        std::string* error,
+                                        const ProgressCallback& progress)
+{
+    const auto sourceBpm = resolveSourceBpm (analysis, request.manualSourceBpm);
+
+    report (progress, EngineStage::Planning, 0.6f, "building the time map");
+
+    // Analyse the trimmed content, not the raw file: silence at the head would
+    // otherwise be baked into every slice.
+    const auto trimStart = analysis.contentStart > 0 ? analysis.contentStart : 0;
+    const auto trimFrames = (analysis.contentEnd > trimStart) ? analysis.contentEnd - trimStart : source.numFrames();
+
+    auto content = extractRange (source, trimStart, trimFrames);
+
+    if (content.isEmpty())
+        content = source;
+
+    const auto trimOffsetSeconds = static_cast<double> (trimStart) / source.sampleRate;
+
+    // Re-base onsets onto the trimmed content so transient snapping lines up.
+    std::vector<double> relativeOnsets;
+    relativeOnsets.reserve (analysis.onsets.size());
+
+    for (const auto t : analysis.onsets)
+    {
+        const auto relative = t - trimOffsetSeconds;
+
+        if (relative > 0.0)
+            relativeOnsets.push_back (relative);
+    }
+
+    plan = loop::makeLoopPlan (content, sourceBpm, request.loopSettings, &relativeOnsets);
+
+    if (! plan.valid)
+    {
+        if (error != nullptr)
+            *error = plan.error.empty() ? "could not build the loop plan" : plan.error;
+
+        report (progress, EngineStage::Failed, 0.0f, "time map failed");
+        return false;
+    }
+
+    warnings.insert (warnings.end(), plan.warnings.begin(), plan.warnings.end());
+
+    report (progress, EngineStage::Rendering, 0.75f, "stretching " + std::to_string (plan.bars) + " bars");
+
+    loop::RenderSettings renderSettings;
+    loop::RenderedLoop rendered;
+    std::string renderError;
+
+    if (! loop::renderLoop (content, plan, stretcherRef, renderSettings, rendered, &renderError))
+    {
+        if (error != nullptr)
+            *error = renderError.empty() ? "render failed" : renderError;
+
+        report (progress, EngineStage::Failed, 0.0f, "render failed");
+        return false;
+    }
+
+    renderedLoop = std::move (rendered.audio);
+    return true;
+}
+
+EngineResult OfflineEngine::run (const EngineRequest& request,
+                                 const ProgressCallback& progress,
+                                 const std::atomic<bool>* cancel)
+{
+    auto result = loadAndAnalyze (request, progress);
+
+    if (! result.ok)
+        return result;
+
+    if (cancel != nullptr && cancel->load())
+    {
+        result.ok = false;
+        result.error = "cancelled";
+        return result;
+    }
+
+    const auto renderStart = Clock::now();
+
+    std::string renderError;
+
+    if (! renderFromAnalysis (result.source, result.analysis, request, result.plan, result.loopAudio,
+                              result.warnings, &renderError, progress))
+    {
+        result.ok = false;
+        result.error = renderError;
+        report (progress, EngineStage::Failed, 0.0f, renderError);
+        return result;
+    }
+
+    result.renderMs = elapsedMs (renderStart);
+
+    if (cancel != nullptr && cancel->load())
+    {
+        result.ok = false;
+        result.error = "cancelled";
+        return result;
+    }
+
+    report (progress, EngineStage::Done, 1.0f, "loop ready");
+    return result;
+}
+
+} // namespace vortex::engine
