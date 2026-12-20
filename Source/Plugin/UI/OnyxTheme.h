@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <tuple>
 #include <vector>
 
 /**
@@ -44,22 +46,48 @@ inline juce::String ellipsis() { return juce::String::charToString (static_cast<
 /** Display typeface: technical, slightly condensed and much easier to read at small sizes. */
 inline juce::Font displayFont (float height, bool bold = false, float trackingEm = 0.0f)
 {
+    // Font instances are cached: constructing a JUCE font does a system typeface
+    // lookup, and the timer-driven repaints at 30/60 Hz hit these helpers a lot.
+    static std::map<std::tuple<int, int, int>, juce::Font> cache;
+
+    const auto key = std::make_tuple (static_cast<int> (std::lround (height * 10.0f)),
+                                      bold ? 1 : 0,
+                                      static_cast<int> (std::lround (trackingEm * 1000.0f)));
+
+    auto it = cache.find (key);
+
+    if (it != cache.end())
+        return it->second;
+
     juce::Font font (juce::FontOptions ("Bahnschrift", height, bold ? juce::Font::bold : juce::Font::plain));
 
     if (trackingEm != 0.0f)
         font = font.withExtraKerningFactor (trackingEm);
 
+    cache.emplace (key, font);
     return font;
 }
 
 /** Body typeface for longer sentences (empty-state copy, warnings, hints). */
 inline juce::Font bodyFont (float height, bool bold = false, float trackingEm = 0.0f)
 {
+    static std::map<std::tuple<int, int, int>, juce::Font> cache;
+
+    const auto key = std::make_tuple (static_cast<int> (std::lround (height * 10.0f)),
+                                      bold ? 1 : 0,
+                                      static_cast<int> (std::lround (trackingEm * 1000.0f)));
+
+    auto it = cache.find (key);
+
+    if (it != cache.end())
+        return it->second;
+
     juce::Font font (juce::FontOptions ("Segoe UI", height, bold ? juce::Font::bold : juce::Font::plain));
 
     if (trackingEm != 0.0f)
         font = font.withExtraKerningFactor (trackingEm);
 
+    cache.emplace (key, font);
     return font;
 }
 
