@@ -105,7 +105,6 @@ vortex::AudioClip makeMelodicFixture()
     return clip;
 }
 
-template <typename Fn>
 void printMetric (const char* name, double value, const char* unit)
 {
     std::cout << std::fixed << std::setprecision (3) << name << "=" << value << unit << "\n";
