@@ -617,7 +617,6 @@ void VortexKnob::setValue (int newValue)
         return;
 
     index = bestIndex;
-    invalidateAccessibilityHandler();
 
     if (! isShowing())
     {
