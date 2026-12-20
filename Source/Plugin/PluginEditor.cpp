@@ -1179,6 +1179,13 @@ void VortexAudioProcessorEditor::applyStateToUi()
     transposeKnob.setInteractive (! busy);
     seedButton.setEnabled (! busy);
     loadButton.setButtonText (busy ? "Cancel" : "Load sample");
+    const auto loadTitle = busy ? juce::String ("Cancel operation") : juce::String ("Load sample");
+    if (loadButton.getTitle() != loadTitle)
+    {
+        loadButton.setTitle (loadTitle);
+        loadButton.setDescription (busy ? "Stop the current analysis or render operation." : "Choose an audio sample to analyse.");
+        loadButton.invalidateAccessibilityHandler();
+    }
     loadButton.setEnabled (true);
     previewButton.setEnabled (hasAnyPreviewClip() && ! busy);
     previewButton.setPlaying (previewOn);
@@ -1760,6 +1767,9 @@ void VortexAudioProcessorEditor::setStatus (const juce::String& text, bool isWar
 
     statusText = line;
     statusWarning = isWarning;
+    juce::AccessibilityHandler::postAnnouncement (line, isWarning
+        ? juce::AccessibilityHandler::AnnouncementPriority::high
+        : juce::AccessibilityHandler::AnnouncementPriority::medium);
     repaint (0, 0, getWidth(), 48);
     repaint (22, 64, 536, 236);
 }
