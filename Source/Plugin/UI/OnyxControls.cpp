@@ -16,7 +16,14 @@ public:
     {
         if (! knob.isInteractive()) return;
         const int previous = knob.getValue();
-        knob.setValue (juce::roundToInt (value));
+        const int requested = juce::roundToInt (value);
+        if (requested != previous && std::abs (requested - previous) <= 1)
+        {
+            knob.stepForAccessibility (requested > previous ? 1 : -1);
+            return;
+        }
+
+        knob.setValue (requested);
         if (previous != knob.getValue() && knob.onChange != nullptr) knob.onChange (knob.getValue());
     }
     AccessibleValueRange getRange() const override
@@ -798,6 +805,15 @@ void VortexKnob::step (int direction)
 
     if (onChange != nullptr)
         onChange (values[static_cast<size_t> (index)]);
+
+    juce::AccessibilityHandler::postAnnouncement (label + ": " + juce::String (getValue()),
+        juce::AccessibilityHandler::AnnouncementPriority::low);
+}
+
+void VortexKnob::stepForAccessibility (int direction)
+{
+    if (interactive)
+        step (direction);
 }
 
 bool VortexKnob::keyPressed (const juce::KeyPress& key)
