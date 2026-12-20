@@ -84,7 +84,9 @@ EngineResult OfflineEngine::loadAndAnalyze (const EngineRequest& request, const 
     std::string format;
     std::string decodeError;
 
-    if (! decoderRef.decode (request.inputPath, result.source, &format, &decodeError))
+    AudioClip decoded;
+
+    if (! decoderRef.decode (request.inputPath, decoded, &format, &decodeError))
     {
         result.error = decodeError.empty() ? "could not decode the sample" : decodeError;
         report (progress, EngineStage::Failed, 0.0f, result.error);
@@ -94,21 +96,21 @@ EngineResult OfflineEngine::loadAndAnalyze (const EngineRequest& request, const 
     result.decodeMs = elapsedMs (decodeStart);
     result.sourceFormat = format;
 
-    if (result.source.isEmpty())
+    if (decoded.isEmpty())
     {
         result.error = "decoded sample is empty";
         report (progress, EngineStage::Failed, 0.0f, result.error);
         return result;
     }
 
-    if (request.maxChannels > 0 && result.source.numChannels() > request.maxChannels)
+    if (request.maxChannels > 0 && decoded.numChannels() > request.maxChannels)
     {
         result.warnings.push_back ("sample has more than " + std::to_string (request.maxChannels)
                                    + " channels; extra channels were dropped");
-        clampChannelCount (result.source, request.maxChannels);
+        clampChannelCount (decoded, request.maxChannels);
     }
 
-    if (request.maxInputSeconds > 0 && result.source.durationSeconds() > static_cast<double> (request.maxInputSeconds))
+    if (request.maxInputSeconds > 0 && decoded.durationSeconds() > static_cast<double> (request.maxInputSeconds))
     {
         result.error = "sample is longer than " + std::to_string (request.maxInputSeconds)
                      + " s; trim it before importing";
@@ -120,7 +122,9 @@ EngineResult OfflineEngine::loadAndAnalyze (const EngineRequest& request, const 
     report (progress, EngineStage::Analysing, 0.35f, "analysing tempo, key and transients");
 
     const auto analysisStart = Clock::now();
-    result.analysis = analysis::analyzeClip (result.source, request.analysisSettings);
+    result.source = std::make_shared<const AudioClip> (std::move (decoded));
+
+    result.analysis = analysis::analyzeClip (*result.source, request.analysisSettings);
     result.analysisMs = elapsedMs (analysisStart);
 
     result.warnings.insert (result.warnings.end(), result.analysis.warnings.begin(), result.analysis.warnings.end());
@@ -283,8 +287,9 @@ EngineResult OfflineEngine::run (const EngineRequest& request,
 
     std::string renderError;
 
-    if (! renderFromAnalysis (result.source, result.analysis, request, result.plan, result.loopAudio,
-                              result.warnings, &renderError, progress, &result.variations, cancel))
+    if (result.source == nullptr
+        || ! renderFromAnalysis (*result.source, result.analysis, request, result.plan, result.loopAudio,
+                                 result.warnings, &renderError, progress, &result.variations, cancel))
     {
         result.ok = false;
         result.error = renderError;
