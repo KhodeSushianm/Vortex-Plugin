@@ -46,29 +46,45 @@ void VortexIconButton::setPlaying (bool shouldShowPause)
         return;
 
     playing = shouldShowPause;
+    startAnimating();
     repaint();
 }
 
 void VortexIconButton::startAnimating()
 {
     if (! isTimerRunning())
-        startTimerHz (30);
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
 }
 
 void VortexIconButton::timerCallback()
 {
-    const float hoverTarget = (isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
-    const float pressTarget = (isEnabled() && isMouseButtonDown()) ? 1.0f : 0.0f;
+    const float dt = onyx::tickSeconds (lastTickMs);
+    const bool enabled = isEnabled();
+    const float hoverTarget = (enabled && isMouseOver (true)) ? 1.0f : 0.0f;
+    const float pressTarget = (enabled && isMouseButtonDown()) ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldPress = pressT;
+    const float oldGlow = glowPhase;
 
-    hoverT = onyx::approachValue (hoverT, hoverTarget, 0.18f);
-    pressT = onyx::approachValue (pressT, pressTarget, 0.30f);
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
+    onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
 
-    if (hoverT == hoverTarget && pressT == pressTarget)
+    const bool glowActive = kind == Kind::Preview && playing;
+    if (glowActive)
+    {
+        glowPhase += dt * juce::MathConstants<float>::twoPi / 3.2f;
+
+        if (glowPhase > juce::MathConstants<float>::twoPi)
+            glowPhase -= juce::MathConstants<float>::twoPi;
+    }
+
+    if (hoverT == hoverTarget && pressT == pressTarget && ! glowActive)
         stopTimer();
 
-    if (hoverT != oldHover || pressT != oldPress)
+    if (hoverT != oldHover || pressT != oldPress || glowPhase != oldGlow)
         repaint();
 }
 
@@ -113,53 +129,72 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     if (fade)
         g.beginTransparencyLayer (0.45f);
 
-    const auto circle = bounds.reduced (0.5f).translated (0.0f, press * 1.0f);
+    const auto circle = bounds.reduced (0.5f).translated (0.0f, press * 1.1f);
 
     if (kind == Kind::Preview && playing)
     {
-        g.setColour (onyx::white.withAlpha (0.10f + 0.05f * hover));
-        g.fillEllipse (circle.expanded (3.0f + 2.0f * hover));
+        const float breath = 0.5f + 0.5f * std::sin (glowPhase);
+        g.setColour (onyx::white.withAlpha (0.055f + 0.035f * breath + 0.02f * hover));
+        g.fillEllipse (circle.expanded (3.5f + 1.5f * breath + 1.0f * hover));
+        g.setColour (onyx::white.withAlpha (0.03f + 0.015f * breath));
+        g.fillEllipse (circle.expanded (6.5f + 1.0f * breath));
     }
 
-    const auto top = juce::Colour::fromRGB (27, 30, 35).interpolatedWith (juce::Colour::fromRGB (32, 36, 42), hover);
-    const auto bottom = juce::Colour::fromRGB (18, 20, 24).interpolatedWith (juce::Colour::fromRGB (21, 23, 28), hover);
+    // Soft drop shadow under the cap.
+    g.setColour (juce::Colours::black.withAlpha (0.42f));
+    g.fillEllipse (circle.translated (0.0f, 2.2f).expanded (0.6f));
+
+    const auto top = juce::Colour::fromRGB (28, 31, 37).interpolatedWith (juce::Colour::fromRGB (37, 41, 48), hover);
+    const auto bottom = juce::Colour::fromRGB (16, 18, 22).interpolatedWith (juce::Colour::fromRGB (21, 23, 28), hover);
 
     onyx::fillRoundedGradient (g, circle, circle.getWidth() * 0.5f, top, bottom);
 
-    auto border = onyx::line.interpolatedWith (juce::Colour::fromRGB (58, 63, 72), hover);
+    // Subtle top glass highlight.
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addEllipse (circle);
+        g.reduceClipRegion (clip);
+        const juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.10f + 0.05f * hover), circle.getX(), circle.getY(),
+                                          juce::Colours::white.withAlpha (0.0f), circle.getX(), circle.getCentreY(), false);
+        g.setGradientFill (sheen);
+        g.fillRect (circle.withHeight (circle.getHeight() * 0.55f));
+    }
+
+    auto border = onyx::line.interpolatedWith (juce::Colour::fromRGB (70, 77, 88), hover);
 
     if (kind == Kind::Preview && playing)
-        border = onyx::white.withAlpha (0.5f);
+        border = onyx::white.withAlpha (0.52f + 0.16f * (0.5f + 0.5f * std::sin (glowPhase)));
 
     g.setColour (border);
     g.drawEllipse (circle.reduced (0.5f), 1.0f);
 
-    const auto iconColour = onyx::text.withAlpha (enabled ? (0.9f + 0.1f * hover) : 0.9f);
+    const auto iconColour = onyx::text.withAlpha (enabled ? (0.90f + 0.10f * hover) : 0.90f);
 
     if (kind == Kind::Preview)
     {
-        const auto iconBox = circle.withSizeKeepingCentre (11.0f, 11.0f);
+        const auto iconBox = circle.withSizeKeepingCentre (12.0f, 12.0f);
         g.setColour (iconColour);
 
         if (playing)
         {
-            const float barW = iconBox.getWidth() * 0.2f;
-            g.fillRoundedRectangle (iconBox.getX(), iconBox.getY(), barW, iconBox.getHeight(), 0.6f);
-            g.fillRoundedRectangle (iconBox.getRight() - barW, iconBox.getY(), barW, iconBox.getHeight(), 0.6f);
+            const float barW = iconBox.getWidth() * 0.21f;
+            g.fillRoundedRectangle (iconBox.getX(), iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
+            g.fillRoundedRectangle (iconBox.getRight() - barW, iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
         }
         else
         {
             juce::Path triangle;
-            triangle.startNewSubPath (iconBox.getX() + 1.5f, iconBox.getY());
-            triangle.lineTo (iconBox.getRight(), iconBox.getCentreY());
-            triangle.lineTo (iconBox.getX() + 1.5f, iconBox.getBottom());
+            triangle.startNewSubPath (iconBox.getX() + 2.0f, iconBox.getY() + 0.6f);
+            triangle.lineTo (iconBox.getRight() - 0.4f, iconBox.getCentreY());
+            triangle.lineTo (iconBox.getX() + 2.0f, iconBox.getBottom() - 0.6f);
             triangle.closeSubPath();
             g.fillPath (triangle);
         }
     }
     else
     {
-        const auto iconBox = circle.withSizeKeepingCentre (10.0f, 10.0f);
+        const auto iconBox = circle.withSizeKeepingCentre (11.0f, 11.0f);
         const auto centre = iconBox.getCentre();
         const auto transform = juce::AffineTransform::rotation (hover * juce::MathConstants<float>::halfPi, centre.x, centre.y);
 
@@ -171,7 +206,7 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
                       transform);
 
         const float s = iconBox.getWidth() / 12.0f;
-        const float dotRadius = 0.7f * s;
+        const float dotRadius = 0.72f * s;
         const juce::Point<float> dotOffsets[] { { 4.6f, 4.6f }, { 7.4f, 7.4f } };
 
         for (const auto& offset : dotOffsets)
@@ -199,18 +234,22 @@ VortexGhostButton::VortexGhostButton (const juce::String& text)
 void VortexGhostButton::startAnimating()
 {
     if (! isTimerRunning())
-        startTimerHz (30);
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
 }
 
 void VortexGhostButton::timerCallback()
 {
+    const float dt = onyx::tickSeconds (lastTickMs);
     const float hoverTarget = (isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
     const float pressTarget = (isEnabled() && isMouseButtonDown()) ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldPress = pressT;
 
-    hoverT = onyx::approachValue (hoverT, hoverTarget, 0.18f);
-    pressT = onyx::approachValue (pressT, pressTarget, 0.30f);
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
+    onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
 
     if (hoverT == hoverTarget && pressT == pressTarget)
         stopTimer();
@@ -260,20 +299,169 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
         g.beginTransparencyLayer (0.45f);
 
     const auto body = getLocalBounds().toFloat().translated (0.0f, press * 1.0f);
-    const auto top = juce::Colour::fromRGB (28, 31, 37).interpolatedWith (juce::Colour::fromRGB (34, 38, 45), hover);
-    const auto bottom = juce::Colour::fromRGB (20, 22, 26).interpolatedWith (juce::Colour::fromRGB (23, 26, 31), hover);
+    const auto top = juce::Colour::fromRGB (29, 33, 39).interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover);
+    const auto bottom = juce::Colour::fromRGB (18, 20, 24).interpolatedWith (juce::Colour::fromRGB (23, 26, 31), hover);
+
+    g.setColour (juce::Colours::black.withAlpha (0.38f));
+    g.fillRoundedRectangle (body.translated (0.0f, 2.5f).expanded (0.5f), 8.0f);
 
     onyx::fillRoundedGradient (g, body, 8.0f, top, bottom);
 
-    g.setColour (juce::Colour::fromRGB (41, 45, 52).interpolatedWith (juce::Colour::fromRGB (61, 67, 77), hover));
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (body, 8.0f);
+        g.reduceClipRegion (clip);
+        g.setColour (juce::Colours::white.withAlpha (0.06f + 0.03f * hover));
+        g.fillRect (body.withHeight (1.0f));
+    }
+
+    g.setColour (juce::Colour::fromRGB (43, 48, 56).interpolatedWith (juce::Colour::fromRGB (74, 82, 94), hover));
     g.drawRoundedRectangle (body.reduced (0.5f), 8.0f, 1.0f);
 
     g.setColour (onyx::text);
-    g.setFont (onyx::uiFont (8.5f, true, 0.16f));
-    g.drawText (getButtonText(), body, juce::Justification::centred, false);
+    g.setFont (onyx::uiFont (11.0f, true, 0.08f));
+    g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
 
     if (fade)
         g.endTransparencyLayer();
+}
+
+//==============================================================================
+// Input audition pill
+//==============================================================================
+VortexInputButton::VortexInputButton()
+{
+    setWantsKeyboardFocus (false);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void VortexInputButton::setPlaying (bool shouldShowPause)
+{
+    if (playing == shouldShowPause)
+        return;
+
+    playing = shouldShowPause;
+    startAnimating();
+    repaint();
+}
+
+void VortexInputButton::startAnimating()
+{
+    if (! isTimerRunning())
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
+}
+
+void VortexInputButton::timerCallback()
+{
+    const float dt = onyx::tickSeconds (lastTickMs);
+    const float hoverTarget = (isMouseOver (true) || hovered) ? 1.0f : 0.0f;
+    const float pressTarget = (pressed || isMouseButtonDown()) ? 1.0f : 0.0f;
+    const float oldHover = hoverT;
+    const float oldPress = pressT;
+
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
+    onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
+
+    if (hoverT == hoverTarget && pressT == pressTarget)
+        stopTimer();
+
+    if (hoverT != oldHover || pressT != oldPress)
+        repaint();
+}
+
+void VortexInputButton::mouseEnter (const juce::MouseEvent&)
+{
+    hovered = true;
+    startAnimating();
+}
+
+void VortexInputButton::mouseExit (const juce::MouseEvent&)
+{
+    hovered = false;
+    pressed = false;
+    startAnimating();
+}
+
+void VortexInputButton::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.getNumberOfClicks() == 1)
+    {
+        pressed = true;
+        startAnimating();
+    }
+}
+
+void VortexInputButton::mouseUp (const juce::MouseEvent& e)
+{
+    const bool fire = pressed && getLocalBounds().contains (e.getPosition());
+    pressed = false;
+    startAnimating();
+
+    if (fire && onClick != nullptr)
+        onClick();
+}
+
+void VortexInputButton::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float hover = hoverT;
+    const float press = pressT;
+    const auto body = bounds.translated (0.0f, press * 0.8f);
+
+    // Soft shadow so the pill lifts off the waveform.
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillRoundedRectangle (body.translated (0.0f, 2.0f).expanded (0.4f), body.getHeight() * 0.5f);
+
+    const auto top = juce::Colour::fromRGB (25, 28, 34).interpolatedWith (juce::Colour::fromRGB (36, 40, 48), hover);
+    const auto bottom = juce::Colour::fromRGB (11, 13, 16).interpolatedWith (juce::Colour::fromRGB (17, 19, 24), hover);
+    onyx::fillRoundedGradient (g, body, body.getHeight() * 0.5f, top, bottom);
+
+    const auto border = playing
+                            ? onyx::white.withAlpha (0.46f)
+                            : juce::Colour::fromRGB (46, 51, 60).interpolatedWith (juce::Colour::fromRGB (86, 94, 107), hover);
+
+    if (playing)
+    {
+        g.setColour (onyx::white.withAlpha (0.06f));
+        g.fillRoundedRectangle (body.expanded (2.5f), body.getHeight() * 0.5f + 2.5f);
+    }
+
+    g.setColour (border);
+    g.drawRoundedRectangle (body.reduced (0.5f), body.getHeight() * 0.5f, 1.0f);
+
+    const float cy = body.getCentreY();
+    const float iconX = body.getX() + 11.5f;
+    const float iconW = 8.0f;
+    const float iconH = 9.0f;
+    const auto iconColour = playing ? onyx::white : onyx::silver.interpolatedWith (onyx::white, hover);
+
+    g.setColour (iconColour);
+
+    if (playing)
+    {
+        const float barW = 2.1f;
+        g.fillRoundedRectangle (iconX + 1.0f, cy - iconH * 0.5f, barW, iconH, 0.7f);
+        g.fillRoundedRectangle (iconX + 4.9f, cy - iconH * 0.5f, barW, iconH, 0.7f);
+    }
+    else
+    {
+        juce::Path play;
+        play.startNewSubPath (iconX + 1.2f, cy - iconH * 0.5f);
+        play.lineTo (iconX + 1.2f + iconW - 1.0f, cy);
+        play.lineTo (iconX + 1.2f, cy + iconH * 0.5f);
+        play.closeSubPath();
+        g.fillPath (play);
+    }
+
+    g.setColour (playing ? onyx::white : onyx::silver.interpolatedWith (onyx::text, 0.5f + 0.5f * hover));
+    g.setFont (onyx::uiFont (10.0f, true, 0.10f));
+    g.drawText (playing ? "PLAYING" : "INPUT",
+                juce::Rectangle<float> (body.getX() + 27.0f, body.getY(), body.getWidth() - 31.0f, body.getHeight()),
+                juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
@@ -324,7 +512,15 @@ void VortexKnob::setValue (int newValue)
         return;
 
     index = bestIndex;
-    repaint();
+
+    if (! isShowing())
+    {
+        animatedIndex = static_cast<float> (index);
+        repaint();
+        return;
+    }
+
+    startAnimating();
 }
 
 int VortexKnob::getValue() const noexcept
@@ -338,31 +534,55 @@ void VortexKnob::setInteractive (bool shouldBeInteractive)
         return;
 
     interactive = shouldBeInteractive;
-    pressed = false;
-    ++pendingMenuToken;
 
     if (! interactive)
-        hoverT = 0.0f;
+    {
+        dragging = false;
+        pressed = false;
+    }
 
+    setMouseCursor (interactive ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+
+    if (! interactive)
+    {
+        hoverT = 0.0f;
+        pressT = 0.0f;
+    }
+
+    startAnimating();
     repaint();
 }
 
 void VortexKnob::startAnimating()
 {
     if (! isTimerRunning())
-        startTimerHz (30);
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
 }
 
 void VortexKnob::timerCallback()
 {
-    const float target = (interactive && isMouseOver (true)) ? 1.0f : 0.0f;
-    const float old = hoverT;
-    hoverT = onyx::approachValue (hoverT, target, 0.18f);
+    const float dt = onyx::tickSeconds (lastTickMs);
+    const float hoverTarget = (interactive && isMouseOver (true)) ? 1.0f : 0.0f;
+    const float pressTarget = (interactive && (pressed || dragging)) ? 1.0f : 0.0f;
+    const float oldIndex = animatedIndex;
+    const float oldHover = hoverT;
+    const float oldPress = pressT;
 
-    if (hoverT == target)
+    if (! dragging)
+        onyx::easeTowards (animatedIndex, static_cast<float> (index), dt, 0.065f, 0.0005f);
+
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
+    onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
+
+    const bool indexSettled = dragging || animatedIndex == static_cast<float> (index);
+
+    if (indexSettled && hoverT == hoverTarget && pressT == pressTarget)
         stopTimer();
 
-    if (hoverT != old)
+    if (animatedIndex != oldIndex || hoverT != oldHover || pressT != oldPress)
         repaint();
 }
 
@@ -378,38 +598,73 @@ void VortexKnob::mouseExit (const juce::MouseEvent&)
 
 void VortexKnob::mouseDown (const juce::MouseEvent& e)
 {
-    pressed = interactive && e.getNumberOfClicks() == 1;
-
-    if (e.getNumberOfClicks() > 1)
-        ++pendingMenuToken;
-}
-
-void VortexKnob::mouseUp (const juce::MouseEvent& e)
-{
-    const bool fire = pressed && interactive && getLocalBounds().contains (e.getPosition());
-    pressed = false;
-
-    if (! fire || onMenu == nullptr)
+    if (! interactive)
         return;
 
-    // Delay the single-click menu briefly so a double-click can reset instead.
-    const int token = ++pendingMenuToken;
-    auto safe = juce::Component::SafePointer<VortexKnob> (this);
-
-    juce::Timer::callAfterDelay (230, [safe, token]
+    if (e.getNumberOfClicks() > 1)
     {
-        if (safe != nullptr && safe->pendingMenuToken == token && safe->interactive && safe->onMenu != nullptr)
-            safe->onMenu();
-    });
+        dragging = false;
+        pressed = false;
+        return;
+    }
+
+    pressed = true;
+    dragging = true;
+    dragStartY = e.position.y;
+    dragStartIndex = animatedIndex;
+    startAnimating();
+}
+
+void VortexKnob::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! interactive || ! dragging || values.size() < 2)
+        return;
+
+    constexpr float pixelsForFullRange = 210.0f;
+    const float lastIndex = static_cast<float> (values.size() - 1);
+    const float delta = (dragStartY - e.position.y) / pixelsForFullRange * lastIndex;
+    const float position = juce::jlimit (0.0f, lastIndex, dragStartIndex + delta);
+
+    animatedIndex = position;
+
+    const int newIndex = juce::jlimit (0, static_cast<int> (values.size()) - 1,
+                                       juce::roundToInt (position));
+
+    if (newIndex != index)
+    {
+        index = newIndex;
+        repaint();
+
+        if (onChange != nullptr)
+            onChange (values[static_cast<size_t> (index)]);
+    }
+    else
+    {
+        repaint();
+    }
+
+    startAnimating();
+}
+
+void VortexKnob::mouseUp (const juce::MouseEvent&)
+{
+    if (! interactive)
+        return;
+
+    dragging = false;
+    pressed = false;
+    startAnimating();
 }
 
 void VortexKnob::mouseDoubleClick (const juce::MouseEvent&)
 {
+    dragging = false;
     pressed = false;
-    ++pendingMenuToken;
 
     if (interactive && onReset != nullptr)
         onReset();
+
+    startAnimating();
 }
 
 void VortexKnob::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
@@ -417,6 +672,7 @@ void VortexKnob::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheel
     if (! interactive || wheel.deltaY == 0.0f)
         return;
 
+    dragging = false;
     step (wheel.deltaY > 0.0f ? 1 : -1);
 }
 
@@ -431,6 +687,7 @@ void VortexKnob::step (int direction)
         return;
 
     index = next;
+    startAnimating();
     repaint();
 
     if (onChange != nullptr)
@@ -442,121 +699,244 @@ void VortexKnob::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     const float width = bounds.getWidth();
     const float hover = interactive ? hoverT : 0.0f;
+    const float press = interactive ? pressT : 0.0f;
     const bool fade = ! interactive;
 
     if (fade)
-        g.beginTransparencyLayer (0.5f);
+        g.beginTransparencyLayer (0.45f);
 
     if (hover > 0.001f)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.02f * hover));
-        g.fillRoundedRectangle (bounds, 10.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.018f * hover));
+        g.fillRoundedRectangle (bounds.reduced (2.0f), 12.0f);
     }
 
     // Label.
-    g.setColour (onyx::faint);
-    g.setFont (onyx::uiFont (8.0f, false, 0.22f));
-    g.drawText (label.toUpperCase(), juce::Rectangle<float> (bounds.getX(), 6.0f, width, 10.0f),
+    g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.55f + 0.45f * hover));
+    g.setFont (onyx::uiFont (10.5f, true, 0.14f));
+    g.drawText (label.toUpperCase(), juce::Rectangle<float> (bounds.getX(), 0.0f, width, 14.0f),
                 juce::Justification::centred, false);
 
-    // Dial.
-    constexpr float dialSize = 52.0f;
-    const juce::Rectangle<float> dial ((width - dialSize) * 0.5f, 23.0f, dialSize, dialSize);
+    // 3D dial.
+    constexpr float dialSize = 58.0f;
+    const juce::Rectangle<float> dial ((width - dialSize) * 0.5f, 16.0f, dialSize, dialSize);
     const float cx = dial.getCentreX();
-    const float cy = dial.getCentreY();
-    constexpr float ringRadius = 23.5f;
-    constexpr float ringWidth = 5.0f;
-    constexpr float startDeg = -140.0f;
-    constexpr float sweepDeg = 280.0f;
-    const float t = values.size() > 1 ? static_cast<float> (index) / static_cast<float> (values.size() - 1) : 0.0f;
+    const float cy = dial.getCentreY() + press * 0.5f;
+    constexpr float ringRadius = 26.2f;
+    constexpr float ringWidth = 3.2f;
+    constexpr float startDeg = -135.0f;
+    constexpr float sweepDeg = 270.0f;
+    const float t = values.size() > 1
+                        ? juce::jlimit (0.0f, 1.0f, animatedIndex / static_cast<float> (values.size() - 1))
+                        : 0.0f;
 
-    // Soft drop shadow under the dial.
-    g.setColour (juce::Colours::black.withAlpha (0.40f));
-    g.fillEllipse (dial.translated (0.0f, 5.0f).expanded (1.0f));
+    // Soft hover halo.
+    if (hover > 0.001f)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.028f * hover));
+        g.fillEllipse (dial.expanded (3.0f));
+    }
 
-    // Track arc.
+    // Layered drop shadow.
+    for (int i = 4; i >= 1; --i)
+    {
+        const float spread = 1.2f + static_cast<float> (i) * 0.9f;
+        g.setColour (juce::Colours::black.withAlpha (0.085f));
+        g.fillEllipse (dial.translated (0.0f, 2.0f + static_cast<float> (i) * 1.25f).expanded (spread));
+    }
+
+    // Outer bezel (machined dark metal).
+    {
+        juce::ColourGradient bezel (juce::Colour::fromRGB (67, 74, 86), cx - 12.0f, cy - 14.0f,
+                                    juce::Colour::fromRGB (10, 11, 14), cx + 22.0f, cy + 24.0f, true);
+        bezel.addColour (0.55, juce::Colour::fromRGB (26, 29, 35));
+        g.setGradientFill (bezel);
+        g.fillEllipse (dial.reduced (0.6f));
+    }
+
+    {
+        constexpr float bezelRadius = 28.2f;
+        g.setColour (juce::Colour::fromRGB (76, 83, 96).withAlpha (0.55f + 0.20f * hover));
+        g.drawEllipse (cx - bezelRadius, cy - bezelRadius, bezelRadius * 2.0f, bezelRadius * 2.0f, 0.9f);
+        g.setColour (juce::Colours::white.withAlpha (0.07f + 0.04f * hover));
+        juce::Path topArc;
+        topArc.addCentredArc (cx, cy, 27.0f, 27.0f, 0.0f,
+                              juce::degreesToRadians (-118.0f), juce::degreesToRadians (-48.0f), true);
+        g.strokePath (topArc, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // Fine detent ticks on the bezel.
+    {
+        constexpr int tickCount = 40;
+        for (int i = 0; i <= tickCount; ++i)
+        {
+            const float angle = juce::degreesToRadians (startDeg + sweepDeg * static_cast<float> (i)
+                                                          / static_cast<float> (tickCount));
+            const float dx = std::sin (angle);
+            const float dy = -std::cos (angle);
+            const bool major = (i % 5) == 0;
+            const float inner = major ? 22.9f : 23.5f;
+            const float outer = 24.5f;
+            g.setColour (juce::Colours::white.withAlpha ((major ? 0.16f : 0.08f) * (0.75f + 0.35f * hover)));
+            g.drawLine (cx + dx * inner, cy + dy * inner, cx + dx * outer, cy + dy * outer, major ? 1.0f : 0.7f);
+        }
+    }
+
+    // Value arc: recessed track + silver progress with a small end dot.
     {
         juce::Path track;
         track.addCentredArc (cx, cy, ringRadius, ringRadius, 0.0f,
                              juce::degreesToRadians (startDeg), juce::degreesToRadians (startDeg + sweepDeg), true);
-        g.setColour (juce::Colour::fromRGB (35, 38, 44));
+        g.setColour (juce::Colour::fromRGB (32, 35, 41));
         g.strokePath (track, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.strokePath (track, juce::PathStrokeType (ringWidth + 1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
     }
 
-    // Silver value arc from the minimum.
-    if (t > 0.001f)
+    if (t > 0.002f)
     {
+        const float endAngle = startDeg + sweepDeg * t;
         juce::Path fill;
         fill.addCentredArc (cx, cy, ringRadius, ringRadius, 0.0f,
-                            juce::degreesToRadians (startDeg), juce::degreesToRadians (startDeg + sweepDeg * t), true);
-        g.setColour (onyx::silver);
+                            juce::degreesToRadians (startDeg), juce::degreesToRadians (endAngle), true);
+
+        // Soft glow under the filled arc.
+        g.setColour (onyx::white.withAlpha (0.08f));
+        g.strokePath (fill, juce::PathStrokeType (ringWidth + 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+        g.setColour (onyx::silver.interpolatedWith (onyx::white, 0.35f + 0.35f * hover));
         g.strokePath (fill, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+        const float rad = juce::degreesToRadians (endAngle);
+        const float dotRadius = 2.0f;
+        g.setColour (onyx::white);
+        g.fillEllipse (cx + std::sin (rad) * ringRadius - dotRadius,
+                       cy - std::cos (rad) * ringRadius - dotRadius,
+                       dotRadius * 2.0f, dotRadius * 2.0f);
     }
 
-    // Inner cap.
-    constexpr float capRadius = 21.0f;
+    // Raised cap.
+    const float capRadius = 21.0f - press * 0.35f;
     const juce::Rectangle<float> cap (cx - capRadius, cy - capRadius, capRadius * 2.0f, capRadius * 2.0f);
     {
-        const float fx = dial.getX() + 0.36f * dialSize;
-        const float fy = dial.getY() + 0.28f * dialSize;
-        const juce::ColourGradient capGradient (juce::Colour::fromRGB (39, 43, 51), fx, fy,
-                                                juce::Colour::fromRGB (16, 18, 22), fx + 37.0f, fy, true);
+        const float fx = cx - capRadius * 0.42f;
+        const float fy = cy - capRadius * 0.48f;
+        const auto c0 = juce::Colour::fromRGB (76, 84, 98).interpolatedWith (juce::Colour::fromRGB (92, 101, 117), hover);
+        const auto c1 = juce::Colour::fromRGB (44, 49, 58).interpolatedWith (juce::Colour::fromRGB (54, 60, 71), hover);
+        const auto c2 = juce::Colour::fromRGB (24, 27, 33);
+        const auto c3 = juce::Colour::fromRGB (12, 14, 17);
+
+        juce::ColourGradient capGradient (c0, fx, fy, c3, fx + capRadius * 1.85f, fy + capRadius * 1.45f, true);
+        capGradient.addColour (0.38, c1);
+        capGradient.addColour (0.78, c2);
         g.setGradientFill (capGradient);
         g.fillEllipse (cap);
     }
 
-    // Inset shadow + highlight, clipped to the cap.
+    // Cap details, clipped to the cap.
     {
         juce::Graphics::ScopedSaveState state (g);
         juce::Path clip;
         clip.addEllipse (cap);
         g.reduceClipRegion (clip);
 
-        const juce::ColourGradient bottomShadow (juce::Colours::black.withAlpha (0.0f), cx, cy + 6.0f,
-                                                 juce::Colours::black.withAlpha (0.45f), cx, cap.getBottom(), false);
-        g.setGradientFill (bottomShadow);
-        g.fillRect (cap.withTop (cy + 6.0f));
+        // Lower inner shade.
+        const juce::ColourGradient bottomShade (juce::Colours::black.withAlpha (0.0f), cx, cy + 3.0f,
+                                                juce::Colours::black.withAlpha (0.42f), cx, cap.getBottom(), false);
+        g.setGradientFill (bottomShade);
+        g.fillRect (cap.withTop (cy + 3.0f));
 
-        juce::Path topArc;
-        topArc.addCentredArc (cx, cy, capRadius - 1.5f, capRadius - 1.5f, 0.0f,
-                              juce::degreesToRadians (-55.0f), juce::degreesToRadians (55.0f), true);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.strokePath (topArc, juce::PathStrokeType (1.0f));
+        // Top glass highlight.
+        const juce::ColourGradient topLight (juce::Colours::white.withAlpha (0.17f + 0.05f * hover), cx, cap.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), cx, cap.getY() + capRadius * 0.95f, false);
+        g.setGradientFill (topLight);
+        g.fillRect (cap.withHeight (capRadius * 0.95f));
+
+        // Knurled edge grooves.
+        constexpr int grooves = 44;
+        for (int i = 0; i < grooves; ++i)
+        {
+            const float angle = juce::MathConstants<float>::twoPi * static_cast<float> (i) / static_cast<float> (grooves);
+            const float dx = std::sin (angle);
+            const float dy = -std::cos (angle);
+            const float alpha = 0.055f + 0.045f * std::max (0.0f, dx * 0.5f + dy * 0.5f);
+            g.setColour (juce::Colours::white.withAlpha (alpha));
+            g.drawLine (cx + dx * capRadius * 0.84f, cy + dy * capRadius * 0.84f,
+                        cx + dx * capRadius * 0.985f, cy + dy * capRadius * 0.985f, 0.9f);
+        }
+
+        // Inner machined ring.
+        g.setColour (juce::Colours::white.withAlpha (0.10f + 0.04f * hover));
+        g.drawEllipse (cx - capRadius * 0.78f, cy - capRadius * 0.78f,
+                       capRadius * 1.56f, capRadius * 1.56f, 0.9f);
+        g.setColour (juce::Colours::black.withAlpha (0.34f));
+        g.drawEllipse (cx - capRadius * 0.72f, cy - capRadius * 0.72f,
+                       capRadius * 1.44f, capRadius * 1.44f, 0.9f);
     }
 
-    // Pointer.
+    // Cap rim highlight.
+    {
+        g.setColour (onyx::white.withAlpha (0.18f + 0.10f * hover));
+        juce::Path rim;
+        rim.addCentredArc (cx, cy, capRadius - 0.8f, capRadius - 0.8f, 0.0f,
+                           juce::degreesToRadians (-112.0f), juce::degreesToRadians (-42.0f), true);
+        g.strokePath (rim, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.drawEllipse (cap.reduced (0.5f), 1.0f);
+    }
+
+    // Centre medallion.
+    {
+        const float medallionR = 4.2f;
+        juce::ColourGradient medallion (juce::Colour::fromRGB (45, 50, 60), cx - 1.5f, cy - 1.8f,
+                                        juce::Colour::fromRGB (12, 14, 17), cx + 3.0f, cy + 3.2f, true);
+        g.setGradientFill (medallion);
+        g.fillEllipse (cx - medallionR, cy - medallionR, medallionR * 2.0f, medallionR * 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.drawEllipse (cx - medallionR, cy - medallionR, medallionR * 2.0f, medallionR * 2.0f, 0.8f);
+    }
+
+    // Pointer (with a soft dark shadow for depth).
     {
         const float rotation = juce::degreesToRadians (startDeg + sweepDeg * t);
         const float dx = std::sin (rotation);
         const float dy = -std::cos (rotation);
-        juce::Path pointer;
-        pointer.startNewSubPath (cx + dx * 17.0f, cy + dy * 17.0f);
-        pointer.lineTo (cx + dx * 4.5f, cy + dy * 4.5f);
+
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.drawLine (cx + dx * 6.8f + 0.5f, cy + dy * 6.8f + 1.0f,
+                    cx + dx * 17.0f + 0.5f, cy + dy * 17.0f + 1.0f, 3.4f);
+
+        g.setColour (onyx::white.withAlpha (0.16f));
+        g.drawLine (cx + dx * 6.4f, cy + dy * 6.4f, cx + dx * 17.2f, cy + dy * 17.2f, 4.6f);
+
         g.setColour (onyx::white);
-        g.strokePath (pointer, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.drawLine (cx + dx * 6.6f, cy + dy * 6.6f, cx + dx * 17.0f, cy + dy * 17.0f, 2.4f);
+
+        g.fillEllipse (cx + dx * 6.6f - 1.5f, cy + dy * 6.6f - 1.5f, 3.0f, 3.0f);
     }
 
-    // Value and suffix.
+    // Value text.
     const int value = getValue();
     const bool signedValue = ! values.empty() && values.front() < 0;
     const auto valueText = juce::String (signedValue && value > 0 ? "+" : "") + juce::String (value);
-    const auto valueFont = onyx::uiFont (11.0f, true, 0.02f);
-    const auto suffixFont = onyx::uiFont (8.5f, true, 0.10f);
+    const auto valueFont = onyx::uiFont (16.0f, true, 0.01f);
+    const auto suffixFont = onyx::uiFont (10.5f, true, 0.08f);
     const float valueWidth = onyx::textWidth (valueFont, valueText);
     const float suffixWidth = suffix.isEmpty() ? 0.0f : onyx::textWidth (suffixFont, suffix.toUpperCase());
-    const float totalWidth = valueWidth + (suffix.isEmpty() ? 0.0f : 2.0f + suffixWidth);
+    const float totalWidth = valueWidth + (suffix.isEmpty() ? 0.0f : 4.0f + suffixWidth);
     const float startX = (width - totalWidth) * 0.5f;
 
     g.setColour (onyx::text);
     g.setFont (valueFont);
-    g.drawText (valueText, juce::Rectangle<float> (startX, 82.0f, valueWidth + 1.0f, 13.0f),
+    g.drawText (valueText, juce::Rectangle<float> (startX, 76.0f, valueWidth + 2.0f, 20.0f),
                 juce::Justification::centredLeft, false);
 
     if (suffix.isNotEmpty())
     {
         g.setColour (onyx::muted);
         g.setFont (suffixFont);
-        g.drawText (suffix.toUpperCase(), juce::Rectangle<float> (startX + valueWidth + 2.0f, 84.5f, suffixWidth + 2.0f, 10.5f),
+        g.drawText (suffix.toUpperCase(), juce::Rectangle<float> (startX + valueWidth + 4.0f, 81.0f, suffixWidth + 3.0f, 14.0f),
                     juce::Justification::centredLeft, false);
     }
 
@@ -587,15 +967,22 @@ void VortexHeroButton::setLook (Look newLook)
     if (look == newLook)
         return;
 
+    if (newLook == Look::Rendering)
+    {
+        progressShown = 0.0f;
+        spinRadians = 0.0f;
+    }
+
     look = newLook;
     pressed = false;
 
     setMouseCursor ((look == Look::Active || look == Look::Pulse) ? juce::MouseCursor::PointingHandCursor
                                                                   : juce::MouseCursor::NormalCursor);
 
-    if (look == Look::Rendering || look == Look::Pulse)
-        startAnimating();
+    if (! isShowing())
+        progressShown = progress;
 
+    startAnimating();
     repaint();
 }
 
@@ -608,18 +995,25 @@ void VortexHeroButton::setProgress (float newProgress)
 
     progress = newProgress;
 
-    if (look == Look::Rendering)
-        repaint();
+    if (! isShowing())
+        progressShown = progress;
+
+    startAnimating();
+    repaint();
 }
 
 void VortexHeroButton::startAnimating()
 {
     if (! isTimerRunning())
-        startTimerHz (30);
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
 }
 
 void VortexHeroButton::timerCallback()
 {
+    const float dt = onyx::tickSeconds (lastTickMs);
     const bool active = look == Look::Active || look == Look::Pulse;
     const float hoverTarget = (active && isMouseOver (true)) ? 1.0f : 0.0f;
     const float pressTarget = (active && isMouseButtonDown()) ? 1.0f : 0.0f;
@@ -627,13 +1021,15 @@ void VortexHeroButton::timerCallback()
     const float oldPress = pressT;
     const float oldSpin = spinRadians;
     const float oldPulse = pulsePhase;
+    const float oldProgress = progressShown;
 
-    hoverT = onyx::approachValue (hoverT, hoverTarget, 0.18f);
-    pressT = onyx::approachValue (pressT, pressTarget, 0.30f);
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
+    onyx::easeTowards (pressT, pressTarget, dt, 0.05f);
+    onyx::easeTowards (progressShown, progress, dt, 0.08f, 0.0004f);
 
     if (look == Look::Rendering)
     {
-        spinRadians += juce::MathConstants<float>::twoPi / 1.6f / 30.0f;
+        spinRadians += dt * juce::MathConstants<float>::twoPi / 4.2f;
 
         if (spinRadians > juce::MathConstants<float>::twoPi)
             spinRadians -= juce::MathConstants<float>::twoPi;
@@ -641,16 +1037,19 @@ void VortexHeroButton::timerCallback()
 
     if (look == Look::Pulse)
     {
-        pulsePhase += juce::MathConstants<float>::twoPi / 2.4f / 30.0f;
+        pulsePhase += dt * juce::MathConstants<float>::twoPi / 4.8f;
 
         if (pulsePhase > juce::MathConstants<float>::twoPi)
             pulsePhase -= juce::MathConstants<float>::twoPi;
     }
 
-    if (hoverT == hoverTarget && pressT == pressTarget && look != Look::Rendering && look != Look::Pulse)
+    const bool continuous = look == Look::Rendering || look == Look::Pulse;
+
+    if (hoverT == hoverTarget && pressT == pressTarget && progressShown == progress && ! continuous)
         stopTimer();
 
-    if (hoverT != oldHover || pressT != oldPress || spinRadians != oldSpin || pulsePhase != oldPulse)
+    if (hoverT != oldHover || pressT != oldPress || spinRadians != oldSpin
+        || pulsePhase != oldPulse || progressShown != oldProgress)
         repaint();
 }
 
@@ -721,7 +1120,7 @@ void VortexHeroButton::paint (juce::Graphics& g)
 
         if (! disabled)
         {
-            const float p = rendering ? juce::jlimit (0.0f, 1.0f, progress) : 1.0f;
+            const float p = rendering ? juce::jlimit (0.0f, 1.0f, progressShown) : 1.0f;
             const float start = rendering ? spinRadians : 0.0f;
             const float sweep = p * juce::MathConstants<float>::twoPi;
 
@@ -856,24 +1255,24 @@ void VortexHeroButton::paint (juce::Graphics& g)
         clip.addEllipse (disc.reduced (2.0f));
         g.reduceClipRegion (clip);
 
-        const float top = discCy - 30.5f;
-        const auto iconBox = juce::Rectangle<float> (centre.x - 11.0f, top, 22.0f, 22.0f);
+        const float top = discCy - 34.0f;
+        const auto iconBox = juce::Rectangle<float> (centre.x - 12.0f, top, 24.0f, 24.0f);
         const auto ink = juce::Colour::fromRGB (16, 18, 22);
 
         g.setColour (ink.withAlpha (0.86f));
         g.strokePath (onyx::scaledPath (onyx::scissorsIconPath(), iconBox, 22.0f),
-                      juce::PathStrokeType (1.5f * iconBox.getWidth() / 22.0f,
+                      juce::PathStrokeType (1.5f * iconBox.getWidth() / 24.0f,
                                             juce::PathStrokeType::curved,
                                             juce::PathStrokeType::rounded));
 
         g.setColour (ink);
-        g.setFont (onyx::uiFont (13.0f, true, 0.30f));
-        g.drawText (label, juce::Rectangle<float> (centre.x - 70.0f, top + 29.0f, 140.0f, 15.0f),
+        g.setFont (onyx::uiFont (16.5f, true, 0.24f));
+        g.drawText (label, juce::Rectangle<float> (centre.x - 76.0f, top + 29.0f, 152.0f, 19.0f),
                     juce::Justification::centred, false);
 
-        g.setColour (juce::Colour::fromRGB (77, 85, 96));
-        g.setFont (onyx::uiFont (7.5f, true, 0.18f));
-        g.drawText (sub.toUpperCase(), juce::Rectangle<float> (centre.x - 70.0f, top + 51.0f, 140.0f, 10.0f),
+        g.setColour (juce::Colour::fromRGB (62, 70, 82));
+        g.setFont (onyx::uiFont (9.5f, true, 0.14f));
+        g.drawText (sub.toUpperCase(), juce::Rectangle<float> (centre.x - 76.0f, top + 52.0f, 152.0f, 13.0f),
                     juce::Justification::centred, false);
     }
 
@@ -980,15 +1379,15 @@ void VortexWaveView::paint (juce::Graphics& g)
             onyx::drawDashedRoundedRect (g, drop, 8.0f, juce::Colour::fromRGB (36, 39, 45), 1.0f, 4.0f, 3.0f);
 
             g.setColour (onyx::muted);
-            g.setFont (onyx::uiFont (11.0f, true, 0.10f));
+            g.setFont (onyx::uiFont (13.0f, true, 0.10f));
             g.drawText ("DROP A MELODIC SAMPLE",
-                        juce::Rectangle<float> (drop.getX(), bounds.getCentreY() - 16.0f, drop.getWidth(), 14.0f),
+                        juce::Rectangle<float> (drop.getX(), bounds.getCentreY() - 18.0f, drop.getWidth(), 16.0f),
                         juce::Justification::centred, false);
 
             g.setColour (onyx::ghost);
-            g.setFont (onyx::uiFont (9.5f, false, 0.14f));
+            g.setFont (onyx::uiFont (11.0f, false, 0.10f));
             g.drawText ("OR PRESS LOAD SAMPLE",
-                        juce::Rectangle<float> (drop.getX(), bounds.getCentreY() + 4.0f, drop.getWidth(), 12.0f),
+                        juce::Rectangle<float> (drop.getX(), bounds.getCentreY() + 4.0f, drop.getWidth(), 14.0f),
                         juce::Justification::centred, false);
         }
         else
@@ -1071,6 +1470,30 @@ void VortexMainRow::setPeaks (std::vector<float> newPeaks)
     repaint();
 }
 
+void VortexMainRow::setTexts (const juce::String& newTitle, const juce::String& newSubtitle)
+{
+    const auto upperSub = newSubtitle.toUpperCase();
+
+    if (title == newTitle && subtitle == upperSub)
+        return;
+
+    title = newTitle;
+    subtitle = upperSub;
+    repaint();
+}
+
+void VortexMainRow::setPlayhead (float phase)
+{
+    if (phase == playhead)
+        return;
+
+    if (phase >= 0.0f && playhead >= 0.0f && std::abs (phase - playhead) < 0.0015f)
+        return;
+
+    playhead = phase;
+    repaint();
+}
+
 void VortexMainRow::setSelected (bool shouldBeSelected)
 {
     if (selected == shouldBeSelected)
@@ -1109,23 +1532,30 @@ void VortexMainRow::setAppearance (float newOpacity, bool dashedBorder, bool sho
 void VortexMainRow::startAnimating()
 {
     if (! isTimerRunning())
-        startTimerHz (30);
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
 }
 
 void VortexMainRow::timerCallback()
 {
+    const float dt = onyx::tickSeconds (lastTickMs);
     const float hoverTarget = (interactive && hovered) ? 1.0f : 0.0f;
     const float selectedTarget = selected ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldSelected = selectedT;
+    const float oldOpacity = rowOpacityShown;
 
-    hoverT = onyx::approachValue (hoverT, hoverTarget, 0.18f);
-    selectedT = onyx::approachValue (selectedT, selectedTarget, 0.18f);
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
+    onyx::easeTowards (selectedT, selectedTarget, dt, 0.10f);
+    onyx::easeTowards (rowOpacityShown, rowOpacity, dt, 0.10f);
 
-    if (hoverT == hoverTarget && selectedT == selectedTarget)
+    if (hoverT == hoverTarget && selectedT == selectedTarget
+        && rowOpacityShown == rowOpacity)
         stopTimer();
 
-    if (hoverT != oldHover || selectedT != oldSelected)
+    if (hoverT != oldHover || selectedT != oldSelected || rowOpacityShown != oldOpacity)
         repaint();
 }
 
@@ -1184,10 +1614,11 @@ void VortexMainRow::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     const float hover = interactive ? hoverT : 0.0f;
     const float sel = selectedT;
-    const bool fade = rowOpacity < 0.999f;
+    const float rowFade = juce::jlimit (0.0f, 1.0f, rowOpacityShown);
+    const bool fade = rowFade < 0.999f;
 
     if (fade)
-        g.beginTransparencyLayer (rowOpacity);
+        g.beginTransparencyLayer (rowFade);
 
     const auto body = bounds.translated (0.0f, -hover);
 
@@ -1246,27 +1677,25 @@ void VortexMainRow::paint (juce::Graphics& g)
 
     // Title + sub-label.
     const float textX = iconCircle.getRight() + 12.0f;
-    const auto titleFont = onyx::uiFont (10.5f, true, 0.16f);
-    const auto subFont = onyx::uiFont (8.5f, false, 0.10f);
-    const juce::String titleText = "Main loop";
-    const juce::String subText = "DRAG TO FL STUDIO";
-    const float textW = std::max (onyx::textWidth (titleFont, titleText), onyx::textWidth (subFont, subText));
+    const auto titleFont = onyx::uiFont (12.5f, true, 0.10f);
+    const auto subFont = onyx::uiFont (9.5f, false, 0.08f);
+    const float textW = std::max (onyx::textWidth (titleFont, title), onyx::textWidth (subFont, subtitle));
 
     g.setColour (onyx::text);
     g.setFont (titleFont);
-    g.drawText (titleText, juce::Rectangle<float> (textX, cy - 14.0f, textW + 10.0f, 13.0f),
+    g.drawText (title, juce::Rectangle<float> (textX, cy - 16.0f, textW + 10.0f, 16.0f),
                 juce::Justification::centredLeft, false);
 
     g.setColour (onyx::muted);
     g.setFont (subFont);
-    g.drawText (subText, juce::Rectangle<float> (textX, cy + 2.0f, textW + 10.0f, 11.0f),
+    g.drawText (subtitle, juce::Rectangle<float> (textX, cy + 2.0f, textW + 10.0f, 13.0f),
                 juce::Justification::centredLeft, false);
 
     // Tag on the right.
-    const auto tagFont = onyx::uiFont (8.0f, false, 0.14f);
+    const auto tagFont = onyx::uiFont (9.0f, true, 0.10f);
     const juce::String tagText = "WAV 24-BIT";
     const float tagTextW = onyx::textWidth (tagFont, tagText);
-    const juce::Rectangle<float> tag (body.getRight() - 13.0f - (tagTextW + 18.0f), cy - 9.0f, tagTextW + 18.0f, 18.0f);
+    const juce::Rectangle<float> tag (body.getRight() - 13.0f - (tagTextW + 18.0f), cy - 10.0f, tagTextW + 18.0f, 20.0f);
 
     g.setColour (juce::Colour::fromRGB (42, 46, 53));
     g.drawRoundedRectangle (tag.reduced (0.5f), 9.0f, 1.0f);
@@ -1288,6 +1717,15 @@ void VortexMainRow::paint (juce::Graphics& g)
         else
         {
             onyx::fillWaveGradient (g, peaks, waveArea, 0.55f, 0.90f);
+        }
+
+        if (! peaks.empty() && playhead >= 0.0f && playhead <= 1.0f)
+        {
+            const float x = waveArea.getX() + waveArea.getWidth() * playhead;
+            g.setColour (onyx::white.withAlpha (0.12f));
+            g.fillRect (x - 3.0f, waveArea.getY(), 6.0f, waveArea.getHeight());
+            g.setColour (onyx::white.withAlpha (0.92f));
+            g.fillRect (x - 0.5f, waveArea.getY(), 1.0f, waveArea.getHeight());
         }
     }
 
@@ -1342,6 +1780,7 @@ void VortexResultTile::setDimmed (bool shouldDim)
         return;
 
     dimmed = shouldDim;
+    startAnimating();
     repaint();
 }
 
@@ -1367,23 +1806,30 @@ void VortexResultTile::setInteractive (bool shouldBeInteractive)
 void VortexResultTile::startAnimating()
 {
     if (! isTimerRunning())
-        startTimerHz (30);
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
 }
 
 void VortexResultTile::timerCallback()
 {
+    const float dt = onyx::tickSeconds (lastTickMs);
     const float hoverTarget = (interactive && hovered) ? 1.0f : 0.0f;
     const float selectedTarget = selected ? 1.0f : 0.0f;
+    const float dimTarget = dimmed ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldSelected = selectedT;
+    const float oldDim = dimT;
 
-    hoverT = onyx::approachValue (hoverT, hoverTarget, 0.18f);
-    selectedT = onyx::approachValue (selectedT, selectedTarget, 0.18f);
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
+    onyx::easeTowards (selectedT, selectedTarget, dt, 0.10f);
+    onyx::easeTowards (dimT, dimTarget, dt, 0.10f);
 
-    if (hoverT == hoverTarget && selectedT == selectedTarget)
+    if (hoverT == hoverTarget && selectedT == selectedTarget && dimT == dimTarget)
         stopTimer();
 
-    if (hoverT != oldHover || selectedT != oldSelected)
+    if (hoverT != oldHover || selectedT != oldSelected || dimT != oldDim)
         repaint();
 }
 
@@ -1442,10 +1888,12 @@ void VortexResultTile::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     const float hover = interactive ? hoverT : 0.0f;
     const float sel = selectedT;
-    const bool fade = dimmed;
+    const float dim = juce::jlimit (0.0f, 1.0f, dimT);
+    const float tileOpacity = 1.0f - 0.58f * dim;
+    const bool fade = tileOpacity < 0.999f;
 
     if (fade)
-        g.beginTransparencyLayer (0.42f);
+        g.beginTransparencyLayer (tileOpacity);
 
     const auto body = bounds.translated (0.0f, -2.0f * hover);
 
@@ -1479,13 +1927,13 @@ void VortexResultTile::paint (juce::Graphics& g)
     const float innerW = body.getWidth() - 22.0f;
 
     g.setColour (onyx::text);
-    g.setFont (onyx::uiFont (10.0f, true, 0.05f));
-    g.drawText (title, juce::Rectangle<float> (innerX, body.getY() + 8.0f, innerW - 16.0f, 14.0f),
+    g.setFont (onyx::uiFont (12.0f, true, 0.04f));
+    g.drawText (title, juce::Rectangle<float> (innerX, body.getY() + 8.0f, innerW - 18.0f, 16.0f),
                 juce::Justification::centredLeft, true);
 
-    g.setColour (onyx::faint);
-    g.setFont (onyx::uiFont (7.5f, false, 0.14f));
-    g.drawText (subtitle.toUpperCase(), juce::Rectangle<float> (innerX, body.getY() + 22.0f, innerW - 16.0f, 10.0f),
+    g.setColour (onyx::muted);
+    g.setFont (onyx::uiFont (9.0f, false, 0.08f));
+    g.drawText (subtitle.toUpperCase(), juce::Rectangle<float> (innerX, body.getY() + 24.0f, innerW - 18.0f, 12.0f),
                 juce::Justification::centredLeft, true);
 
     // Drag grip: 2 x 3 dots, top-right.

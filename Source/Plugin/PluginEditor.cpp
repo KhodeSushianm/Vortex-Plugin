@@ -156,20 +156,20 @@ void drawHudItem (juce::Graphics& g,
                   const juce::String& value,
                   const juce::String& unit)
 {
-    const auto labelFont = onyx::uiFont (7.5f, true, 0.22f);
-    const auto valueFont = onyx::uiFont (12.0f, true, 0.04f);
-    const auto unitFont = onyx::uiFont (10.5f, false, 0.08f);
+    const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
+    const auto valueFont = onyx::uiFont (14.0f, true, 0.02f);
+    const auto unitFont = onyx::uiFont (11.5f, false, 0.06f);
     const float valueW = onyx::textWidth (valueFont, value);
     const float unitW = unit.isEmpty() ? 0.0f : onyx::textWidth (unitFont, unit);
 
-    g.setColour (onyx::faint);
+    g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.45f));
     g.setFont (labelFont);
-    g.drawText (label.toUpperCase(), juce::Rectangle<float> (x, 12.0f, 80.0f, 9.0f),
+    g.drawText (label.toUpperCase(), juce::Rectangle<float> (x, 8.0f, 100.0f, 11.0f),
                 juce::Justification::centredLeft, false);
 
     g.setColour (onyx::text);
     g.setFont (valueFont);
-    g.drawText (value, juce::Rectangle<float> (x, 21.0f, valueW + 4.0f, 14.0f),
+    g.drawText (value, juce::Rectangle<float> (x, 19.0f, valueW + 4.0f, 18.0f),
                 juce::Justification::centredLeft, false);
 
     if (unit.isNotEmpty())
@@ -177,16 +177,16 @@ void drawHudItem (juce::Graphics& g,
         g.setColour (onyx::muted);
         g.setFont (unitFont);
         g.drawText (unit.toUpperCase(),
-                    juce::Rectangle<float> (x + valueW + 3.0f, 23.0f, unitW + 4.0f, 12.0f),
+                    juce::Rectangle<float> (x + valueW + 4.0f, 21.0f, unitW + 6.0f, 16.0f),
                     juce::Justification::centredLeft, false);
     }
 }
 
 float hudItemWidth (const juce::String& value, const juce::String& unit)
 {
-    const float valueW = onyx::textWidth (onyx::uiFont (12.0f, true, 0.04f), value);
+    const float valueW = onyx::textWidth (onyx::uiFont (14.0f, true, 0.02f), value);
     const float unitW = unit.isEmpty() ? 0.0f
-                                       : onyx::textWidth (onyx::uiFont (10.5f, false, 0.08f), unit) + 3.0f;
+                                       : onyx::textWidth (onyx::uiFont (11.5f, false, 0.06f), unit) + 4.0f;
     return std::max (44.0f, valueW + unitW);
 }
 } // namespace
@@ -297,6 +297,9 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     addAndMakeVisible (waveView);
     waveView.setInterceptsMouseClicks (false, false);
 
+    inputButton.onClick = [this] { onInputClicked(); };
+    addAndMakeVisible (inputButton);
+
     loadButton.onClick = [this] { chooseSample(); };
     addAndMakeVisible (loadButton);
 
@@ -307,13 +310,10 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     addAndMakeVisible (heroButton);
 
     barsKnob.onChange = [this] (int bars) { applyBars (bars); };
-    barsKnob.onMenu = [this] { showBarsMenu(); };
     barsKnob.onReset = [this] { applyBars (4); };
     gridKnob.onChange = [this] (int slices) { applyGrid (slices); };
-    gridKnob.onMenu = [this] { showGridMenu(); };
     gridKnob.onReset = [this] { applyGrid (8); };
     transposeKnob.onChange = [this] (int semitones) { applyTranspose (semitones); };
-    transposeKnob.onMenu = [this] { showTransposeMenu(); };
     transposeKnob.onReset = [this] { applyTranspose (0); };
     addAndMakeVisible (barsKnob);
     addAndMakeVisible (gridKnob);
@@ -462,11 +462,11 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
     // Brand.
     drawVortexMark (g, { 22.0f, 11.0f, 26.0f, 26.0f }, onyx::silver);
 
-    const auto wordFont = onyx::uiFont (13.0f, true, 0.36f);
+    const auto wordFont = onyx::uiFont (15.5f, true, 0.30f);
     const float wordW = onyx::textWidth (wordFont, "VORTEX");
     g.setColour (onyx::text);
     g.setFont (wordFont);
-    g.drawText ("VORTEX", juce::Rectangle<float> (59.0f, 0.0f, wordW + 8.0f, 48.0f),
+    g.drawText ("VORTEX", juce::Rectangle<float> (59.0f, 7.0f, wordW + 8.0f, 34.0f),
                 juce::Justification::centredLeft, false);
 
     // HUD: tempo / key.
@@ -490,12 +490,12 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
     // Top-right: LED + status label (the preview button is a child component).
     const auto state = viewState();
     const auto label = statusLabel().toUpperCase();
-    const auto statusFont = onyx::uiFont (8.5f, true, 0.20f);
+    const auto statusFont = onyx::uiFont (10.0f, true, 0.16f);
     const float statusW = onyx::textWidth (statusFont, label);
     const float rightEdge = static_cast<float> (getWidth()) - 22.0f;
     const float textX = rightEdge - statusW;
 
-    g.setColour (onyx::muted);
+    g.setColour (statusWarning ? onyx::err : onyx::muted);
     g.setFont (statusFont);
     g.drawText (label, juce::Rectangle<float> (textX - 2.0f, 0.0f, statusW + 4.0f, 48.0f),
                 juce::Justification::centredLeft, false);
@@ -605,22 +605,22 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
     }
 
     {
-        const auto nameFont = onyx::uiFont (12.0f, true, 0.02f);
-        const auto subFont = onyx::uiFont (9.0f, false, 0.10f);
+        const auto nameFont = onyx::uiFont (13.5f, true, 0.01f);
+        const auto subFont = onyx::uiFont (10.5f, false, 0.06f);
 
         g.setColour (state == ViewState::Empty ? onyx::muted : onyx::text);
         g.setFont (nameFont);
-        g.drawText (fileName, juce::Rectangle<float> (74.0f, 79.0f, 346.0f, 15.0f),
+        g.drawText (fileName, juce::Rectangle<float> (74.0f, 77.0f, 346.0f, 18.0f),
                     juce::Justification::centredLeft, true);
 
         g.setColour (onyx::muted);
         g.setFont (subFont);
-        g.drawText (fileSub.toUpperCase(), juce::Rectangle<float> (74.0f, 95.0f, 346.0f, 12.0f),
+        g.drawText (fileSub.toUpperCase(), juce::Rectangle<float> (74.0f, 97.0f, 346.0f, 14.0f),
                     juce::Justification::centredLeft, true);
     }
 
     // Foot: meta line (left) and display-state (right).
-    const auto displayStateFont = onyx::uiFont (8.5f, true, 0.18f);
+    const auto displayStateFont = onyx::uiFont (10.0f, true, 0.10f);
     juce::String displayState;
     juce::Colour displayStateColour = onyx::faint;
 
@@ -657,6 +657,10 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
             case ViewState::Ready:
                 displayState = "Ready " + onyx::midDot() + " " + juce::String (rendered.plan.bars) + " bars "
                              + onyx::midDot() + " " + juce::String (rendered.plan.sliceCount) + " slices";
+
+                if (renderNotice.isNotEmpty())
+                    displayState << " " << onyx::midDot() << " " << renderNotice;
+
                 displayStateColour = onyx::white;
                 break;
         }
@@ -665,9 +669,11 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
     if (! statusWarning)
         displayState = displayState.toUpperCase();
 
+    displayState = onyx::ellipsize (displayStateFont, displayState, 250.0f);
+
     const float stateW = onyx::textWidth (displayStateFont, displayState);
-    const float footY = 273.0f;
-    const float footH = 16.0f;
+    const float footY = 270.0f;
+    const float footH = 18.0f;
     g.setColour (displayStateColour);
     g.setFont (displayStateFont);
     g.drawText (displayState, juce::Rectangle<float> (542.0f - stateW - 4.0f, footY, stateW + 4.0f, footH),
@@ -675,13 +681,17 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
     // Meta line.
     {
-        const auto regular = onyx::uiFont (9.5f, false, 0.05f);
-        const auto bold = onyx::uiFont (9.5f, true, 0.05f);
+        const auto regular = onyx::uiFont (10.5f, false, 0.02f);
+        const auto bold = onyx::uiFont (10.5f, true, 0.02f);
         float x = 38.0f;
 
         juce::Graphics::ScopedSaveState clipState (g);
-        const float metaMaxW = std::max (40.0f, 542.0f - stateW - 12.0f - 38.0f);
-        g.reduceClipRegion (juce::Rectangle<int> (38, 271, static_cast<int> (metaMaxW), 20));
+        const float metaMaxW = std::max (0.0f, 542.0f - stateW - 14.0f - 38.0f);
+
+        if (metaMaxW < 24.0f)
+            return;
+
+        g.reduceClipRegion (juce::Rectangle<int> (38, 267, static_cast<int> (metaMaxW), 24));
 
         auto drawSeg = [&] (const juce::String& text, const juce::Font& font, juce::Colour colour)
         {
@@ -712,8 +722,7 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
             auto keyWithMode = [sourceMinor] (int root) -> juce::String
             {
-                return juce::String (vortex::analysis::keyName (root, sourceMinor))
-                       + (sourceMinor ? " minor" : " major");
+                return juce::String (vortex::analysis::keyName (root, sourceMinor));
             };
 
             if (state == ViewState::Stale)
@@ -745,8 +754,7 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
                 auto renderedKey = [renderedMinor] (int root) -> juce::String
                 {
-                    return juce::String (vortex::analysis::keyName (root, renderedMinor))
-                           + (renderedMinor ? " minor" : " major");
+                    return juce::String (vortex::analysis::keyName (root, renderedMinor));
                 };
 
                 if (targetRoot >= 0 && targetRoot <= 11)
@@ -826,13 +834,13 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
             return;
     }
 
-    const auto titleFont = onyx::uiFont (10.0f, true, 0.20f);
-    const auto bodyFont = onyx::uiFont (9.0f, false, 0.08f);
-    constexpr float bodyLineH = 14.4f;
-    constexpr float maxBodyW = 330.0f;
-    const int lineCount = onyx::textWidth (bodyFont, body) <= maxBodyW ? 1 : 2;
-    const float titleH = 12.0f;
-    const float gap = 7.0f;
+    const auto titleFont = onyx::uiFont (12.0f, true, 0.16f);
+    const auto stateBodyFont = onyx::bodyFont (11.0f, false, 0.01f);
+    constexpr float bodyLineH = 17.0f;
+    constexpr float maxBodyW = 400.0f;
+    const int lineCount = onyx::textWidth (stateBodyFont, body) <= maxBodyW ? 1 : 2;
+    const float titleH = 15.0f;
+    const float gap = 8.0f;
     const float bodyH = static_cast<float> (lineCount) * bodyLineH;
     const float top = area.getCentreY() - (titleH + gap + bodyH) * 0.5f;
 
@@ -841,7 +849,7 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
     g.drawText (title.toUpperCase(), juce::Rectangle<float> (area.getX(), top, area.getWidth(), titleH),
                 juce::Justification::centred, false);
 
-    onyx::drawWrappedCentredText (g, body, bodyFont, onyx::ghost, area.getCentreX(),
+    onyx::drawWrappedCentredText (g, body, stateBodyFont, juce::Colour::fromRGB (112, 118, 128), area.getCentreX(),
                                   top + titleH + gap, maxBodyW, bodyLineH, 2);
 }
 
@@ -849,10 +857,10 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
 {
     // Hero caption.
     {
-        const auto captionFont = onyx::uiFont (8.5f, true, 0.24f);
-        g.setColour (onyx::faint);
+        const auto captionFont = onyx::uiFont (10.0f, true, 0.18f);
+        g.setColour (onyx::muted.interpolatedWith (onyx::faint, 0.55f));
         g.setFont (captionFont);
-        g.drawText (heroCaptionText().toUpperCase(), juce::Rectangle<float> (578.0f, 288.0f, 300.0f, 14.0f),
+        g.drawText (heroCaptionText().toUpperCase(), juce::Rectangle<float> (578.0f, 288.0f, 300.0f, 16.0f),
                     juce::Justification::centred, false);
     }
 
@@ -861,39 +869,39 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
         g.setColour (onyx::lineSoft);
         g.fillRect (578.0f, 429.0f, 300.0f, 1.0f);
 
-        const auto labelFont = onyx::uiFont (7.5f, true, 0.24f);
-        const auto valueFont = onyx::uiFont (10.5f, true, 0.14f);
+        const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
+        const auto valueFont = onyx::uiFont (12.5f, true, 0.08f);
         const juce::String label ("SEED");
         const juce::String value (seedHex());
         const float labelW = onyx::textWidth (labelFont, label);
         const float valueW = onyx::textWidth (valueFont, value);
-        const float total = labelW + 9.0f + valueW + 9.0f + 24.0f;
+        const float total = labelW + 9.0f + valueW + 9.0f + 26.0f;
         const float startX = 578.0f + (300.0f - total) * 0.5f;
 
-        g.setColour (onyx::faint);
+        g.setColour (onyx::muted);
         g.setFont (labelFont);
-        g.drawText (label, juce::Rectangle<float> (startX, 442.0f, labelW + 4.0f, 24.0f),
+        g.drawText (label, juce::Rectangle<float> (startX, 440.0f, labelW + 4.0f, 26.0f),
                     juce::Justification::centredLeft, false);
 
-        g.setColour (onyx::muted);
+        g.setColour (onyx::text);
         g.setFont (valueFont);
-        g.drawText (value, juce::Rectangle<float> (startX + labelW + 9.0f, 442.0f, valueW + 4.0f, 24.0f),
+        g.drawText (value, juce::Rectangle<float> (startX + labelW + 9.0f, 440.0f, valueW + 4.0f, 26.0f),
                     juce::Justification::centredLeft, false);
     }
 
     // Hint.
     {
-        const auto hintFont = onyx::uiFont (8.0f, true, 0.16f);
-        const auto line1Font = onyx::uiFont (8.0f, false, 0.16f);
-        constexpr float lineH = 15.2f;
-        const float top = 594.0f - lineH * 2.0f;
+        const auto hintFont = onyx::uiFont (10.0f, true, 0.12f);
+        const auto line1Font = onyx::uiFont (10.0f, false, 0.07f);
+        constexpr float lineH = 16.5f;
+        const float top = 595.0f - lineH * 2.0f;
 
-        g.setColour (juce::Colour::fromRGB (69, 74, 83));
+        g.setColour (juce::Colour::fromRGB (114, 120, 130));
         g.setFont (line1Font);
         g.drawText ("CLICK A TILE TO AUDITION", juce::Rectangle<float> (578.0f, top, 300.0f, lineH),
                     juce::Justification::centred, false);
 
-        g.setColour (onyx::faint);
+        g.setColour (juce::Colour::fromRGB (100, 106, 116));
         g.setFont (hintFont);
         g.drawText ("DRAG IT INTO FL STUDIO", juce::Rectangle<float> (578.0f, top + lineH, 300.0f, lineH),
                     juce::Justification::centred, false);
@@ -906,11 +914,11 @@ void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
     g.setColour (onyx::lineSoft);
     g.fillRect (0.0f, 598.0f, width, 1.0f);
 
-    const auto footerFont = onyx::uiFont (7.5f, true, 0.16f);
-    g.setColour (juce::Colour::fromRGB (86, 92, 102));
+    const auto footerFont = onyx::uiFont (9.0f, true, 0.12f);
+    g.setColour (juce::Colour::fromRGB (105, 111, 121));
     g.setFont (footerFont);
     g.drawText ("SEED " + seedHex() + "  " + onyx::midDot() + "  48 KHZ / 24-BIT WAV + ACID",
-                juce::Rectangle<float> (22.0f, 598.0f, 520.0f, 22.0f),
+                juce::Rectangle<float> (22.0f, 598.0f, 560.0f, 22.0f),
                 juce::Justification::centredLeft, false);
 
     g.drawText ("V0.4  " + onyx::midDot() + "  ONYX",
@@ -925,18 +933,19 @@ juce::Rectangle<int> VortexAudioProcessorEditor::loadButtonBounds() const
 
 juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
 {
-    const auto labelFont = onyx::uiFont (7.5f, true, 0.24f);
-    const auto valueFont = onyx::uiFont (10.5f, true, 0.14f);
+    const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
+    const auto valueFont = onyx::uiFont (12.5f, true, 0.08f);
     const float labelW = onyx::textWidth (labelFont, "SEED");
     const float valueW = onyx::textWidth (valueFont, seedHex());
-    const float total = labelW + 9.0f + valueW + 9.0f + 24.0f;
+    const float total = labelW + 9.0f + valueW + 9.0f + 26.0f;
     const float startX = 578.0f + (300.0f - total) * 0.5f;
-    return { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 442, 24, 24 };
+    return { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 440, 26, 26 };
 }
 
 void VortexAudioProcessorEditor::resized()
 {
     waveView.setBounds (38, 120, 504, 145);
+    inputButton.setBounds (418, 129, 114, 26);
     loadButton.setBounds (loadButtonBounds());
     previewButton.setBounds (getWidth() - 22 - 74 - 16 - 28, 10, 28, 28);
     heroButton.setBounds (624, 68, 208, 208);
@@ -995,13 +1004,22 @@ juce::String VortexAudioProcessorEditor::statusLabel() const
 
 juce::String VortexAudioProcessorEditor::keyRootText() const
 {
+    int root = -1;
+
     if (rendered.ok && rendered.plan.targetKeyRoot >= 0 && rendered.plan.targetKeyRoot <= 11)
-        return juce::String (vortex::analysis::keyName (rendered.plan.targetKeyRoot, rendered.analysis.key.minor));
+        root = rendered.plan.targetKeyRoot;
+    else if (analysed.ok && analysed.analysis.key.valid)
+        root = analysed.analysis.key.root;
 
-    if (analysed.ok && analysed.analysis.key.valid)
-        return juce::String (analysed.analysis.key.name());
+    if (root < 0 || root > 11)
+        return onyx::emDash();
 
-    return onyx::emDash();
+    auto name = juce::String (vortex::analysis::keyName (root, false));
+
+    if (name.endsWith (" major"))
+        name = name.dropLastCharacters (6);
+
+    return name;
 }
 
 juce::String VortexAudioProcessorEditor::keyUnitText() const
@@ -1051,6 +1069,16 @@ juce::String VortexAudioProcessorEditor::heroCaptionText() const
 void VortexAudioProcessorEditor::updateWaveDisplay()
 {
     const auto state = viewState();
+    const bool showingSource = previewOn && previewSelection == sourceSelection && analysed.ok;
+
+    if (showingSource)
+    {
+        waveView.setPeaks (sourceWavePeaks);
+        waveView.setStructure (0, 0, 0, false, false);
+        waveView.setShowEmpty (false);
+        waveView.setWaveOpacity (1.0f);
+        return;
+    }
 
     if (state == ViewState::Empty || (state == ViewState::Rendering && ! analysed.ok))
     {
@@ -1069,21 +1097,21 @@ void VortexAudioProcessorEditor::updateWaveDisplay()
     }
     else if (state == ViewState::Ready)
     {
-        waveView.setPeaks (computePeaks (rendered.loopAudio, 220));
+        waveView.setPeaks (renderedWavePeaks);
         waveView.setStructure (rendered.plan.bars, rendered.plan.sliceCount, rendered.plan.slicesPerBar, true, true);
         waveView.setShowEmpty (false);
         waveView.setWaveOpacity (1.0f);
     }
     else if (state == ViewState::Rendering)
     {
-        waveView.setPeaks (computePeaks (analysed.source, 220));
+        waveView.setPeaks (sourceWavePeaks);
         waveView.setStructure (0, 0, 0, false, false);
         waveView.setShowEmpty (false);
         waveView.setWaveOpacity (0.55f);
     }
     else
     {
-        waveView.setPeaks (computePeaks (analysed.source, 220));
+        waveView.setPeaks (sourceWavePeaks);
         waveView.setStructure (0, 0, 0, false, false);
         waveView.setShowEmpty (false);
         waveView.setWaveOpacity (1.0f);
@@ -1164,21 +1192,41 @@ void VortexAudioProcessorEditor::applyStateToUi()
         heroButton.setProgress (progress);
     }
 
+    // Input audition pill inside the waveform well.
+    inputButton.setVisible (analysed.ok && state != ViewState::Rendering && job == nullptr);
+    inputButton.setPlaying (previewOn && previewSelection == sourceSelection);
+
     // Main loop row.
     {
         float rowOpacity = 1.0f;
         bool dashed = false;
         bool interactive = false;
+        juce::String rowSub = "CLICK TO AUDITION " + onyx::midDot() + " DRAG TO FL STUDIO";
 
         switch (state)
         {
-            case ViewState::Empty:     rowOpacity = 0.35f; dashed = true;  break;
-            case ViewState::Analysed:  rowOpacity = 0.45f; dashed = true;  break;
-            case ViewState::Rendering: rowOpacity = 0.40f; dashed = true;  break;
-            case ViewState::Stale:     rowOpacity = 0.42f; dashed = false; break;
-            case ViewState::Ready:     rowOpacity = 1.00f; dashed = false; interactive = true; break;
+            case ViewState::Empty:
+                rowOpacity = 0.35f; dashed = true; rowSub = "LOAD A MELODIC SAMPLE TO START";
+                break;
+
+            case ViewState::Analysed:
+                rowOpacity = 0.45f; dashed = true; rowSub = "PRESS SLICE TO RENDER THE LOOP";
+                break;
+
+            case ViewState::Rendering:
+                rowOpacity = 0.40f; dashed = true; rowSub = "RENDERING YOUR LOOP";
+                break;
+
+            case ViewState::Stale:
+                rowOpacity = 0.42f; dashed = false; rowSub = "PRESS RE-SLICE TO REBUILD";
+                break;
+
+            case ViewState::Ready:
+                rowOpacity = 1.00f; dashed = false; interactive = true;
+                break;
         }
 
+        mainRow.setTexts ("Main loop", rowSub);
         mainRow.setAppearance (rowOpacity, dashed, interactive);
         mainRow.setSelected (previewOn && previewSelection == -1);
 
@@ -1302,6 +1350,12 @@ void VortexAudioProcessorEditor::timerCallback()
     }
 }
 
+void VortexAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (job == nullptr && analysed.ok && waveView.getBounds().contains (e.getPosition()))
+        onInputClicked();
+}
+
 bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::spaceKey)
@@ -1360,6 +1414,10 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
     renderStale = false;
     lastExportedFile = juce::File();
     mainPreviewClip.reset();
+    sourcePreviewClip.reset();
+    sourceWavePeaks.clear();
+    renderedWavePeaks.clear();
+    renderNotice.clear();
     clearExportedVariations();
 
     lastRenderedPeaks.clear();
@@ -1421,6 +1479,8 @@ void VortexAudioProcessorEditor::beginSlice()
     renderStale = false;
     lastExportedFile = juce::File();
     mainPreviewClip.reset();
+    renderedWavePeaks.clear();
+    renderNotice.clear();
     clearExportedVariations();
 
     lastRenderedPeaks.clear();
@@ -1490,6 +1550,7 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
     if (! result.ok)
     {
         pendingLoadName.clear();
+        renderNotice.clear();
         ++waveRevision;
         setStatus ("Failed: " + juce::String (result.error), true);
         updateReadouts();
@@ -1508,6 +1569,19 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
     {
         analysed = std::move (result);
         pendingLoadName.clear();
+        renderNotice.clear();
+
+        if (! analysed.source.isEmpty())
+        {
+            sourcePreviewClip = std::make_shared<vortex::AudioClip> (analysed.source);
+            sourceWavePeaks = computePeaks (analysed.source, 220);
+        }
+        else
+        {
+            sourcePreviewClip.reset();
+            sourceWavePeaks.clear();
+        }
+
         ++waveRevision;
         updateReadouts();
         updateControls();
@@ -1576,6 +1650,8 @@ void VortexAudioProcessorEditor::invalidateRender (const juce::String& reason)
 
     lastExportedFile = juce::File();
     mainPreviewClip.reset();
+    renderedWavePeaks.clear();
+    renderNotice.clear();
 
     for (auto& variation : exportedVariations)
     {
@@ -1624,9 +1700,12 @@ void VortexAudioProcessorEditor::togglePreview()
         return;
     }
 
+    // The round header button and space bar audition rendered output. They
+    // prefer the main loop, then any variation, and only fall back to the raw
+    // input when no rendered clip exists yet; the INPUT pill handles source.
     int selection = previewSelection;
 
-    if (previewClipForSelection (selection) == nullptr)
+    if (selection == sourceSelection || previewClipForSelection (selection) == nullptr)
     {
         if (mainPreviewClip != nullptr)
         {
@@ -1634,7 +1713,7 @@ void VortexAudioProcessorEditor::togglePreview()
         }
         else
         {
-            selection = -1;
+            selection = sourceSelection;
 
             for (size_t i = 0; i < exportedVariations.size(); ++i)
             {
@@ -1658,6 +1737,7 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
 {
     stopPreviewAndClearClip();
     mainPreviewClip.reset();
+    renderNotice.clear();
     clearExportedVariations();
     renderStale = false;
 
@@ -1673,6 +1753,7 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
                                   settings, exportResult, &error))
     {
         rendered = {};
+        renderedWavePeaks.clear();
         lastExportedFile = juce::File();
         ++waveRevision;
         setStatus ("Loop rendered, but the WAV could not be written: " + juce::String (error), true);
@@ -1682,6 +1763,7 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     }
 
     lastExportedFile = juce::File (juce::String (exportResult.loopPath));
+    renderedWavePeaks = computePeaks (rendered.loopAudio, 220);
 
     if (! rendered.loopAudio.isEmpty())
         mainPreviewClip = std::make_shared<vortex::AudioClip> (rendered.loopAudio);
@@ -1716,6 +1798,13 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
         exportedVariations.push_back (std::move (exported));
     }
 
+    renderNotice.clear();
+
+    if (plan.tiled)
+        renderNotice = "Source tiled";
+    else if (! rendered.warnings.empty())
+        renderNotice = juce::String (rendered.warnings.front());
+
     rebuildVariationTiles();
     ++waveRevision;
     updateReadouts();
@@ -1726,22 +1815,19 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
          << juce::String (plan.targetBpm, 1) << " BPM " << onyx::midDot() << " "
          << juce::String (plan.sliceCount) << " slices";
 
-    if (plan.tiled)
-        text << " " << onyx::midDot() << " source tiled";
-
     if (plan.pitchSemitones != 0)
         text << " " << onyx::midDot() << " transpose " << signedInt (plan.pitchSemitones) << " st";
 
     if (! exportedVariations.empty())
         text << " " << onyx::midDot() << " " << juce::String (static_cast<int> (exportedVariations.size()))
-             << " variations ready - click a tile to audition, drag to FL Studio";
+             << " variations ready";
 
-    const bool hasWarning = ! rendered.warnings.empty();
+    // Non-fatal engine warnings stay informational: the loop is usable, so the
+    // status never turns into an error. The foot line shows a compact notice.
+    if (renderNotice.isNotEmpty())
+        text << " " << onyx::midDot() << " " << renderNotice;
 
-    if (hasWarning)
-        text << " " << onyx::midDot() << " Note: " << juce::String (rendered.warnings.front());
-
-    setStatus (text, hasWarning);
+    setStatus (text, false);
 }
 
 void VortexAudioProcessorEditor::clearExportedVariations()
@@ -1896,6 +1982,9 @@ void VortexAudioProcessorEditor::filesDropped (const juce::StringArray& files, i
 //==============================================================================
 std::shared_ptr<const vortex::AudioClip> VortexAudioProcessorEditor::previewClipForSelection (int selection) const
 {
+    if (selection == sourceSelection)
+        return sourcePreviewClip;
+
     if (selection < 0)
         return mainPreviewClip;
 
@@ -2049,20 +2138,29 @@ void VortexAudioProcessorEditor::updatePreviewVisuals()
 {
     previewButton.setPlaying (previewOn);
     previewButton.setEnabled (hasAnyPreviewClip() && job == nullptr);
+    inputButton.setVisible (analysed.ok && job == nullptr && viewState() != ViewState::Rendering);
+    inputButton.setPlaying (previewOn && previewSelection == sourceSelection);
     mainRow.setSelected (previewOn && previewSelection == -1);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
         variationTiles[i]->setSelected (previewOn && previewSelection == static_cast<int> (i));
 
+    updateWaveDisplay();
+
     if (! previewOn)
         updatePlayheads (-1.0f);
 
     repaint (0, 0, getWidth(), 48);
+    repaint (22, 64, 536, 236);
 }
 
 void VortexAudioProcessorEditor::updatePlayheads (float phase)
 {
-    waveView.setPlayhead (previewOn && previewSelection == -1 ? phase : -1.0f);
+    const bool mainPlaying = previewOn && previewSelection == -1;
+    const bool sourcePlaying = previewOn && previewSelection == sourceSelection;
+
+    waveView.setPlayhead (mainPlaying || sourcePlaying ? phase : -1.0f);
+    mainRow.setPlayhead (mainPlaying ? phase : -1.0f);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
@@ -2071,86 +2169,20 @@ void VortexAudioProcessorEditor::updatePlayheads (float phase)
     }
 }
 
+void VortexAudioProcessorEditor::onInputClicked()
+{
+    if (job != nullptr || ! analysed.ok || previewClipForSelection (sourceSelection) == nullptr)
+        return;
+
+    if (previewOn && previewSelection == sourceSelection)
+        setPreviewOn (false);
+    else
+        selectPreview (sourceSelection, true);
+}
+
 //==============================================================================
-// Click-to-change menus
+// Parameter changes (rotary knobs are drag-driven; no popup menus)
 //==============================================================================
-void VortexAudioProcessorEditor::showBarsMenu()
-{
-    if (job != nullptr)
-        return;
-
-    const auto state = processorRef.getSessionState();
-    const int options[] { 2, 4, 8, 16 };
-
-    juce::PopupMenu menu;
-    menu.addSectionHeader ("Loop length");
-
-    for (const int bars : options)
-        menu.addItem (bars, juce::String (bars) + " bars", true, state.bars == bars);
-
-    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&barsKnob).withMinimumWidth (150),
-                        [safe] (int result)
-                        {
-                            if (safe != nullptr && result > 0)
-                                safe->applyBars (result);
-                        });
-}
-
-void VortexAudioProcessorEditor::showGridMenu()
-{
-    if (job != nullptr)
-        return;
-
-    const auto state = processorRef.getSessionState();
-    const int options[] { 2, 4, 8, 16 };
-
-    juce::PopupMenu menu;
-    menu.addSectionHeader ("Slices per bar");
-
-    for (const int slices : options)
-        menu.addItem (slices, juce::String (slices) + " slices / bar", true, state.slicesPerBar == slices);
-
-    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&gridKnob).withMinimumWidth (170),
-                        [safe] (int result)
-                        {
-                            if (safe != nullptr && result > 0)
-                                safe->applyGrid (result);
-                        });
-}
-
-void VortexAudioProcessorEditor::showTransposeMenu()
-{
-    if (job != nullptr)
-        return;
-
-    const auto state = processorRef.getSessionState();
-
-    juce::PopupMenu menu;
-    menu.addSectionHeader ("Transpose");
-
-    for (int semitones = -12; semitones <= 12; ++semitones)
-    {
-        juce::String label;
-
-        if (semitones == 0)
-            label = "No transpose";
-        else
-            label = signedInt (semitones) + " semitones";
-
-        menu.addItem (semitones + 13, label, true, state.transposeSemitones == semitones);
-    }
-
-    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&transposeKnob).withMinimumWidth (180),
-                        [safe] (int result)
-                        {
-                            if (safe != nullptr && result > 0)
-                                safe->applyTranspose (result - 13);
-                        });
-}
-
 void VortexAudioProcessorEditor::applyBars (int bars)
 {
     if (job != nullptr)

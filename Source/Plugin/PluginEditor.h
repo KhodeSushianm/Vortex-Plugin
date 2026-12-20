@@ -52,6 +52,8 @@ private:
     bool playing = false;
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    float glowPhase = 0.0f;
+    double lastTickMs = 0.0;
 };
 
 /** Small ghost button ("Load sample") in the display header. */
@@ -74,9 +76,39 @@ private:
 
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    double lastTickMs = 0.0;
 };
 
-/** Onyx rotary knob: click = popup menu, wheel = step value, double-click = reset. */
+/** Floating pill inside the waveform well: auditions the raw input sample. */
+class VortexInputButton : public juce::Component,
+                          private juce::Timer
+{
+public:
+    VortexInputButton();
+
+    void setPlaying (bool shouldShowPause);
+
+    std::function<void()> onClick;
+
+    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    void startAnimating();
+
+    bool playing = false;
+    bool hovered = false;
+    bool pressed = false;
+    float hoverT = 0.0f;
+    float pressT = 0.0f;
+    double lastTickMs = 0.0;
+};
+
+/** Onyx rotary knob: drag to rotate, wheel = step, double-click = reset. */
 class VortexKnob : public juce::Component,
                    private juce::Timer
 {
@@ -91,13 +123,13 @@ public:
     bool isInteractive() const noexcept { return interactive; }
 
     std::function<void (int)> onChange;
-    std::function<void()> onMenu;
     std::function<void()> onReset;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
@@ -110,10 +142,15 @@ private:
     juce::String label, suffix;
     std::vector<int> values;
     int index = 0;
+    float animatedIndex = 0.0f;
     bool interactive = true;
     bool pressed = false;
-    int pendingMenuToken = 0;
+    bool dragging = false;
+    float dragStartY = 0.0f;
+    float dragStartIndex = 0.0f;
     float hoverT = 0.0f;
+    float pressT = 0.0f;
+    double lastTickMs = 0.0;
 };
 
 /** The 208x208 hero block: progress ring + 166px silver SLICE / RE-SLICE disc. */
@@ -146,11 +183,13 @@ private:
     juce::String label, sub;
     Look look = Look::Disabled;
     float progress = 0.0f;
+    float progressShown = 0.0f;
     float spinRadians = 0.0f;
     float pulsePhase = 0.0f;
     float hoverT = 0.0f;
     float pressT = 0.0f;
     bool pressed = false;
+    double lastTickMs = 0.0;
 };
 
 /** Recessed display waveform well: source / loop peaks, regions, slice grid and playhead. */
@@ -187,7 +226,9 @@ public:
     VortexMainRow();
 
     void setPeaks (std::vector<float> newPeaks);
+    void setTexts (const juce::String& newTitle, const juce::String& newSubtitle);
     void setSelected (bool shouldBeSelected);
+    void setPlayhead (float phase);
     void setAppearance (float newOpacity, bool dashedBorder, bool shouldBeInteractive);
 
     std::function<void()> onDragStart;
@@ -205,6 +246,9 @@ private:
     void startAnimating();
 
     std::vector<float> peaks;
+    juce::String title { "Main loop" };
+    juce::String subtitle { "CLICK TO AUDITION · DRAG TO FL STUDIO" };
+    float playhead = -1.0f;
     bool selected = false;
     bool interactive = false;
     bool dashed = false;
@@ -214,6 +258,8 @@ private:
     bool dragStarted = false;
     float hoverT = 0.0f;
     float selectedT = 0.0f;
+    float rowOpacityShown = 1.0f;
+    double lastTickMs = 0.0;
 };
 
 /** Variation tile: click to preview/stop, drag (>3px) to export into FL Studio. */
@@ -249,11 +295,13 @@ private:
     bool selected = false;
     bool interactive = true;
     bool dimmed = false;
+    float dimT = 0.0f;
     bool hovered = false;
     bool pressed = false;
     bool dragStarted = false;
     float hoverT = 0.0f;
     float selectedT = 0.0f;
+    double lastTickMs = 0.0;
 };
 
 /**
@@ -276,6 +324,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override;
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override;
@@ -315,16 +364,15 @@ private:
     void rebuildVariationTiles();
     void startVariationDrag (int index);
 
-    void showBarsMenu();
-    void showGridMenu();
-    void showTransposeMenu();
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
     void applyTranspose (int semitones);
     void nudgeTranspose (int delta);
     void shuffleSeed();
+    void onInputClicked();
 
     // Synced preview
+    static constexpr int sourceSelection = -2;
     std::shared_ptr<const vortex::AudioClip> previewClipForSelection (int selection) const;
     bool hasAnyPreviewClip() const;
     void applyPreviewClip (int selection);
@@ -373,6 +421,7 @@ private:
 
     juce::String statusText;
     bool statusWarning = false;
+    juce::String renderNotice;
 
     // Display caches for the stale presentation of the last render.
     std::vector<float> lastRenderedPeaks;
@@ -397,6 +446,9 @@ private:
 
     std::vector<ExportedVariation> exportedVariations;
     std::shared_ptr<const vortex::AudioClip> mainPreviewClip;
+    std::shared_ptr<const vortex::AudioClip> sourcePreviewClip;
+    std::vector<float> sourceWavePeaks;
+    std::vector<float> renderedWavePeaks;
 
     // Preview ownership: the editor keeps every clip alive until the audio
     // thread has acknowledged a generation that no longer references it.
@@ -409,13 +461,14 @@ private:
         std::shared_ptr<const vortex::AudioClip> clip;
     };
     std::vector<RetiredPreview> retiredPreviews;
-    int previewSelection = -1;   // -1 = main loop, >= 0 = variation index
+    int previewSelection = -1;   // -2 = input source, -1 = main loop, >= 0 = variation index
     bool previewOn = false;
     int previewSwitchToken = 0;
 
     VortexLookAndFeel lookAndFeel;
 
     VortexWaveView waveView;
+    VortexInputButton inputButton;
     VortexGhostButton loadButton { "Load sample" };
     VortexIconButton previewButton { "Preview", VortexIconButton::Kind::Preview };
     VortexHeroButton heroButton;
