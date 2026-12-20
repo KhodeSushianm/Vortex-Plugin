@@ -17,6 +17,7 @@ struct LoopSettings
 
     double targetBpm = 120.0;
     int targetSampleRate = 0;        // reserved: output stays at the source rate for now
+    int transposeSemitones = 0;      // in-key transposition, baked in at stretch time (-24..+24)
 
     bool quantizeSlices = true;      // snap slice markers onto detected transients
     double quantizeToleranceMs = 35.0;
@@ -55,6 +56,9 @@ struct LoopPlan
 
     int64_t sourceFramesNeeded = 0;  // loopFrames / timeRatio: material consumed
     bool tiled = false;              // source had to be repeated to fill the loop
+
+    int pitchSemitones = 0;          // transposition applied in the single stretch pass
+    int targetKeyRoot = -1;          // 0..11 after transposition, -1 when unknown
 
     std::vector<int64_t> sliceMarkers;       // sliceCount + 1 entries, loop domain
     std::vector<int64_t> sourceSliceStarts;   // same size, source domain (reference)

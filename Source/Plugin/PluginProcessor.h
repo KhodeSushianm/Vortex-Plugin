@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <cstdint>
 
 /**
     Vortex - melodic sampler / loop generator (VST3 instrument).
@@ -50,6 +51,9 @@ public:
         int bars = 4;
         int slicesPerBar = 8;
         double manualSourceBpm = 0.0;
+        int transposeSemitones = 0;   // -24..+24
+        int variationStyle = 0;       // 0 = all styles, 1..6 = a specific style
+        std::uint32_t variationSeed = 1;
     };
 
     SessionState getSessionState() const;

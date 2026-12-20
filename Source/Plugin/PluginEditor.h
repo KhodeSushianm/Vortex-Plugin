@@ -35,9 +35,31 @@ private:
     bool ready = false;
 };
 
+/** Compact, always-draggable row for one exported variation. */
+class VortexVariationTile : public juce::Component
+{
+public:
+    std::function<void()> onDragStart;
+
+    void setLabels (const juce::String& newTitle, const juce::String& newSubtitle);
+    void paint (juce::Graphics& g) override;
+    void mouseEnter (const juce::MouseEvent&) override { hovered = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hovered = false; repaint(); }
+    void mouseDown (const juce::MouseEvent&) override { dragging = false; }
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent&) override { dragging = false; }
+
+private:
+    juce::String title;
+    juce::String subtitle;
+    bool hovered = false;
+    bool dragging = false;
+};
+
 /**
-    Phase 1 editor: import a melodic sample, show what the analyser found, slice
-    it into a tempo-matched loop and drag the result onto FL Studio's Playlist.
+    Phase 2 editor: import a melodic sample, show what the analyser found, slice
+    it into a tempo-matched loop, generate in-key variations and drag either the
+    main loop or any variation onto FL Studio's Playlist.
 
     The visual identity (3D, palette, animation) is Phase 3; this is the working
     control surface for the offline engine.
@@ -75,6 +97,9 @@ private:
     void updateControls();
     void exportRenderedLoop();
     void startExportDrag();
+    void clearExportedVariations();
+    void rebuildVariationTiles();
+    void startVariationDrag (int index);
 
     juce::String destinationText() const;
     juce::File renderFolder() const;
@@ -105,13 +130,25 @@ private:
     bool dropHighlight = false;
     juce::File lastExportedFile;
 
+    struct ExportedVariation
+    {
+        juce::File file;
+        juce::String title;
+        juce::String subtitle;
+    };
+
+    std::vector<ExportedVariation> exportedVariations;
+    std::vector<std::unique_ptr<VortexVariationTile>> variationTiles;
+
     juce::Label titleLabel, subtitleLabel;
     juce::Label bpmCaption, bpmValue;
     juce::Label targetLabel, sourceLabel;
-    juce::Label analysisLabel, statusLabel, footerLabel;
+    juce::Label analysisLabel, statusLabel, footerLabel, arrangeLabel;
     juce::TextButton loadButton { "LOAD SAMPLE" };
     juce::TextButton sliceButton { "SLICE" };
-    juce::ComboBox barsBox, gridBox;
+    juce::TextButton shuffleButton { "SHUFFLE" };
+    juce::TextButton generateButton { "GENERATE" };
+    juce::ComboBox barsBox, gridBox, styleBox, transposeBox;
     juce::ProgressBar progressBar { progressValue };
     VortexDragTile dragTile;
 

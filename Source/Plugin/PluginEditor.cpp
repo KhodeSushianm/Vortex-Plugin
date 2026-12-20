@@ -1,5 +1,6 @@
 #include "Plugin/PluginEditor.h"
 
+#include "Core/Arrangement.h"
 #include "Core/LoopExporter.h"
 
 #include <algorithm>
@@ -18,7 +19,7 @@ const juce::Colour kSurfaceHi  = juce::Colour::fromRGB (42, 46, 55);
 const juce::Colour kWarning    = juce::Colour::fromRGB (214, 168, 106);
 
 constexpr int kWindowWidth = 720;
-constexpr int kWindowHeight = 500;
+constexpr int kWindowHeight = 768;
 } // namespace
 
 //==============================================================================
@@ -77,7 +78,8 @@ public:
 
             std::string error;
             result.ok = engine.renderFromAnalysis (source, analysis, request, result.plan,
-                                                   result.loopAudio, result.warnings, &error, reportProgress);
+                                                   result.loopAudio, result.warnings, &error,
+                                                   reportProgress, &result.variations);
 
             if (! result.ok)
                 result.error = error;
@@ -147,6 +149,51 @@ void VortexDragTile::paint (juce::Graphics& g)
 void VortexDragTile::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging || ! ready)
+        return;
+
+    if (e.getDistanceFromDragStart() < 3)
+        return;
+
+    dragging = true;
+
+    if (onDragStart != nullptr)
+        onDragStart();
+
+    dragging = false;
+}
+
+//==============================================================================
+void VortexVariationTile::setLabels (const juce::String& newTitle, const juce::String& newSubtitle)
+{
+    title = newTitle;
+    subtitle = newSubtitle;
+    repaint();
+}
+
+void VortexVariationTile::paint (juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat();
+
+    g.setColour (hovered ? kSurfaceHi : kSurface);
+    g.fillRoundedRectangle (bounds, 10.0f);
+
+    g.setColour (hovered ? kAccent : kBorder);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 10.0f, 1.0f);
+
+    auto textArea = getLocalBounds().reduced (14, 3);
+
+    g.setColour (hovered ? kText : kAccent);
+    g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+    g.drawText (title, textArea.removeFromTop (21), juce::Justification::centredLeft, true);
+
+    g.setColour (kMuted);
+    g.setFont (juce::Font (juce::FontOptions (11.0f)));
+    g.drawText (subtitle, textArea, juce::Justification::centredLeft, true);
+}
+
+void VortexVariationTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging)
         return;
 
     if (e.getDistanceFromDragStart() < 3)
@@ -264,6 +311,89 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     gridBox.setColour (juce::ComboBox::outlineColourId, kBorder);
     addAndMakeVisible (gridBox);
 
+    arrangeLabel.setText ("ARRANGEMENT", juce::dontSendNotification);
+    arrangeLabel.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
+    arrangeLabel.setColour (juce::Label::textColourId, kMuted);
+    addAndMakeVisible (arrangeLabel);
+
+    styleBox.addItem ("All styles", 1);
+    styleBox.addItem ("Straight", 2);
+    styleBox.addItem ("Drop", 3);
+    styleBox.addItem ("Stutter", 4);
+    styleBox.addItem ("Roll", 5);
+    styleBox.addItem ("Reverse", 6);
+    styleBox.addItem ("Half Time", 7);
+    styleBox.setSelectedId (1, juce::dontSendNotification);
+    styleBox.onChange = [this]
+    {
+        auto state = processorRef.getSessionState();
+        state.variationStyle = styleBox.getSelectedId() - 1;
+        processorRef.setSessionState (state);
+
+        if (rendered.ok || ! exportedVariations.empty())
+            invalidateRender ("Style changed - press SLICE or GENERATE to rebuild the variations.");
+
+        updateControls();
+    };
+    styleBox.setColour (juce::ComboBox::backgroundColourId, kSurface);
+    styleBox.setColour (juce::ComboBox::textColourId, kText);
+    styleBox.setColour (juce::ComboBox::outlineColourId, kBorder);
+    addAndMakeVisible (styleBox);
+
+    for (int semitones = -12; semitones <= 12; ++semitones)
+    {
+        juce::String label;
+
+        if (semitones == 0)
+            label = "No transpose";
+        else
+            label = (semitones > 0 ? "+" : "") + juce::String (semitones) + " semitones";
+
+        transposeBox.addItem (label, semitones + 13);
+    }
+
+    transposeBox.setSelectedId (13, juce::dontSendNotification);
+    transposeBox.onChange = [this]
+    {
+        auto state = processorRef.getSessionState();
+        state.transposeSemitones = transposeBox.getSelectedId() - 13;
+        processorRef.setSessionState (state);
+
+        if (rendered.ok || ! exportedVariations.empty())
+            invalidateRender ("Transpose changed - press SLICE or GENERATE to re-render in the new key.");
+
+        updateControls();
+    };
+    transposeBox.setColour (juce::ComboBox::backgroundColourId, kSurface);
+    transposeBox.setColour (juce::ComboBox::textColourId, kText);
+    transposeBox.setColour (juce::ComboBox::outlineColourId, kBorder);
+    addAndMakeVisible (transposeBox);
+
+    shuffleButton.setColour (juce::TextButton::buttonColourId, kSurface);
+    shuffleButton.setColour (juce::TextButton::buttonOnColourId, kSurfaceHi);
+    shuffleButton.setColour (juce::TextButton::textColourOffId, kMuted);
+    shuffleButton.setColour (juce::TextButton::textColourOnId, kText);
+    shuffleButton.setTooltip ("Next deterministic seed for Drop and Stutter");
+    shuffleButton.onClick = [this]
+    {
+        auto state = processorRef.getSessionState();
+        state.variationSeed = state.variationSeed >= 0x7FFFFFFEu ? 1u : state.variationSeed + 1u;
+        processorRef.setSessionState (state);
+
+        if (rendered.ok || ! exportedVariations.empty())
+            invalidateRender ("Seed changed - press SLICE or GENERATE to rebuild the variations.");
+
+        updateControls();
+    };
+    addAndMakeVisible (shuffleButton);
+
+    generateButton.setColour (juce::TextButton::buttonColourId, kSurface);
+    generateButton.setColour (juce::TextButton::buttonOnColourId, kSurfaceHi);
+    generateButton.setColour (juce::TextButton::textColourOffId, kAccent);
+    generateButton.setColour (juce::TextButton::textColourOnId, kAccent);
+    generateButton.onClick = [this] { beginSlice(); };
+    addAndMakeVisible (generateButton);
+
     progressBar.setPercentageDisplay (false);
     progressBar.setColour (juce::ProgressBar::backgroundColourId, kSurface);
     progressBar.setColour (juce::ProgressBar::foregroundColourId, kAccent.withAlpha (0.8f));
@@ -278,7 +408,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     dragTile.onDragStart = [this] { startExportDrag(); };
     addAndMakeVisible (dragTile);
 
-    footerLabel.setText ("VST3 instrument   -   JUCE 9.0.7   -   Rubber Band 4.0.0   -   phase 1",
+    footerLabel.setText ("VST3 instrument   -   JUCE 9.0.7   -   Rubber Band 4.0.0   -   phase 2",
                          juce::dontSendNotification);
     footerLabel.setFont (juce::Font (juce::FontOptions (11.5f)));
     footerLabel.setColour (juce::Label::textColourId, kMuted.withAlpha (0.8f));
@@ -300,6 +430,9 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         gridBox.setSelectedId (3, juce::dontSendNotification);
     else
         gridBox.setSelectedId (2, juce::dontSendNotification);
+
+    styleBox.setSelectedId (juce::jlimit (1, 7, state.variationStyle + 1), juce::dontSendNotification);
+    transposeBox.setSelectedId (juce::jlimit (-12, 12, state.transposeSemitones) + 13, juce::dontSendNotification);
 
     updateControls();
 
@@ -366,8 +499,14 @@ void VortexAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (dropHighlight ? kAccent : kBorder.withAlpha (0.8f));
     g.drawRoundedRectangle (juce::Rectangle<float> (380.5f, 306.5f, 303.0f, 131.0f), 14.0f, 1.0f);
 
+    // Arrangement block
+    g.setColour (kSurface.withAlpha (0.28f));
+    g.fillRoundedRectangle (juce::Rectangle<float> (36.0f, 466.0f, 648.0f, 238.0f), 14.0f);
     g.setColour (kBorder.withAlpha (0.6f));
-    g.fillRect (36.0f, 454.0f, 648.0f, 1.0f);
+    g.drawRoundedRectangle (juce::Rectangle<float> (36.5f, 466.5f, 647.0f, 237.0f), 14.0f, 1.0f);
+
+    g.setColour (kBorder.withAlpha (0.6f));
+    g.fillRect (36.0f, 452.0f, 648.0f, 1.0f);
 
     g.setColour (kAccent);
     g.fillEllipse (44.0f, 44.0f, 7.0f, 7.0f);
@@ -395,7 +534,27 @@ void VortexAudioProcessorEditor::resized()
     dragTile.setBounds (36, 306, 328, 132);
     statusLabel.setBounds (392, 316, 280, 112);
 
-    footerLabel.setBounds (36, 462, 648, 20);
+    arrangeLabel.setBounds (50, 476, 620, 16);
+    styleBox.setBounds (50, 498, 190, 34);
+    transposeBox.setBounds (250, 498, 170, 34);
+    shuffleButton.setBounds (430, 498, 100, 34);
+    generateButton.setBounds (540, 498, 130, 34);
+
+    constexpr int tileWidth = 316;
+    constexpr int tileHeight = 44;
+    constexpr int tileGapX = 16;
+    constexpr int tileGapY = 8;
+
+    for (size_t i = 0; i < variationTiles.size(); ++i)
+    {
+        const auto col = static_cast<int> (i % 2);
+        const auto row = static_cast<int> (i / 2);
+        const auto x = 50 + col * (tileWidth + tileGapX);
+        const auto y = 544 + row * (tileHeight + tileGapY);
+        variationTiles[i]->setBounds (x, y, tileWidth, tileHeight);
+    }
+
+    footerLabel.setBounds (36, 726, 648, 20);
 }
 //==============================================================================
 vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
@@ -409,7 +568,14 @@ vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
     request.loopSettings.slicesPerBar = state.slicesPerBar;
 
     request.loopSettings.targetBpm = effectiveTargetBpm();
+    request.loopSettings.transposeSemitones = state.transposeSemitones;
     request.manualSourceBpm = state.manualSourceBpm;
+
+    request.variationSeed = state.variationSeed;
+    request.variationStyles.clear();
+
+    if (state.variationStyle >= 1 && state.variationStyle <= 6)
+        request.variationStyles.push_back (static_cast<vortex::arrangement::VariationStyle> (state.variationStyle - 1));
 
     return request;
 }
@@ -501,6 +667,7 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
     analysed = {};
     rendered = {};
     lastExportedFile = juce::File();
+    clearExportedVariations();
     dragTile.setReady (false);
     jobProgress.store (0.0f);
     progressValue = 0.0;
@@ -548,6 +715,7 @@ void VortexAudioProcessorEditor::beginSlice()
 
     rendered = {};
     lastExportedFile = juce::File();
+    clearExportedVariations();
     dragTile.setReady (false);
     jobProgress.store (0.0f);
     progressValue = 0.0;
@@ -665,6 +833,7 @@ void VortexAudioProcessorEditor::invalidateRender (const juce::String& reason)
 {
     rendered = {};
     lastExportedFile = juce::File();
+    clearExportedVariations();
     dragTile.setReady (false);
 
     if (analysed.ok && reason.isNotEmpty())
@@ -722,18 +891,36 @@ void VortexAudioProcessorEditor::updateControls()
 {
     const bool busy = job != nullptr;
     const bool haveSample = analysed.ok;
+    const auto state = processorRef.getSessionState();
 
     loadButton.setEnabled (! busy);
     barsBox.setEnabled (! busy);
     gridBox.setEnabled (! busy);
+    styleBox.setEnabled (! busy);
+    transposeBox.setEnabled (! busy);
+    shuffleButton.setEnabled (! busy);
     sliceButton.setEnabled (! busy && haveSample);
     sliceButton.setButtonText (busy ? "WORKING..." : "SLICE");
+    generateButton.setEnabled (! busy && haveSample);
+    generateButton.setButtonText (busy ? "WORKING..." : "GENERATE");
+
+    juce::String arrangement;
+    arrangement << "ARRANGEMENT   -   seed " << juce::String (static_cast<int> (state.variationSeed));
+
+    if (state.transposeSemitones != 0)
+        arrangement << "   -   transpose " << (state.transposeSemitones > 0 ? "+" : "")
+                    << juce::String (state.transposeSemitones) << " st";
+
+    arrangeLabel.setText (arrangement, juce::dontSendNotification);
 
     dragTile.setReady (rendered.ok && lastExportedFile.existsAsFile());
 }
 
 void VortexAudioProcessorEditor::exportRenderedLoop()
 {
+    exportedVariations.clear();
+    rebuildVariationTiles();
+
     vortex::io::ExportSettings settings;
     settings.directory = renderFolder().getFullPathName().toStdString();
     settings.baseName = baseNameForFile().toStdString();
@@ -757,6 +944,31 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
 
     const auto& plan = rendered.plan;
 
+    for (const auto& variation : rendered.variations)
+    {
+        auto variationSettings = settings;
+        variationSettings.variantSuffix = vortex::arrangement::variationStyleKey (variation.spec.style);
+
+        vortex::io::ExportResult variationResult;
+        std::string variationError;
+
+        if (! vortex::io::exportLoop (variation.audio, plan, rendered.analysis.key,
+                                      variationSettings, variationResult, &variationError))
+            continue;
+
+        juce::String subtitle = "drag to FL Studio";
+
+        if (plan.targetKeyRoot >= 0 && plan.targetKeyRoot <= 11)
+            subtitle = "drag to FL   -   " + juce::String (vortex::analysis::keyName (plan.targetKeyRoot,
+                                                                                      rendered.analysis.key.minor));
+
+        exportedVariations.push_back ({ juce::File (juce::String (variationResult.loopPath)),
+                                        juce::String (vortex::arrangement::variationStyleName (variation.spec.style)),
+                                        subtitle });
+    }
+
+    rebuildVariationTiles();
+
     juce::String text;
     text << "Loop ready: " << juce::String (plan.bars) << " bars at "
          << juce::String (plan.targetBpm, 1) << " BPM   -   "
@@ -766,11 +978,64 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     if (plan.tiled)
         text << "   -   source tiled";
 
+    if (plan.pitchSemitones != 0)
+        text << "\nTranspose " << (plan.pitchSemitones > 0 ? "+" : "")
+             << juce::String (plan.pitchSemitones) << " st";
+
+    if (! exportedVariations.empty())
+        text << "\n" << juce::String (static_cast<int> (exportedVariations.size()))
+             << " variations ready below - drag any tile.";
+
     if (! rendered.warnings.empty())
         text << "\nNote: " << juce::String (rendered.warnings.front());
 
     statusLabel.setColour (juce::Label::textColourId, kMuted);
     statusLabel.setText (text, juce::dontSendNotification);
+}
+
+void VortexAudioProcessorEditor::clearExportedVariations()
+{
+    exportedVariations.clear();
+    variationTiles.clear();
+}
+
+void VortexAudioProcessorEditor::rebuildVariationTiles()
+{
+    variationTiles.clear();
+
+    for (size_t i = 0; i < exportedVariations.size(); ++i)
+    {
+        auto tile = std::make_unique<VortexVariationTile>();
+        tile->setLabels (exportedVariations[i].title, exportedVariations[i].subtitle);
+        tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
+        addAndMakeVisible (*tile);
+        variationTiles.push_back (std::move (tile));
+    }
+
+    resized();
+}
+
+void VortexAudioProcessorEditor::startVariationDrag (int index)
+{
+    if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
+        return;
+
+    const auto& file = exportedVariations[static_cast<size_t> (index)].file;
+
+    if (! file.existsAsFile())
+        return;
+
+    auto* source = index < static_cast<int> (variationTiles.size())
+                       ? variationTiles[static_cast<size_t> (index)].get()
+                       : nullptr;
+
+    performExternalDragDropOfFiles ({ file.getFullPathName() }, false, source,
+                                    [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
+                                    {
+                                        if (safe != nullptr)
+                                            safe->statusLabel.setText ("Variation drag finished - keep the file wherever you dropped it.",
+                                                                       juce::dontSendNotification);
+                                    });
 }
 
 void VortexAudioProcessorEditor::startExportDrag()

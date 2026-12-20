@@ -144,7 +144,8 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
                                         AudioClip& renderedLoop,
                                         std::vector<std::string>& warnings,
                                         std::string* error,
-                                        const ProgressCallback& progress)
+                                        const ProgressCallback& progress,
+                                        std::vector<arrangement::LoopVariation>* variations)
 {
     const auto sourceBpm = resolveSourceBpm (analysis, request.manualSourceBpm);
 
@@ -186,6 +187,7 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
     }
 
     warnings.insert (warnings.end(), plan.warnings.begin(), plan.warnings.end());
+    arrangement::applyKeyContext (plan, analysis.key, &warnings);
 
     report (progress, EngineStage::Rendering, 0.75f, "stretching " + std::to_string (plan.bars) + " bars");
 
@@ -203,6 +205,28 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
     }
 
     renderedLoop = std::move (rendered.audio);
+
+    if (variations != nullptr)
+    {
+        report (progress, EngineStage::Rendering, 0.9f, "building variations");
+
+        arrangement::VariationRequest variationRequest;
+        variationRequest.styles = request.variationStyles;
+        variationRequest.baseSeed = request.variationSeed;
+
+        std::string variationError;
+
+        if (! arrangement::generateVariations (renderedLoop, plan, analysis.key,
+                                               variationRequest, *variations, &variationError))
+        {
+            if (error != nullptr)
+                *error = variationError.empty() ? "variation generation failed" : variationError;
+
+            report (progress, EngineStage::Failed, 0.0f, "variations failed");
+            return false;
+        }
+    }
+
     return true;
 }
 
@@ -227,7 +251,7 @@ EngineResult OfflineEngine::run (const EngineRequest& request,
     std::string renderError;
 
     if (! renderFromAnalysis (result.source, result.analysis, request, result.plan, result.loopAudio,
-                              result.warnings, &renderError, progress))
+                              result.warnings, &renderError, progress, &result.variations))
     {
         result.ok = false;
         result.error = renderError;

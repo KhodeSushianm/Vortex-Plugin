@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Analysis/AudioAnalyzer.h"
+#include "Core/Arrangement.h"
 #include "Core/AudioClip.h"
 #include "Core/Stretcher.h"
 #include "Core/TimeMap.h"
@@ -35,6 +36,10 @@ struct EngineRequest
     /** > 0 overrides the detected tempo (the "source BPM" field in the UI). */
     double manualSourceBpm = 0.0;
 
+    /** Empty generates every style; otherwise only the requested styles. */
+    std::vector<arrangement::VariationStyle> variationStyles;
+    std::uint32_t variationSeed = 1;
+
     int maxInputSeconds = 300;   // matches the decoder's 5-minute guard rail
     int maxChannels = 2;
 };
@@ -67,6 +72,9 @@ struct EngineResult
     loop::LoopPlan plan;
     AudioClip loopAudio;
 
+    /** Deterministic variations of `loopAudio` on the same slice grid. */
+    std::vector<arrangement::LoopVariation> variations;
+
     std::vector<std::string> warnings;
 
     double decodeMs = 0.0;
@@ -88,7 +96,7 @@ public:
     /** Import + analyse only, for the UI's "detected BPM" readout. */
     EngineResult loadAndAnalyze (const EngineRequest& request, const ProgressCallback& progress = {});
 
-    /** Builds the plan and renders the loop from an existing analysis. */
+    /** Builds the plan, renders the loop and (optionally) its variations. */
     bool renderFromAnalysis (const AudioClip& source,
                              const analysis::AnalysisResult& analysis,
                              const EngineRequest& request,
@@ -96,7 +104,8 @@ public:
                              AudioClip& renderedLoop,
                              std::vector<std::string>& warnings,
                              std::string* error,
-                             const ProgressCallback& progress = {});
+                             const ProgressCallback& progress = {},
+                             std::vector<arrangement::LoopVariation>* variations = nullptr);
 
     /** Full pipeline. `cancel` is polled between stages. */
     EngineResult run (const EngineRequest& request,

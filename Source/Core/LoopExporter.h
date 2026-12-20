@@ -15,6 +15,7 @@ struct ExportSettings
     std::string directory;
     std::string baseName = "Vortex Loop";
     bool writeSlices = false;   // also emit one WAV per slice
+    std::string variantSuffix;  // optional style suffix, e.g. "Drop"
 };
 
 struct ExportResult
@@ -27,12 +28,14 @@ struct ExportResult
 /** Strips path separators and characters that are illegal on Windows. */
 std::string sanitiseBaseName (const std::string& name);
 
-/** "Vortex Loop_120bpm_4bar_Cmaj.wav" (key suffix omitted when unknown). */
+/** "Vortex Loop_120bpm_4bar_Cmaj.wav" (key suffix omitted when unknown; an
+    optional variant suffix is appended, e.g. "..._Cmaj_Drop.wav"). */
 std::string buildLoopFileName (const std::string& baseName,
                                double bpm,
                                int keyRoot,
                                bool minor,
-                               int bars);
+                               int bars,
+                               const std::string& variantSuffix = {});
 
 /**
     Writes the rendered loop as 24-bit WAV with an `acid` chunk, so FL Studio

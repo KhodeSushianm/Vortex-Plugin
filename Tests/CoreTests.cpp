@@ -4,6 +4,7 @@
 // (see CMakeLists.txt target VortexCoreTests for the exact file list)
 
 #include "Core/Analysis/AudioAnalyzer.h"
+#include "Core/Arrangement.h"
 #include "Core/AudioClip.h"
 #include "Core/Dsp/Fft.h"
 #include "Core/LoopExporter.h"
@@ -946,6 +947,50 @@ void testExporter()
            "unknown key omits the suffix");
     check (vortex::io::buildLoopFileName ("X", 90.0, 0, false, 4) == "X_90bpm_4bar_Cmaj.wav",
            "integer tempos have no decimal point");
+
+    // Phase 2: transposed exports move the key suffix and the ACID root note,
+    // and variation suffixes are appended after the key.
+    auto transposedPlan = plan;
+    transposedPlan.pitchSemitones = 3;   // A minor -> C minor
+
+    vortex::io::ExportSettings transposedSettings = exportSettings;
+    transposedSettings.baseName = "Transposed";
+    transposedSettings.writeSlices = false;
+    transposedSettings.variantSuffix = "drop";
+
+    vortex::io::ExportResult transposedResult;
+    check (vortex::io::exportLoop (rendered.audio, transposedPlan, key, transposedSettings, transposedResult, &error),
+           "transposed variation export succeeds", error);
+    check (transposedResult.loopPath.find ("Transposed_120bpm_4bar_Cmin_drop.wav") != std::string::npos,
+           "variation file name carries the transposed key and suffix", transposedResult.loopPath);
+
+    vortex::AudioClip transposedClip;
+    vortex::io::WavInfo transposedInfo;
+
+    if (vortex::io::readWavFile (transposedResult.loopPath, transposedClip, &transposedInfo, &error))
+    {
+        check (transposedInfo.hasAcidChunk, "transposed export carries an ACID chunk");
+        check (transposedInfo.metadata.rootNote == 72,
+               "ACID root note moves +3 semitones (A -> C5)",
+               "root note " + std::to_string (transposedInfo.metadata.rootNote));
+    }
+    else
+    {
+        check (false, "transposed export reads back", error);
+    }
+
+    check (vortex::io::buildLoopFileName ("X", 120.0, 0, true, 4, "roll") == "X_120bpm_4bar_Cmin_roll.wav",
+           "file name helper appends the variation suffix after the key");
+
+    vortex::analysis::KeyResult unknownKey;
+    vortex::io::ExportSettings unknownSettings = exportSettings;
+    unknownSettings.baseName = "UnknownKey";
+    unknownSettings.writeSlices = false;
+    vortex::io::ExportResult unknownResult;
+    check (vortex::io::exportLoop (rendered.audio, plan, unknownKey, unknownSettings, unknownResult, &error),
+           "export without a key succeeds", error);
+    check (unknownResult.loopPath.find ("UnknownKey_120bpm_4bar.wav") != std::string::npos,
+           "unknown key omits the key suffix", unknownResult.loopPath);
 }
 
 //==============================================================================
@@ -989,6 +1034,15 @@ void testEngine()
         check (result.loopAudio.numChannels() == 2, "loop keeps stereo");
         check (result.decodeMs >= 0.0 && result.renderMs >= 0.0, "timings are filled in");
         check (! stages.empty() && stages.back() == "done", "progress reports the done stage");
+        check (result.variations.size() == 6, "engine builds all six variations by default");
+
+        bool variationShapes = result.variations.size() == 6;
+
+        for (const auto& variation : result.variations)
+            variationShapes = variationShapes && variation.audio.numFrames() == result.loopAudio.numFrames()
+                              && variation.audio.numChannels() == result.loopAudio.numChannels();
+
+        check (variationShapes, "engine variations match the loop length and channel count");
     }
 
     // Manual tempo override wins over the detected one.
@@ -1021,6 +1075,781 @@ void testEngine()
     auto noPath = request;
     noPath.inputPath.clear();
     check (! engine.run (noPath).ok, "missing input path is rejected");
+
+    // Phase 2: style filtering reaches the engine and stays deterministic.
+    auto variationRequest = request;
+    variationRequest.variationStyles = { vortex::arrangement::VariationStyle::Drop,
+                                         vortex::arrangement::VariationStyle::Roll };
+    variationRequest.variationSeed = 7;
+    const auto varied = engine.run (variationRequest);
+
+    check (varied.ok, "run with selected variation styles succeeds", varied.error);
+    check (varied.ok && varied.variations.size() == 2
+               && varied.variations[0].spec.style == vortex::arrangement::VariationStyle::Drop
+               && varied.variations[1].spec.style == vortex::arrangement::VariationStyle::Roll,
+           "only the requested variation styles are generated");
+
+    const auto variedAgain = engine.run (variationRequest);
+    bool sameVariations = varied.ok && variedAgain.ok && varied.variations.size() == variedAgain.variations.size();
+
+    for (size_t i = 0; sameVariations && i < varied.variations.size(); ++i)
+        sameVariations = varied.variations[i].spec.seed == variedAgain.variations[i].spec.seed
+                         && varied.variations[i].audio.chans == variedAgain.variations[i].audio.chans;
+
+    check (sameVariations, "the same engine request regenerates byte-identical variations");
+
+    // The linear fallback cannot transpose; the engine must surface that
+    // instead of silently returning an unshifted loop.
+    auto pitchRequest = request;
+    pitchRequest.loopSettings.transposeSemitones = 2;
+    const auto pitched = engine.run (pitchRequest);
+    check (! pitched.ok && pitched.error.find ("pitch") != std::string::npos,
+           "linear fallback surfaces the pitch rejection through the engine", pitched.error);
+}
+
+//==============================================================================
+// Arrangement helpers
+//==============================================================================
+
+vortex::AudioClip makeSliceTones (double sampleRate, int sliceCount, int64_t framesPerSlice)
+{
+    auto clip = vortex::AudioClip::silent (1, static_cast<int64_t> (sliceCount) * framesPerSlice, sampleRate);
+
+    for (int slice = 0; slice < sliceCount; ++slice)
+    {
+        const auto frequency = 180.0 + 37.0 * static_cast<double> (slice);
+
+        for (int64_t i = 0; i < framesPerSlice; ++i)
+        {
+            const auto edge = std::min (i, framesPerSlice - 1 - i);
+            const auto fade = std::min (1.0, static_cast<double> (edge) / (sampleRate * 0.002));
+            const auto t = static_cast<double> (i) / sampleRate;
+            const auto value = 0.4 * fade * std::sin (2.0 * 3.14159265358979323846 * frequency * t);
+            const auto index = static_cast<size_t> (static_cast<int64_t> (slice) * framesPerSlice + i);
+            clip.getWrite (0)[index] = static_cast<float> (value);
+        }
+    }
+
+    return clip;
+}
+
+bool sameSamples (const vortex::AudioClip& a, const vortex::AudioClip& b)
+{
+    if (a.numChannels() != b.numChannels() || a.numFrames() != b.numFrames())
+        return false;
+
+    for (int ch = 0; ch < a.numChannels(); ++ch)
+        for (int64_t i = 0; i < a.numFrames(); ++i)
+            if (a.sample (ch, i) != b.sample (ch, i))
+                return false;
+
+    return true;
+}
+
+double rmsRange (const vortex::AudioClip& clip, int64_t start, int64_t count)
+{
+    if (clip.isEmpty())
+        return 0.0;
+
+    const auto frames = clip.numFrames();
+    start = std::clamp<int64_t> (start, 0, frames);
+    count = std::clamp<int64_t> (count, 0, frames - start);
+
+    if (count <= 0)
+        return 0.0;
+
+    const auto* data = clip.getRead (0);
+    double sum = 0.0;
+
+    for (int64_t i = 0; i < count; ++i)
+    {
+        const auto value = static_cast<double> (data[start + i]);
+        sum += value * value;
+    }
+
+    return std::sqrt (sum / static_cast<double> (count));
+}
+
+double correlationBetween (const vortex::AudioClip& a, int64_t aStart,
+                           const vortex::AudioClip& b, int64_t bStart, int64_t count)
+{
+    if (a.isEmpty() || b.isEmpty())
+        return 0.0;
+
+    aStart = std::clamp<int64_t> (aStart, 0, a.numFrames());
+    bStart = std::clamp<int64_t> (bStart, 0, b.numFrames());
+    count = std::min<int64_t> (count, std::min<int64_t> (a.numFrames() - aStart, b.numFrames() - bStart));
+
+    if (count < 2)
+        return 0.0;
+
+    const auto* pa = a.getRead (0) + aStart;
+    const auto* pb = b.getRead (0) + bStart;
+
+    double meanA = 0.0, meanB = 0.0;
+
+    for (int64_t i = 0; i < count; ++i)
+    {
+        meanA += static_cast<double> (pa[i]);
+        meanB += static_cast<double> (pb[i]);
+    }
+
+    meanA /= static_cast<double> (count);
+    meanB /= static_cast<double> (count);
+
+    double numerator = 0.0, energyA = 0.0, energyB = 0.0;
+
+    for (int64_t i = 0; i < count; ++i)
+    {
+        const auto da = static_cast<double> (pa[i]) - meanA;
+        const auto db = static_cast<double> (pb[i]) - meanB;
+        numerator += da * db;
+        energyA += da * da;
+        energyB += db * db;
+    }
+
+    if (energyA <= 1.0e-20 || energyB <= 1.0e-20)
+        return 0.0;
+
+    return numerator / std::sqrt (energyA * energyB);
+}
+
+double correlationRange (const vortex::AudioClip& a, const vortex::AudioClip& b, int64_t start, int64_t count)
+{
+    return correlationBetween (a, start, b, start, count);
+}
+
+double maxAdjacentStep (const vortex::AudioClip& clip)
+{
+    double maxStep = 0.0;
+
+    for (int ch = 0; ch < clip.numChannels(); ++ch)
+    {
+        const auto* data = clip.getRead (ch);
+
+        for (int64_t i = 1; i < clip.numFrames(); ++i)
+            maxStep = std::max (maxStep, std::abs (static_cast<double> (data[i]) - static_cast<double> (data[i - 1])));
+    }
+
+    return maxStep;
+}
+
+double interiorRms (const vortex::AudioClip& clip, const vortex::loop::LoopPlan& plan, int sliceIndex)
+{
+    const auto start = plan.sliceMarkers[static_cast<size_t> (sliceIndex)];
+    const auto end = plan.sliceMarkers[static_cast<size_t> (sliceIndex + 1)];
+    const auto frames = end - start;
+    const auto trim = std::min<int64_t> (300, frames / 4);
+    return rmsRange (clip, start + trim, frames - 2 * trim);
+}
+
+const vortex::arrangement::LoopVariation* findVariation (const std::vector<vortex::arrangement::LoopVariation>& list,
+                                                         vortex::arrangement::VariationStyle style)
+{
+    for (const auto& variation : list)
+        if (variation.spec.style == style)
+            return &variation;
+
+    return nullptr;
+}
+
+//==============================================================================
+// Phase 2: arrangement key mapping
+//==============================================================================
+
+void testArrangementMath()
+{
+    section ("Arrangement - key mapping");
+
+    using namespace vortex::arrangement;
+
+    vortex::analysis::KeyResult cMajor;
+    cMajor.valid = true;
+    cMajor.root = 0;
+    cMajor.minor = false;
+    cMajor.confidence = 0.9;
+
+    auto aMinor = cMajor;
+    aMinor.root = 9;
+    aMinor.minor = true;
+
+    const int majorDegrees[] { 0, 2, 4, 5, 7, 9, 11, 12 };
+    bool majorOk = true;
+
+    for (int degree = 0; degree < 8; ++degree)
+        majorOk = majorOk && keyAwareSemitones (cMajor, degree) == majorDegrees[degree];
+
+    check (majorOk, "major scale degrees map to 0 2 4 5 7 9 11 12");
+
+    const int minorDegrees[] { 0, 2, 3, 5, 7, 8, 10, 12 };
+    bool minorOk = true;
+
+    for (int degree = 0; degree < 8; ++degree)
+        minorOk = minorOk && keyAwareSemitones (aMinor, degree) == minorDegrees[degree];
+
+    check (minorOk, "minor scale degrees map to 0 2 3 5 7 8 10 12");
+
+    check (keyAwareSemitones (cMajor, -1) == -1
+               && keyAwareSemitones (cMajor, -2) == -3
+               && keyAwareSemitones (cMajor, -3) == -5,
+           "negative scale degrees move down the scale");
+
+    check (keyAwareSemitones (cMajor, 8) == 14 && keyAwareSemitones (aMinor, 9) == 15,
+           "scale degree moves cross the octave");
+
+    std::vector<std::string> warnings;
+    auto unsure = cMajor;
+    unsure.confidence = 0.1;
+    const auto fallback = keyAwareSemitones (unsure, 5, &warnings);
+    check (fallback == 5, "low-confidence key falls back to chromatic semitones");
+    check (! warnings.empty(), "low-confidence key emits a warning");
+
+    warnings.clear();
+    vortex::analysis::KeyResult unknown;
+    const auto unknownFallback = keyAwareSemitones (unknown, -4, &warnings);
+    check (unknownFallback == -4 && ! warnings.empty(),
+           "unknown key falls back to chromatic semitones with a warning");
+
+    check (intervalSemitones (MusicalInterval::Unison) == 0, "unison = 0 semitones");
+    check (intervalSemitones (MusicalInterval::MinorThird) == 3, "minor third = 3 semitones");
+    check (intervalSemitones (MusicalInterval::PerfectFourth) == 5, "perfect fourth = 5 semitones");
+    check (intervalSemitones (MusicalInterval::PerfectFifth) == 7, "perfect fifth = 7 semitones");
+    check (intervalSemitones (MusicalInterval::Octave) == 12, "octave = 12 semitones");
+
+    check (transposedKeyRoot (11, 2) == 1, "key root wraps upward");
+    check (transposedKeyRoot (0, -1) == 11, "key root wraps downward");
+    check (transposedKeyRoot (9, -9) == 0, "key root wraps to C");
+    check (transposedKeyRoot (-1, 5) == -1, "unknown key root stays unknown");
+    check (transposedRootMidiNote (9, 3) == 72, "A + 3 semitones = C5 (MIDI 72)");
+    check (transposedRootMidiNote (0, 0) == 60, "C4 = MIDI 60");
+    check (transposedRootMidiNote (0, -100) == 0, "root note clamps at MIDI 0");
+    check (transposedRootMidiNote (11, 100) == 127, "root note clamps at MIDI 127");
+    check (transposedRootMidiNote (-1, 4) == -1, "unknown root note has no MIDI value");
+
+    vortex::loop::LoopPlan plan;
+    plan.pitchSemitones = 3;
+    warnings.clear();
+    applyKeyContext (plan, aMinor, &warnings);
+    check (plan.targetKeyRoot == 0, "applyKeyContext moves A minor +3 to C");
+    check (warnings.empty(), "confident key needs no warning");
+
+    plan.pitchSemitones = -5;
+    warnings.clear();
+    applyKeyContext (plan, aMinor, &warnings);
+    check (plan.targetKeyRoot == 4, "applyKeyContext moves A minor -5 to E");
+    check (warnings.empty(), "confident downward key needs no warning");
+
+    plan.pitchSemitones = 2;
+    warnings.clear();
+    applyKeyContext (plan, unsure, &warnings);
+    check (plan.targetKeyRoot == 11, "target key is still derived from a low-confidence root");
+    check (! warnings.empty(), "applyKeyContext warns on low-confidence transposition");
+
+    plan.pitchSemitones = 0;
+    warnings.clear();
+    applyKeyContext (plan, unsure, &warnings);
+    check (warnings.empty(), "no warning when no transposition was requested");
+
+    check (std::string (variationStyleName (VariationStyle::HalfTime)) == "Half Time", "style display name");
+    check (std::string (variationStyleKey (VariationStyle::HalfTime)) == "halftime", "style file key");
+    check (allVariationStyles().size() == 6, "allVariationStyles lists six styles");
+    check (std::string (variationStyleName (VariationStyle::Straight)) == "Straight"
+               && std::string (variationStyleName (VariationStyle::Drop)) == "Drop"
+               && std::string (variationStyleName (VariationStyle::Stutter)) == "Stutter"
+               && std::string (variationStyleName (VariationStyle::Roll)) == "Roll"
+               && std::string (variationStyleName (VariationStyle::Reverse)) == "Reverse",
+           "every style has a display name");
+}
+
+//==============================================================================
+// Phase 2: variation engine
+//==============================================================================
+
+void testArrangement()
+{
+    section ("Arrangement - variations");
+
+    using namespace vortex;
+
+    loop::LoopSettings settings;
+    settings.bars = 4;
+    settings.slicesPerBar = 8;
+    settings.targetBpm = 120.0;
+    settings.quantizeSlices = false;
+
+    constexpr double sr = 48000.0;
+    const int64_t sliceFrames = 6000;
+    const auto material = makeSliceTones (sr, 32, sliceFrames);
+    const auto plan = loop::makeLoopPlan (material, 120.0, settings);
+    check (plan.valid && plan.loopFrames == 384000, "arrangement fixture plan is valid", plan.error);
+    check (plan.sliceCount == 32 && std::abs (plan.timeRatio - 1.0) < 1.0e-12, "fixture grid and ratio");
+
+    vortex::LinearResampleStretcher stretcher;
+    loop::RenderedLoop rendered;
+    std::string error;
+    check (loop::renderLoop (material, plan, stretcher, {}, rendered, &error), "fixture renders", error);
+
+    const auto& base = rendered.audio;
+
+    analysis::KeyResult key;
+    key.valid = true;
+    key.root = 9;
+    key.minor = true;
+    key.confidence = 0.9;
+
+    arrangement::VariationRequest request;
+    std::vector<arrangement::LoopVariation> variations;
+    const bool generated = arrangement::generateVariations (base, plan, key, request, variations, &error);
+    check (generated, "all variations generate", error);
+    check (variations.size() == 6, "six variations are produced");
+
+    if (! generated || variations.size() != 6)
+        return;
+
+    // --- shape, metadata, level and click-free splices ------------------------
+    const auto styles = arrangement::allVariationStyles();
+    const auto naturalStep = maxAdjacentStep (base);
+    bool namesOk = true, metadataOk = true, lengthsOk = true, finiteOk = true, peaksOk = true;
+    double worstStepRatio = 0.0;
+
+    for (size_t i = 0; i < variations.size(); ++i)
+    {
+        const auto& variation = variations[i];
+
+        namesOk = namesOk && variation.spec.style == styles[i]
+                  && variation.name == arrangement::variationStyleName (styles[i]);
+        metadataOk = metadataOk && variation.spec.transposeSemitones == 0
+                     && variation.spec.seed != 0 && variation.acidRootNote == 69;
+        lengthsOk = lengthsOk && variation.audio.numFrames() == plan.loopFrames
+                    && variation.audio.numChannels() == base.numChannels()
+                    && std::abs (variation.audio.sampleRate - sr) < 1.0e-9;
+
+        bool finite = true;
+
+        for (int ch = 0; ch < variation.audio.numChannels() && finite; ++ch)
+            for (int64_t frame = 0; frame < variation.audio.numFrames(); frame += 37)
+                finite = finite && std::isfinite (variation.audio.sample (ch, frame));
+
+        finiteOk = finiteOk && finite;
+        peaksOk = peaksOk && std::abs (clipPeak (variation.audio) - request.targetPeak) <= 0.01f;
+
+        const auto step = maxAdjacentStep (variation.audio);
+        worstStepRatio = std::max (worstStepRatio, naturalStep > 0.0 ? step / naturalStep : 0.0);
+    }
+
+    check (namesOk, "variations follow the requested style order and names");
+    check (metadataOk, "variation specs carry seed, transposition and ACID root note (A = MIDI 69)");
+    check (lengthsOk, "every variation is exactly loopFrames long with the original channel count");
+    check (finiteOk, "no variation contains NaN or Inf");
+    check (peaksOk, "every variation is normalised to -1 dBFS");
+    check (worstStepRatio <= 1.5, "no splice step exceeds 1.5x the natural waveform slope",
+           "worst ratio " + std::to_string (worstStepRatio));
+
+    // --- Straight ------------------------------------------------------------
+    const auto* straight = findVariation (variations, arrangement::VariationStyle::Straight);
+    check (straight != nullptr && sameSamples (straight->audio, base),
+           "Straight is byte-identical to the rendered loop");
+    check (straight != nullptr && straight->focusSlice == -1 && straight->repeatCount == 0,
+           "Straight has no splice metadata");
+
+    // --- Drop ----------------------------------------------------------------
+    const auto* drop = findVariation (variations, arrangement::VariationStyle::Drop);
+    check (drop != nullptr, "Drop variation exists");
+
+    if (drop != nullptr)
+    {
+        const auto focus = drop->focusSlice;
+        check (focus == 2 * plan.slicesPerBar - 1 || focus == 4 * plan.slicesPerBar - 1,
+               "Drop chooses the last slice of bar 2 or bar 4", "focus " + std::to_string (focus));
+        check (focus > 0, "Drop never silences the first slice");
+
+        if (focus > 0 && focus < plan.sliceCount)
+        {
+            const auto start = plan.sliceMarkers[static_cast<size_t> (focus)];
+            const auto end = plan.sliceMarkers[static_cast<size_t> (focus + 1)];
+            bool silent = true;
+
+            for (int64_t frame = start; frame < end; ++frame)
+                silent = silent && drop->audio.sample (0, frame) == 0.0f;
+
+            check (silent, "the dropped slice is exactly silent");
+            check (interiorRms (drop->audio, plan, 0) > 0.01, "Drop keeps the downbeat slice audible");
+
+            bool othersAudible = true;
+
+            for (int slice = 0; slice < plan.sliceCount; ++slice)
+                if (slice != focus)
+                    othersAudible = othersAudible && interiorRms (drop->audio, plan, slice) > 0.01;
+
+            check (othersAudible, "Drop leaves every other slice audible");
+        }
+    }
+
+    // --- Stutter -------------------------------------------------------------
+    const auto* stutter = findVariation (variations, arrangement::VariationStyle::Stutter);
+    check (stutter != nullptr, "Stutter variation exists");
+
+    if (stutter != nullptr)
+    {
+        const auto focus = stutter->focusSlice;
+        check (focus >= 1 && focus < plan.sliceCount, "Stutter never repeats the first slice",
+               "focus " + std::to_string (focus));
+        check (stutter->repeatCount >= 2 && stutter->repeatCount <= 4, "Stutter repeats the slice 2-4 times");
+
+        if (focus >= 1 && focus < plan.sliceCount && stutter->repeatCount >= 2)
+        {
+            const auto start = plan.sliceMarkers[static_cast<size_t> (focus)];
+            const auto end = plan.sliceMarkers[static_cast<size_t> (focus + 1)];
+            const auto length = end - start;
+            const auto repeats = stutter->repeatCount;
+            constexpr int64_t margin = 220;
+
+            bool partsUsable = true;
+            double worstCorrelation = 1.0;
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto partStart = start + (length * r) / repeats;
+                const auto partEnd = start + (length * (r + 1)) / repeats;
+                const auto inner = (partEnd - partStart) - 2 * margin;
+
+                if (inner < 64)
+                {
+                    partsUsable = false;
+                    continue;
+                }
+
+                worstCorrelation = std::min (worstCorrelation,
+                    correlationBetween (stutter->audio, partStart + margin, base, start + margin, inner));
+            }
+
+            check (partsUsable && worstCorrelation > 0.999,
+                   "Stutter repeats the chosen slice prefix exactly n times",
+                   "worst correlation " + std::to_string (worstCorrelation));
+
+            check (correlationRange (stutter->audio, base, 0, start) > 0.999,
+                   "Stutter leaves everything before the repeated slice untouched");
+            check (correlationRange (stutter->audio, base, end, base.numFrames() - end) > 0.999,
+                   "Stutter leaves everything after the repeated slice untouched");
+        }
+    }
+
+    // --- Roll ----------------------------------------------------------------
+    const auto* roll = findVariation (variations, arrangement::VariationStyle::Roll);
+    check (roll != nullptr && roll->focusSlice == plan.sliceCount - 1,
+           "Roll repeats the last slice of the loop");
+    check (roll != nullptr && roll->repeatCount == 4, "Roll repeats the last slice 4 times");
+
+    if (roll != nullptr && roll->repeatCount > 0)
+    {
+        const auto focus = plan.sliceCount - 1;
+        const auto start = plan.sliceMarkers[static_cast<size_t> (focus)];
+        const auto end = plan.sliceMarkers[static_cast<size_t> (focus + 1)];
+        const auto length = end - start;
+        const auto repeats = roll->repeatCount;
+        constexpr int64_t margin = 220;
+
+        check (correlationRange (roll->audio, base, 0, start) > 0.999,
+               "Roll leaves everything before the last slice untouched");
+
+        bool partsUsable = true;
+        double worstCorrelation = 1.0;
+
+        for (int r = 0; r < repeats; ++r)
+        {
+            const auto partStart = start + (length * r) / repeats;
+            const auto partEnd = start + (length * (r + 1)) / repeats;
+            const auto inner = (partEnd - partStart) - 2 * margin;
+
+            if (inner < 64)
+            {
+                partsUsable = false;
+                continue;
+            }
+
+            worstCorrelation = std::min (worstCorrelation,
+                correlationBetween (roll->audio, partStart + margin, base, start + margin, inner));
+        }
+
+        check (partsUsable && worstCorrelation > 0.999,
+               "each Roll repeat is a 1/n copy of the last slice",
+               "worst correlation " + std::to_string (worstCorrelation));
+    }
+
+    // --- Reverse -------------------------------------------------------------
+    const auto* reverse = findVariation (variations, arrangement::VariationStyle::Reverse);
+    check (reverse != nullptr && reverse->focusSlice == -1 && reverse->repeatCount == 0,
+           "Reverse has no slice focus metadata");
+
+    if (reverse != nullptr)
+    {
+        const auto finalBarIndex = (plan.bars - 1) * plan.slicesPerBar;
+        const auto finalBarStart = plan.sliceMarkers[static_cast<size_t> (finalBarIndex)];
+
+        check (correlationRange (reverse->audio, base, 0, finalBarStart) > 0.999,
+               "Reverse leaves all bars before the last one untouched");
+
+        const auto expected = arrangement::reverseFinalBar (base, plan);
+        const auto tailCorrelation = correlationBetween (reverse->audio, finalBarStart, expected, finalBarStart,
+                                                         plan.loopFrames - finalBarStart);
+        check (tailCorrelation > 0.99, "Reverse plays the final bar backwards",
+               "correlation " + std::to_string (tailCorrelation));
+
+        const auto roundTrip = arrangement::reverseFinalBar (arrangement::reverseFinalBar (base, plan), plan);
+        check (sameSamples (roundTrip, base), "reverseFinalBar is its own inverse");
+
+        const auto reversedMaterial = arrangement::reverseFinalBar (material, plan);
+        bool exactReverse = reversedMaterial.numFrames() == material.numFrames();
+
+        for (int64_t i = 0; exactReverse && i < 500; ++i)
+            exactReverse = reversedMaterial.sample (0, finalBarStart + i) == material.sample (0, plan.loopFrames - 1 - i);
+
+        check (exactReverse, "reverseFinalBar reverses exactly the frames of the final bar");
+    }
+
+    // --- Half Time -----------------------------------------------------------
+    const auto* halfTime = findVariation (variations, arrangement::VariationStyle::HalfTime);
+    check (halfTime != nullptr && halfTime->focusSlice == -1 && halfTime->repeatCount == 0,
+           "Half Time has no slice focus metadata");
+
+    if (halfTime != nullptr)
+    {
+        constexpr int64_t margin = 220;
+        bool slotsUsable = true;
+        double worstCorrelation = 1.0;
+        int compared = 0;
+
+        for (int pairBar = 0; pairBar + 1 < plan.bars; pairBar += 2)
+        {
+            for (int j = 0; j < plan.slicesPerBar; ++j)
+            {
+                const auto sourceIndex = pairBar * plan.slicesPerBar + j;
+                const auto sourceStart = plan.sliceMarkers[static_cast<size_t> (sourceIndex)];
+                const auto sourceLength = plan.sliceMarkers[static_cast<size_t> (sourceIndex + 1)] - sourceStart;
+
+                for (int copy = 0; copy < 2; ++copy)
+                {
+                    const auto slotIndex = pairBar * plan.slicesPerBar + j * 2 + copy;
+                    const auto destStart = plan.sliceMarkers[static_cast<size_t> (slotIndex)];
+                    const auto destLength = plan.sliceMarkers[static_cast<size_t> (slotIndex + 1)] - destStart;
+                    const auto count = std::min (sourceLength, destLength) - 2 * margin;
+
+                    if (count < 64)
+                    {
+                        slotsUsable = false;
+                        continue;
+                    }
+
+                    worstCorrelation = std::min (worstCorrelation,
+                        correlationBetween (halfTime->audio, destStart + margin, base, sourceStart + margin, count));
+                    ++compared;
+                }
+            }
+        }
+
+        check (slotsUsable && compared == plan.sliceCount,
+               "Half Time fills every slot from the two-bar source slices",
+               "compared " + std::to_string (compared) + " slots");
+        check (worstCorrelation > 0.999, "each Half Time slot is a copy of its source slice",
+               "worst correlation " + std::to_string (worstCorrelation));
+    }
+
+    // --- Determinism and seed ------------------------------------------------
+    std::vector<arrangement::LoopVariation> again;
+    check (arrangement::generateVariations (base, plan, key, request, again, &error),
+           "regenerating with the same seed succeeds", error);
+
+    bool deterministic = again.size() == variations.size();
+
+    for (size_t i = 0; deterministic && i < again.size(); ++i)
+        deterministic = again[i].spec.seed == variations[i].spec.seed
+                        && sameSamples (again[i].audio, variations[i].audio);
+
+    check (deterministic, "same request and seed produce byte-identical variations");
+
+    auto reseededRequest = request;
+    reseededRequest.baseSeed = request.baseSeed + 1;
+    const auto reseeded = arrangement::generateVariations (base, plan, key, reseededRequest);
+    bool seedChangedSomething = reseeded.size() == variations.size();
+
+    if (seedChangedSomething)
+    {
+        bool anyDifference = false;
+
+        for (size_t i = 0; i < reseeded.size(); ++i)
+            anyDifference = anyDifference
+                            || reseeded[i].spec.seed != variations[i].spec.seed
+                            || ! sameSamples (reseeded[i].audio, variations[i].audio);
+
+        seedChangedSomething = anyDifference;
+    }
+
+    check (seedChangedSomething, "a different seed changes the generated variations");
+
+    // --- Style filtering and transposed metadata -----------------------------
+    arrangement::VariationRequest dropOnly;
+    dropOnly.styles = { arrangement::VariationStyle::Drop };
+    const auto single = arrangement::generateVariations (base, plan, key, dropOnly);
+    check (single.size() == 1 && single.front().spec.style == arrangement::VariationStyle::Drop
+               && single.front().name == "Drop",
+           "requesting one style produces only that variation");
+
+    auto transposedPlan = plan;
+    transposedPlan.pitchSemitones = 3;
+    std::vector<std::string> warnings;
+    arrangement::applyKeyContext (transposedPlan, key, &warnings);
+    const auto transposed = arrangement::generateVariations (base, transposedPlan, key, request);
+    bool rootsOk = transposed.size() == 6;
+
+    for (const auto& variation : transposed)
+        rootsOk = rootsOk && variation.acidRootNote == 72 && variation.spec.transposeSemitones == 3
+                  && variation.audio.numFrames() == plan.loopFrames;
+
+    check (rootsOk, "variation metadata follows a +3 semitone transposition (A -> C, MIDI 72)");
+
+    analysis::KeyResult unknownKey;
+    const auto unknown = arrangement::generateVariations (base, plan, unknownKey, dropOnly);
+    check (unknown.size() == 1 && unknown.front().acidRootNote == -1,
+           "unknown key leaves the variation root note unset");
+
+    // --- Validation ----------------------------------------------------------
+    auto shortLoop = base;
+    resizeTo (shortLoop, base.numFrames() - 1);
+    check (! arrangement::generateVariations (shortLoop, plan, key, request, again, &error),
+           "a loop shorter than the plan is rejected");
+    check (! error.empty(), "rejection carries an error message");
+
+    auto badMarkersPlan = plan;
+    badMarkersPlan.sliceMarkers.pop_back();
+    check (! arrangement::generateVariations (base, badMarkersPlan, key, request, again, &error),
+           "a plan with incomplete slice markers is rejected");
+
+    auto nonIncreasingPlan = plan;
+    nonIncreasingPlan.sliceMarkers[2] = nonIncreasingPlan.sliceMarkers[1];
+    check (! arrangement::generateVariations (base, nonIncreasingPlan, key, request, again, &error),
+           "non-increasing slice markers are rejected");
+
+    auto badFade = request;
+    badFade.spliceFadeMs = -1.0;
+    check (! arrangement::generateVariations (base, plan, key, badFade, again, &error),
+           "negative splice fade is rejected");
+
+    auto hugeFade = request;
+    hugeFade.spliceFadeMs = 200.0;
+    check (! arrangement::generateVariations (base, plan, key, hugeFade, again, &error),
+           "excessive splice fade is rejected");
+
+    auto zeroPeak = request;
+    zeroPeak.targetPeak = 0.0f;
+    check (! arrangement::generateVariations (base, plan, key, zeroPeak, again, &error),
+           "zero target peak is rejected");
+
+    auto loudPeak = request;
+    loudPeak.targetPeak = 1.5f;
+    check (! arrangement::generateVariations (base, plan, key, loudPeak, again, &error),
+           "target peak above 1 is rejected");
+
+    loop::LoopPlan invalidPlan;
+    check (! arrangement::generateVariations (base, invalidPlan, key, request, again, &error),
+           "an invalid plan is rejected");
+}
+
+//==============================================================================
+// Phase 2: every style x bars x grid keeps the exact loop length
+//==============================================================================
+
+void testArrangementDimensions()
+{
+    section ("Arrangement - length invariant");
+
+    constexpr double sr = 48000.0;
+    const auto source = makeSine (sr, 8.0 * 2.0, 330.0, 0.4f, 2); // 8 bars at 120 BPM
+
+    vortex::LinearResampleStretcher stretcher;
+
+    vortex::analysis::KeyResult key;
+    key.valid = true;
+    key.root = 9;
+    key.minor = true;
+    key.confidence = 0.9;
+
+    bool allValid = true;
+    bool allSix = true;
+    bool allLengths = true;
+    bool allPeaks = true;
+    bool allFinite = true;
+    int cells = 0;
+
+    const int barOptions[] { 2, 4, 8 };
+    const int gridOptions[] { 4, 8, 16 };
+
+    for (const auto bars : barOptions)
+    {
+        for (const auto grid : gridOptions)
+        {
+            vortex::loop::LoopSettings settings;
+            settings.bars = bars;
+            settings.slicesPerBar = grid;
+            settings.targetBpm = 120.0;
+            settings.quantizeSlices = false;
+
+            const auto plan = vortex::loop::makeLoopPlan (source, 120.0, settings);
+            vortex::loop::RenderedLoop rendered;
+            std::string error;
+            const auto renderedOk = plan.valid
+                                    && vortex::loop::renderLoop (source, plan, stretcher, {}, rendered, &error);
+
+            allValid = allValid && renderedOk;
+
+            const auto variations = vortex::arrangement::generateVariations (rendered.audio, plan, key);
+            allSix = allSix && variations.size() == 6;
+
+            for (const auto& variation : variations)
+            {
+                allLengths = allLengths && variation.audio.numFrames() == plan.loopFrames;
+                allPeaks = allPeaks && std::abs (vortex::clipPeak (variation.audio) - 0.891f) <= 0.01f;
+                allFinite = allFinite && ! variation.audio.isEmpty()
+                            && std::isfinite (variation.audio.sample (0, variation.audio.numFrames() / 2));
+            }
+
+            ++cells;
+        }
+    }
+
+    // A one-bar loop exercises the odd-bar paths of Drop and Half Time.
+    {
+        vortex::loop::LoopSettings settings;
+        settings.bars = 1;
+        settings.slicesPerBar = 8;
+        settings.targetBpm = 120.0;
+        settings.quantizeSlices = false;
+
+        const auto plan = vortex::loop::makeLoopPlan (source, 120.0, settings);
+        vortex::loop::RenderedLoop rendered;
+        std::string error;
+        const auto renderedOk = plan.valid
+                                && vortex::loop::renderLoop (source, plan, stretcher, {}, rendered, &error);
+
+        allValid = allValid && renderedOk;
+
+        const auto variations = vortex::arrangement::generateVariations (rendered.audio, plan, key);
+        allSix = allSix && variations.size() == 6;
+
+        for (const auto& variation : variations)
+        {
+            allLengths = allLengths && variation.audio.numFrames() == plan.loopFrames;
+            allPeaks = allPeaks && std::abs (vortex::clipPeak (variation.audio) - 0.891f) <= 0.01f;
+        }
+
+        ++cells;
+    }
+
+    check (cells == 10, "ten bar/grid cells were exercised");
+    check (allValid, "every bar/grid cell renders");
+    check (allSix, "all six styles are produced for every bar/grid cell");
+    check (allLengths, "every style x bars x grid keeps exactly loopFrames");
+    check (allPeaks, "every variation is normalised to -1 dBFS across the matrix");
+    check (allFinite, "every variation contains finite samples across the matrix");
 }
 
 } // namespace
@@ -1040,6 +1869,9 @@ int main()
     testRenderer();
     testExporter();
     testEngine();
+    testArrangementMath();
+    testArrangement();
+    testArrangementDimensions();
 
     std::cout << "\n" << gChecks << " checks, " << gFailures << " failed\n";
     return gFailures == 0 ? 0 : 1;

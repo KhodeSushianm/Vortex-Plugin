@@ -5,6 +5,7 @@
 #include "Adapters/JuceFileDecoder.h"
 #include "Adapters/RubberBandStretcher.h"
 #include "Core/LoopExporter.h"
+#include "Core/LoopRenderer.h"
 #include "Core/OfflineEngine.h"
 #include "Core/OfflineStretch.h"
 #include "Core/TempoMath.h"
@@ -295,6 +296,81 @@ void testRubberBandPitchShift()
     }
 }
 
+void testRubberBandTransposeRender()
+{
+    std::cout << "LoopRenderer (Rubber Band transposition)" << std::endl;
+
+    const double sampleRate = 48000.0;
+    const auto buffer = makeSine (sampleRate, 2.0, 220.0, 0.5f, 1);
+
+    vortex::AudioClip source;
+    source.sampleRate = sampleRate;
+    source.chans.resize (1);
+    source.chans[0].resize (static_cast<size_t> (buffer.getNumSamples()));
+
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+        source.getWrite (0)[i] = buffer.getSample (0, i);
+
+    auto zeroCrossingFrequency = [&] (const vortex::AudioClip& clip)
+    {
+        const auto start = clip.numFrames() / 4;
+        const auto count = clip.numFrames() / 2;
+        const auto* d = clip.getRead (0);
+        int crossings = 0;
+
+        for (int64_t i = start + 1; i < start + count; ++i)
+            if ((d[i - 1] <= 0.0f && d[i] > 0.0f) || (d[i - 1] >= 0.0f && d[i] < 0.0f))
+                ++crossings;
+
+        return (static_cast<double> (crossings) / 2.0) / (static_cast<double> (count) / sampleRate);
+    };
+
+    vortex::adapters::RubberBandClipStretcher stretcher;
+    vortex::loop::LoopSettings settings;
+    settings.bars = 1;
+    settings.slicesPerBar = 8;
+    settings.targetBpm = 120.0;
+    settings.quantizeSlices = false;
+    settings.transposeSemitones = 12;
+
+    const auto plan = vortex::loop::makeLoopPlan (source, 120.0, settings);
+    check (plan.valid && plan.pitchSemitones == 12, "transposed plan is valid", plan.error);
+
+    vortex::loop::RenderedLoop rendered;
+    std::string error;
+    const bool ok = vortex::loop::renderLoop (source, plan, stretcher, {}, rendered, &error);
+    check (ok, "renderLoop with +12 semitones succeeds", error);
+
+    if (ok)
+    {
+        check (rendered.audio.numFrames() == plan.loopFrames, "transposed loop keeps the exact planned length");
+        check (rendered.audio.numFrames() == source.numFrames(), "transposition does not change the loop length");
+
+        const auto hz = zeroCrossingFrequency (rendered.audio);
+        check (std::abs (hz - 440.0) < 12.0, "renderLoop +12 semitones doubles the pitch",
+               "measured " + std::to_string (hz) + " Hz");
+        check (vortex::clipPeak (rendered.audio) > 0.5f, "transposed loop contains audio");
+    }
+
+    settings.transposeSemitones = -5;
+    const auto downPlan = vortex::loop::makeLoopPlan (source, 120.0, settings);
+    vortex::loop::RenderedLoop down;
+
+    if (vortex::loop::renderLoop (source, downPlan, stretcher, {}, down, &error))
+    {
+        check (down.audio.numFrames() == downPlan.loopFrames, "-5 semitone loop keeps the exact planned length");
+
+        const auto hz = zeroCrossingFrequency (down.audio);
+        const auto expected = 220.0 * std::pow (2.0, -5.0 / 12.0);
+        check (std::abs (hz - expected) < 10.0, "renderLoop -5 semitones shifts the pitch down",
+               "measured " + std::to_string (hz) + " Hz, expected " + std::to_string (expected) + " Hz");
+    }
+    else
+    {
+        check (false, "renderLoop with -5 semitones succeeds", error);
+    }
+}
+
 void testOfflineEngineWithRubberBand()
 {
     std::cout << "OfflineEngine (Rubber Band + JUCE decoder)" << std::endl;
@@ -332,6 +408,16 @@ void testOfflineEngineWithRubberBand()
         check (std::abs (result.plan.timeRatio - 1.0) < 0.02, "same tempo => ratio 1.0");
         check (result.loopAudio.numChannels() == 2, "stereo is preserved through Rubber Band");
         check (vortex::clipPeak (result.loopAudio) > 0.05f, "rendered loop contains audio");
+
+        check (result.variations.size() == 6, "engine produces all six variations with Rubber Band");
+
+        bool variationShapes = result.variations.size() == 6;
+
+        for (const auto& variation : result.variations)
+            variationShapes = variationShapes && variation.audio.numFrames() == 192000
+                              && variation.audio.numChannels() == 2;
+
+        check (variationShapes, "every variation keeps the loop length and stereo layout");
 
         // Export and read it back with JUCE, the same path the editor uses.
         vortex::io::ExportSettings exportSettings;
@@ -390,6 +476,7 @@ int main()
     testWavExport();
     testOfflineStretch();
     testRubberBandPitchShift();
+    testRubberBandTransposeRender();
     testOfflineEngineWithRubberBand();
 
     std::cout << checks << " checks, " << failures << " failed" << std::endl;

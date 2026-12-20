@@ -15,6 +15,7 @@ struct RenderSettings
     double tileCrossfadeMs = 8.0;    // cross-fade when the source has to be repeated
     bool removeDc = true;
     bool normalize = true;
+    bool preserveFormants = true;    // Rubber Band formant preservation
 };
 
 struct RenderedLoop
