@@ -92,6 +92,7 @@ juce_add_plugin(Vortex
 target_sources(Vortex PRIVATE
     Source/Plugin/PluginProcessor.cpp
     Source/Plugin/PluginEditor.cpp
+    Source/Plugin/UI/OnyxControls.cpp
     Source/Adapters/JuceFileDecoder.cpp
     Source/Adapters/RubberBandStretcher.cpp)
 
