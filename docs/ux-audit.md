@@ -25,7 +25,7 @@
 - **Evidence:** failed calls to `vortex::io::exportLoop()` for a variation previously executed `continue` without recording a failure or surfacing a notice.
 - **User impact:** the main loop could be reported as ready while one or more variation WAVs were missing, with no explanation or recovery hint.
 - **Change:** count failed variation exports and surface an actionable notice to check the Renders directory permissions and available disk space. Successful variations and the main loop remain usable.
-- **Additional recovery:** keyboard reveal and drag recovery now re-identify a variation by its title after regenerating missing files, avoiding accidental selection of a different variation if the set of successful exports changes.
+- **Additional recovery:** missing variation WAVs are regenerated individually by matching the selected variation's style, without rebuilding the tile collection. This avoids destroying a tile while its mouse or keyboard callback is still executing and preserves the correct selection when other variation exports have failed.
 - **Regression coverage:** the existing automated test suite does not directly exercise this editor export-notice branch.
 
 ### Fixed — Medium: no explicit cancel/recovery control during long operations
