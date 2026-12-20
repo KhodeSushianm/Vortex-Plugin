@@ -155,7 +155,7 @@ void VortexIconButton::enablementChanged()
 {
     repaint();
     startAnimating();
-
+}
 
 std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilityHandler()
 {
@@ -163,7 +163,7 @@ std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilit
                                                           : juce::AccessibilityRole::button,
                              [this] { triggerClick(); });
 }
-}
+
 
 void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 {
@@ -341,13 +341,13 @@ void VortexGhostButton::enablementChanged()
 {
     repaint();
     startAnimating();
-
+}
 
 std::unique_ptr<juce::AccessibilityHandler> VortexGhostButton::createAccessibilityHandler()
 {
     return makePressHandler (*this, juce::AccessibilityRole::button, [this] { triggerClick(); });
 }
-}
+
 
 void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 {
@@ -474,7 +474,7 @@ void VortexInputButton::mouseUp (const juce::MouseEvent& e)
 
     if (fire && onClick != nullptr)
         onClick();
-
+}
 
 bool VortexInputButton::keyPressed (const juce::KeyPress& key)
 {
@@ -493,7 +493,7 @@ std::unique_ptr<juce::AccessibilityHandler> VortexInputButton::createAccessibili
 
 void VortexInputButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
 void VortexInputButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
-}
+
 
 void VortexInputButton::paint (juce::Graphics& g)
 {
@@ -792,7 +792,7 @@ void VortexKnob::step (int direction)
 
     if (onChange != nullptr)
         onChange (values[static_cast<size_t> (index)]);
-
+}
 
 bool VortexKnob::keyPressed (const juce::KeyPress& key)
 {
@@ -814,7 +814,7 @@ std::unique_ptr<juce::AccessibilityHandler> VortexKnob::createAccessibilityHandl
 
 void VortexKnob::focusGained (juce::Component::FocusChangeType) { repaint(); }
 void VortexKnob::focusLost (juce::Component::FocusChangeType) { repaint(); }
-}
+
 
 void VortexKnob::paint (juce::Graphics& g)
 {
@@ -1224,7 +1224,7 @@ bool VortexHeroButton::hitTest (int x, int y)
     const float dx = static_cast<float> (x) - centre.x;
     const float dy = static_cast<float> (y) - centre.y;
     return dx * dx + dy * dy <= 85.0f * 85.0f;
-
+}
 
 bool VortexHeroButton::keyPressed (const juce::KeyPress& key)
 {
@@ -1243,7 +1243,7 @@ std::unique_ptr<juce::AccessibilityHandler> VortexHeroButton::createAccessibilit
 
 void VortexHeroButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
 void VortexHeroButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
-}
+
 
 void VortexHeroButton::paint (juce::Graphics& g)
 {
@@ -1772,7 +1772,7 @@ void VortexMainRow::mouseUp (const juce::MouseEvent& e)
 
     if (fire && onClick != nullptr)
         onClick();
-
+}
 
 bool VortexMainRow::keyPressed (const juce::KeyPress& key)
 {
@@ -1800,7 +1800,7 @@ std::unique_ptr<juce::AccessibilityHandler> VortexMainRow::createAccessibilityHa
 
 void VortexMainRow::focusGained (juce::Component::FocusChangeType) { repaint(); }
 void VortexMainRow::focusLost (juce::Component::FocusChangeType) { repaint(); }
-}
+
 
 void VortexMainRow::paint (juce::Graphics& g)
 {
@@ -2086,7 +2086,7 @@ void VortexResultTile::mouseUp (const juce::MouseEvent& e)
 
     if (fire && onClick != nullptr)
         onClick();
-
+}
 
 bool VortexResultTile::keyPressed (const juce::KeyPress& key)
 {
@@ -2114,7 +2114,7 @@ std::unique_ptr<juce::AccessibilityHandler> VortexResultTile::createAccessibilit
 
 void VortexResultTile::focusGained (juce::Component::FocusChangeType) { repaint(); }
 void VortexResultTile::focusLost (juce::Component::FocusChangeType) { repaint(); }
-}
+
 
 void VortexResultTile::paint (juce::Graphics& g)
 {
