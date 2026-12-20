@@ -163,8 +163,8 @@ std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilit
                              [this] { triggerClick(); });
 }
 
-void VortexIconButton::focusGained (juce::FocusChangeType) { repaint(); }
-void VortexIconButton::focusLost (juce::FocusChangeType) { repaint(); }
+void VortexIconButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexIconButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
 
 
 
@@ -351,8 +351,8 @@ std::unique_ptr<juce::AccessibilityHandler> VortexGhostButton::createAccessibili
     return makePressHandler (*this, juce::AccessibilityRole::button, [this] { triggerClick(); });
 }
 
-void VortexGhostButton::focusGained (juce::FocusChangeType) { repaint(); }
-void VortexGhostButton::focusLost (juce::FocusChangeType) { repaint(); }
+void VortexGhostButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexGhostButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
 
 
 
