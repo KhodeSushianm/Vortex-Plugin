@@ -44,6 +44,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void enablementChanged() override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -71,6 +73,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void enablementChanged() override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
