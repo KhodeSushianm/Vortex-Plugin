@@ -1298,7 +1298,7 @@ void testArrangementMath()
            "scale degree moves cross the octave");
 
     std::vector<std::string> warnings;
-    auto unsure = cMajor;
+    auto unsure = aMinor;
     unsure.confidence = 0.1;
     const auto fallback = keyAwareSemitones (unsure, 5, &warnings);
     check (fallback == 5, "low-confidence key falls back to chromatic semitones");
@@ -1598,11 +1598,11 @@ void testArrangement()
         const auto roundTrip = arrangement::reverseFinalBar (arrangement::reverseFinalBar (base, plan), plan);
         check (sameSamples (roundTrip, base), "reverseFinalBar is its own inverse");
 
-        const auto reversedMaterial = arrangement::reverseFinalBar (material, plan);
-        bool exactReverse = reversedMaterial.numFrames() == material.numFrames();
+        const auto reversedBase = arrangement::reverseFinalBar (base, plan);
+        bool exactReverse = reversedBase.numFrames() == base.numFrames();
 
         for (int64_t i = 0; exactReverse && i < 500; ++i)
-            exactReverse = reversedMaterial.sample (0, finalBarStart + i) == material.sample (0, plan.loopFrames - 1 - i);
+            exactReverse = reversedBase.sample (0, finalBarStart + i) == base.sample (0, plan.loopFrames - 1 - i);
 
         check (exactReverse, "reverseFinalBar reverses exactly the frames of the final bar");
     }
