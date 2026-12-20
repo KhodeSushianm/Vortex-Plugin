@@ -83,6 +83,8 @@ void VortexIconButton::setPlaying (bool shouldShowPause)
         return;
 
     playing = shouldShowPause;
+    setDescription (playing ? "Stop the selected audio preview." : "Play the selected audio preview.");
+    invalidateAccessibilityHandler();
     startAnimating();
     repaint();
 }
@@ -153,6 +155,14 @@ void VortexIconButton::enablementChanged()
 {
     repaint();
     startAnimating();
+
+
+std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilityHandler()
+{
+    return makePressHandler (*this, kind == Kind::Preview ? juce::AccessibilityRole::toggleButton
+                                                          : juce::AccessibilityRole::button,
+                             [this] { triggerClick(); });
+}
 }
 
 void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
@@ -256,6 +266,12 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -325,6 +341,12 @@ void VortexGhostButton::enablementChanged()
 {
     repaint();
     startAnimating();
+
+
+std::unique_ptr<juce::AccessibilityHandler> VortexGhostButton::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this] { triggerClick(); });
+}
 }
 
 void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
@@ -364,6 +386,12 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -383,6 +411,8 @@ void VortexInputButton::setPlaying (bool shouldShowPause)
         return;
 
     playing = shouldShowPause;
+    setDescription (playing ? "Stop the original imported sample." : "Play the original imported sample.");
+    invalidateAccessibilityHandler();
     startAnimating();
     repaint();
 }
@@ -599,6 +629,7 @@ int VortexKnob::getValue() const noexcept
 
 void VortexKnob::setInteractive (bool shouldBeInteractive)
 {
+    setEnabled (shouldBeInteractive);
     if (interactive == shouldBeInteractive)
         return;
 
@@ -1066,6 +1097,7 @@ void VortexHeroButton::setContent (const juce::String& labelText, const juce::St
 
 void VortexHeroButton::setLook (Look newLook)
 {
+    setEnabled (newLook == Look::Active || newLook == Look::Pulse);
     if (look == newLook)
         return;
 
@@ -1637,6 +1669,7 @@ void VortexMainRow::setSelected (bool shouldBeSelected)
 
 void VortexMainRow::setAppearance (float newOpacity, bool dashedBorder, bool shouldBeInteractive)
 {
+    setEnabled (shouldBeInteractive);
     newOpacity = juce::jlimit (0.0f, 1.0f, newOpacity);
 
     if (std::abs (rowOpacity - newOpacity) < 0.001f && dashed == dashedBorder && interactive == shouldBeInteractive)
@@ -1957,6 +1990,7 @@ void VortexResultTile::setDimmed (bool shouldDim)
 
 void VortexResultTile::setInteractive (bool shouldBeInteractive)
 {
+    setEnabled (shouldBeInteractive);
     if (interactive == shouldBeInteractive)
         return;
 
