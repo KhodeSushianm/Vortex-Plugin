@@ -41,9 +41,9 @@ public:
 };
 
 /**
-    Deterministic, quality-neutral stretcher: linear interpolation, pitch follows
-    tempo. Used by Tests/CoreTests.cpp and as a fallback when Rubber Band is
-    unavailable.
+    Deterministic, quality-neutral fallback: linear resampling for time stretching
+    only, so pitch follows tempo. It rejects any pitchScale other than 1.0 and
+    is used by Tests/CoreTests.cpp when Rubber Band is not linked.
 */
 class LinearResampleStretcher final : public IStretcher
 {

@@ -236,6 +236,65 @@ void testWavExport()
 }
 
 
+void testRubberBandPitchShift()
+{
+    std::cout << "RubberBandClipStretcher (pitch)" << std::endl;
+
+    const double sampleRate = 48000.0;
+    const auto buffer = makeSine (sampleRate, 2.0, 220.0, 0.5f, 1);
+
+    vortex::AudioClip source;
+    source.sampleRate = sampleRate;
+    source.chans.resize (1);
+    source.chans[0].resize (static_cast<size_t> (buffer.getNumSamples()));
+
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+        source.getWrite (0)[i] = buffer.getSample (0, i);
+
+    auto zeroCrossingFrequency = [&] (const vortex::AudioClip& clip)
+    {
+        const auto start = clip.numFrames() / 4;
+        const auto count = clip.numFrames() / 2;
+        const auto* d = clip.getRead (0);
+        int crossings = 0;
+
+        for (int64_t i = start + 1; i < start + count; ++i)
+            if ((d[i - 1] <= 0.0f && d[i] > 0.0f) || (d[i - 1] >= 0.0f && d[i] < 0.0f))
+                ++crossings;
+
+        return (static_cast<double> (crossings) / 2.0) / (static_cast<double> (count) / sampleRate);
+    };
+
+    vortex::adapters::RubberBandClipStretcher stretcher;
+
+    struct PitchCase { double semitones; double expectedHz; };
+    const PitchCase cases[] { { 3.0, 261.626 }, { -2.0, 195.998 }, { 7.0, 329.628 } };
+
+    for (const auto& c : cases)
+    {
+        vortex::StretchSettings settings;
+        settings.timeRatio = 1.0;
+        settings.pitchScale = vortex::tempo::pitchScaleForSemitones (c.semitones);
+
+        vortex::AudioClip out;
+        std::string error;
+        const auto label = juce::String (c.semitones, 0).toStdString();
+
+        check (stretcher.stretch (source, settings, out, &error),
+               "pitch " + label + " semitones succeeds", error);
+        check (out.numFrames() == source.numFrames(),
+               "pitch " + label + " keeps the exact length");
+
+        if (! out.isEmpty())
+        {
+            const auto hz = zeroCrossingFrequency (out);
+            check (std::abs (hz - c.expectedHz) < 6.0,
+                   "pitch " + label + " lands near " + std::to_string (c.expectedHz) + " Hz",
+                   "measured " + std::to_string (hz) + " Hz");
+        }
+    }
+}
+
 void testOfflineEngineWithRubberBand()
 {
     std::cout << "OfflineEngine (Rubber Band + JUCE decoder)" << std::endl;
@@ -330,6 +389,7 @@ int main()
     testClickLoop();
     testWavExport();
     testOfflineStretch();
+    testRubberBandPitchShift();
     testOfflineEngineWithRubberBand();
 
     std::cout << checks << " checks, " << failures << " failed" << std::endl;

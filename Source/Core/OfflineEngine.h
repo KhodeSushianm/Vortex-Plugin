@@ -35,7 +35,7 @@ struct EngineRequest
     /** > 0 overrides the detected tempo (the "source BPM" field in the UI). */
     double manualSourceBpm = 0.0;
 
-    int maxInputSeconds = 120;
+    int maxInputSeconds = 300;   // matches the decoder's 5-minute guard rail
     int maxChannels = 2;
 };
 

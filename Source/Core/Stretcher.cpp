@@ -19,6 +19,18 @@ bool LinearResampleStretcher::stretch (const AudioClip& input,
         return false;
     }
 
+    // This fallback is a plain resampler: pitch follows tempo by design, so an
+    // independent pitch shift is impossible here. Fail loudly instead of
+    // silently ignoring pitchScale; the Rubber Band adapter is the real backend.
+    if (std::abs (settings.pitchScale - 1.0) > 1.0e-9)
+    {
+        if (error != nullptr)
+            *error = "linear fallback only supports time stretching (pitchScale must be 1.0)";
+
+        output = {};
+        return false;
+    }
+
     const auto ratio = std::clamp (settings.timeRatio, 0.05, 20.0);
     const auto srcFrames = input.numFrames();
     const auto dstFrames = std::max<int64_t> (1, static_cast<int64_t> (std::llround (static_cast<double> (srcFrames) * ratio)));

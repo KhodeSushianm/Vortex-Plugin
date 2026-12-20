@@ -7,10 +7,12 @@
 /**
     Vortex - melodic sampler / loop generator (VST3 instrument).
 
-    The processor owns host-facing state (tempo, transport, session settings) and
-    the audible click preview. All of the actual import/analyse/slice work lives
-    in the offline engine (Core/OfflineEngine.h), which the editor runs on a
-    worker thread.
+    The processor owns host-facing state (tempo, transport, session settings).
+    All of the actual import/analyse/slice work lives in the offline engine
+    (Core/OfflineEngine.h), which the editor runs on a worker thread.
+
+    Until the synced in-plugin preview arrives in Phase 3 the processor itself
+    is silent: it only reads the host transport/tempo for the editor.
 */
 class VortexAudioProcessor : public juce::AudioProcessor
 {
@@ -59,9 +61,6 @@ public:
     bool isHostPlaying() const noexcept { return hostPlaying.load (std::memory_order_relaxed); }
     bool hasHostTempo() const noexcept { return hostHasTempo.load (std::memory_order_relaxed); }
 
-    /** Renders a short click loop at the current host tempo (for export / DnD spike). */
-    juce::AudioBuffer<float> renderTestLoop (int bars) const;
-
 private:
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<double> hostSampleRate { 48000.0 };
@@ -70,14 +69,6 @@ private:
 
     mutable juce::CriticalSection stateLock;
     SessionState sessionState;
-
-    // Live click preview state - audio thread only.
-    double lastBeatPos = 0.0;
-    int lastBeatIndex = -1;
-    double clickEnv = 0.0;
-    double clickPhase = 0.0;
-    double clickFreq = 880.0;
-    double clickDecay = 0.999;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VortexAudioProcessor)
 };

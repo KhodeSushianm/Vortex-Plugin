@@ -16,7 +16,7 @@ struct LoopSettings
     int slicesPerBar = 8;
 
     double targetBpm = 120.0;
-    int targetSampleRate = 0;        // 0 = keep the source rate
+    int targetSampleRate = 0;        // reserved: output stays at the source rate for now
 
     bool quantizeSlices = true;      // snap slice markers onto detected transients
     double quantizeToleranceMs = 35.0;
