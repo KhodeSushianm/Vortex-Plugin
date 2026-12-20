@@ -48,5 +48,5 @@ No claim of WCAG 2.2 AA conformance is made until the keyboard and assistive-tec
 
 - Reviewed the JUCE editor, custom control implementation, export flow, processor-facing UI state, project build configuration, and the pinned JUCE accessibility API.
 - The latest recorded CI result on `main` predates this branch and is not evidence that these changes compile or pass tests.
-- No build, GitHub Actions run, GUI screenshot, plugin-host interaction, screen-reader session, macOS/Linux build, or DAW drag-and-drop session was performed.
+- No build, GitHub Actions run, GUI screenshot, plugin-host interaction, screen-reader session, macOS/Linux build, or DAW drag-and-drop session was performed. The repository's push trigger only includes `main` and `phase/**`; this `fix/**` branch does not match it, and no PR was opened. The available GitHub connection did not expose a workflow-dispatch action.
 - No PR, merge, or release was created.
