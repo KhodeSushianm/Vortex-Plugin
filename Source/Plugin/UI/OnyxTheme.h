@@ -422,9 +422,9 @@ inline float drawWrappedCentredText (juce::Graphics& g,
 
     float y = topY;
 
-    for (const auto& line : lines)
+    for (const auto& wrappedLine : lines)
     {
-        g.drawText (line, juce::Rectangle<float> (centreX - maxWidth * 0.5f, y, maxWidth, lineHeight),
+        g.drawText (wrappedLine, juce::Rectangle<float> (centreX - maxWidth * 0.5f, y, maxWidth, lineHeight),
                     juce::Justification::centred, false);
         y += lineHeight;
     }

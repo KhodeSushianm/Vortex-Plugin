@@ -747,8 +747,8 @@ void VortexKnob::paint (juce::Graphics& g)
 
     // Outer bezel (machined dark metal).
     {
-        const juce::ColourGradient bezel (juce::Colour::fromRGB (67, 74, 86), cx - 12.0f, cy - 14.0f,
-                                          juce::Colour::fromRGB (10, 11, 14), cx + 22.0f, cy + 24.0f, true);
+        juce::ColourGradient bezel (juce::Colour::fromRGB (67, 74, 86), cx - 12.0f, cy - 14.0f,
+                                    juce::Colour::fromRGB (10, 11, 14), cx + 22.0f, cy + 24.0f, true);
         bezel.addColour (0.55, juce::Colour::fromRGB (26, 29, 35));
         g.setGradientFill (bezel);
         g.fillEllipse (dial.reduced (0.6f));
