@@ -393,6 +393,7 @@ private:
     juce::String seedHex() const;
     juce::String heroCaptionText() const;
     void exportRenderedLoop();
+    bool exportVariationFile (int index);
     void revealExportedLoop();
     void revealExportedVariation (int index);
     void startExportDrag();
