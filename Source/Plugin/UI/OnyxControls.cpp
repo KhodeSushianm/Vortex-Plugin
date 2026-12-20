@@ -1674,7 +1674,7 @@ void VortexMainRow::setTexts (const juce::String& newTitle, const juce::String& 
     title = newTitle;
     subtitle = upperSub;
     setTitle (newTitle);
-    setDescription (newSubtitle + ". Enter or Space auditions; E exports the WAV.");
+    setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
     invalidateAccessibilityHandler();
     repaint();
 }
