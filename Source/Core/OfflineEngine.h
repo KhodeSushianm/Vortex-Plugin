@@ -40,7 +40,7 @@ struct EngineRequest
     std::vector<arrangement::VariationStyle> variationStyles;
     std::uint32_t variationSeed = 1;
 
-    int maxInputSeconds = 300;   // matches the decoder's 5-minute guard rail
+    int maxInputSeconds = 120;   // matches the decoder's 2-minute guard rail
     int maxChannels = 2;
 };
 

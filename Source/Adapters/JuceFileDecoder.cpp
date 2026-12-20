@@ -44,12 +44,13 @@ bool JuceFileDecoder::decode (const std::string& path,
     if (frames <= 0)
         return fail ("audio file contains no samples");
 
-    // Guard against reading an entire album into memory: the engine only needs a
-    // loop's worth of material.
-    constexpr double maxDecodeSeconds = 300.0;
+    // A loop needs bars, not minutes: 2 minutes of stereo 48 kHz is already
+    // ~46 MB per copy, and the decoded clip is referenced by analysis, audition
+    // and the render job. Refuse up front instead of allocating.
+    constexpr double maxDecodeSeconds = 120.0;
 
     if (static_cast<double> (frames) / sampleRate > maxDecodeSeconds)
-        return fail ("file is longer than 5 minutes; trim it before importing");
+        return fail ("file is longer than 2 minutes; trim it before importing");
 
     // Stereo or mono only: the slicer renders a single loop, extra channels would
     // just be dropped later anyway.
