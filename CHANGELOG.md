@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to Vortex are documented here. Versions follow the plugin
+version in `CMakeLists.txt`; phases describe the build order rather than a
+separate release line.
+
+## [1.0.0] - 2026-12-20
+
+Phase 4 - polish, performance, packaging and release.
+
+### Added
+
+- Versioned Windows VST3 package (`Vortex-1.0.0-Windows-VST3.zip`) containing
+  the VST3 bundle, `README.md`, `CHANGELOG.md` and `LICENSE`, plus a SHA-256
+  checksum.
+- Tag-driven release pipeline: pushing a `v*` tag publishes a GitHub Release
+  from the CI-built package.
+- Release version shown in the editor footer from the CMake project version.
+- Preview resampling checks for 96 kHz stereo clips and right-channel-only
+  output layouts.
+
+### Changed
+
+- Real-time preview interpolation now resolves the wrapped Hermite taps once
+  per output sample and reuses the left result for mono clips instead of
+  interpolating each output channel separately.
+- Variation generation computes the DC-free base loop once and shares it across
+  all non-straight styles, removing repeated full-loop copies and DC passes.
+- The round preview button is enabled whenever any clip can be auditioned,
+  including the raw analysed input when no rendered loop exists yet.
+
+## [0.4.0] - Phase 3b / Onyx refinement
+
+- Onyx 900 x 620 monochrome UI with explicit Empty / Analysed / Rendering /
+  Stale / Ready view states and a 3 x 2 grid of six seeded variations.
+- Layered 3D rotary knobs rotated by vertical drag (wheel steps, double-click
+  resets); popup menus removed.
+- Larger Bahnschrift / Segoe UI typography and 60 Hz frame-rate-independent
+  easing for hover, press, selection and fade transitions.
+- Input audition: the `INPUT` pill or a click on the waveform plays the raw
+  analysed source through the same synced, lock-free preview handshake.
+- Real failures set the error state; non-fatal engine warnings appear as a
+  compact informational notice and long text is ellipsized.
+- Key HUD no longer duplicates the mode (`A` + `MINOR`, meta line `A minor`).
+
+## [0.3.0] - Phase 3
+
+- Obsidian 720 x 768 UI with click-to-audition tiles and drag-to-FL tiles.
+- Host-synced in-plugin preview (`Core/PreviewPlayback.*`): lock-free clip
+  generation handshake, PPQ / sample-position sync, 44.1 kHz resampling, loop
+  wrap and 8 ms fades with no audio-thread allocation.
+- Session state XML v3 preserving transpose, seed and legacy style field.
+
+## [0.2.0] - Phase 2
+
+- In-key transposition baked into the single Rubber Band stretch pass, with
+  transposed ACID root note and file names.
+- Six deterministic arrangement styles on the rendered slice grid: Straight,
+  Drop, Stutter, Roll, Reverse and Half Time, joined with equal-power splice
+  fades and fixed loop length.
+- Per-variation WAV export and drag tiles; seed shuffle and regeneration.
+
+## [0.1.0] - Phases 0-1
+
+- JUCE 9 / Rubber Band 4 VST3 skeleton, Windows CI, WAV export and external
+  drag-and-drop.
+- JUCE-free offline engine: import, analyse (onsets, tempo, key), time-map,
+  Rubber Band stretch, normalise, 24-bit WAV + ACID export.
+- Core and JUCE/Rubber Band test suites run by CTest on Windows CI.

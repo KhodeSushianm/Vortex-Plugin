@@ -27,21 +27,11 @@ double wrapPositive (double value, double period) noexcept
     return wrapped;
 }
 
-/** 4-point, 3rd-order Hermite interpolation with wrap-around indexing. */
-float readWrappedHermite (const float* channel, int64_t frames, double position) noexcept
+/** 4-point, 3rd-order Hermite interpolation at precomputed wrap indices. */
+inline float readHermite (const float* channel,
+                          int64_t im1, int64_t i0, int64_t i1, int64_t i2,
+                          double t) noexcept
 {
-    auto i0 = static_cast<int64_t> (std::floor (position));
-
-    if (i0 < 0)
-        i0 = 0;
-
-    i0 %= frames;
-
-    const auto i1 = (i0 + 1) % frames;
-    const auto i2 = (i0 + 2) % frames;
-    const auto im1 = (i0 == 0) ? (frames - 1) : (i0 - 1);
-    const auto t = position - std::floor (position);
-
     const double ym1 = channel[im1];
     const double y0  = channel[i0];
     const double y1  = channel[i1];
@@ -161,26 +151,54 @@ RenderInfo PreviewPlayer::render (const AudioClip* clip,
         position += clipFramesD;
 
     const bool writeLeft = output[0] != nullptr;
+    const bool writeRight = numOutputChannels > 1 && output[1] != nullptr;
+    const bool monoClip = clipChannels <= 1;
+    const float* const leftRead = clip->getRead (0);
+    const float* const rightRead = clip->getRead (monoClip ? 0 : 1);
     bool wroteAudio = false;
 
     for (int n = 0; n < numFrames; ++n)
     {
         const auto gainNow = static_cast<float> (fadeGain * kMasterGain);
 
-        if (gainNow > 0.0f)
+        if (gainNow > 0.0f && (writeLeft || writeRight))
         {
             wroteAudio = true;
 
-            if (writeLeft)
+            // One wrap-index pass shared by every output channel; mono clips
+            // are interpolated once and mirrored. Position is normally inside
+            // [0, clipFrames); the guarded fallback mirrors the old modulo path.
+            auto i0 = static_cast<int64_t> (position);
+            auto t = position - static_cast<double> (i0);
+
+            if (i0 < 0 || i0 >= clipFrames)
             {
-                output[0][n] = readWrappedHermite (clip->getRead (0), clipFrames, position) * gainNow;
+                const auto floored = std::floor (position);
+                i0 = static_cast<int64_t> (floored);
+
+                if (i0 < 0)
+                    i0 = 0;
+
+                i0 %= clipFrames;
+                t = position - floored;
             }
 
-            if (numOutputChannels > 1 && output[1] != nullptr)
-            {
-                const auto src = clipChannels > 1 ? 1 : 0;
-                output[1][n] = readWrappedHermite (clip->getRead (src), clipFrames, position) * gainNow;
-            }
+            const auto i1 = (i0 + 1 == clipFrames) ? 0 : i0 + 1;
+            const auto i2 = (i1 + 1 == clipFrames) ? 0 : i1 + 1;
+            const auto im1 = (i0 == 0) ? (clipFrames - 1) : (i0 - 1);
+
+            const auto leftSample = readHermite (leftRead, im1, i0, i1, i2, t) * gainNow;
+
+            if (writeLeft)
+                output[0][n] = leftSample;
+
+            if (writeRight)
+                output[1][n] = monoClip ? leftSample
+                                        : readHermite (rightRead, im1, i0, i1, i2, t) * gainNow;
+        }
+        else if (gainNow > 0.0f)
+        {
+            wroteAudio = true;
         }
 
         if (fadeGain < targetGain)

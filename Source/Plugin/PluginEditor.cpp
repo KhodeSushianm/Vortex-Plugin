@@ -7,6 +7,10 @@
 #include <cmath>
 #include <utility>
 
+#ifndef VORTEX_VERSION
+ #define VORTEX_VERSION "0.0.0-dev"
+#endif
+
 namespace
 {
 //==============================================================================
@@ -921,7 +925,7 @@ void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
                 juce::Rectangle<float> (22.0f, 598.0f, 560.0f, 22.0f),
                 juce::Justification::centredLeft, false);
 
-    g.drawText ("V0.4  " + onyx::midDot() + "  ONYX",
+    g.drawText ("V" VORTEX_VERSION "  " + onyx::midDot() + "  ONYX",
                 juce::Rectangle<float> (width - 22.0f - 200.0f, 598.0f, 200.0f, 22.0f),
                 juce::Justification::centredRight, false);
 }
@@ -1120,7 +1124,7 @@ void VortexAudioProcessorEditor::updateWaveDisplay()
 
 bool VortexAudioProcessorEditor::hasAnyPreviewClip() const
 {
-    if (mainPreviewClip != nullptr)
+    if (mainPreviewClip != nullptr || sourcePreviewClip != nullptr)
         return true;
 
     for (const auto& variation : exportedVariations)

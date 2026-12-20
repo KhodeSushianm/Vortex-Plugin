@@ -553,6 +553,20 @@ bool generateVariations (const AudioClip& loop,
         return fail ("no variation styles requested");
 
     const auto fadeFrames = static_cast<int64_t> (std::llround (request.spliceFadeMs * 0.001 * loop.sampleRate));
+
+    // Every non-straight style rearranges the same DC-free copy of the loop,
+    // so clean it once instead of copying and DC-correcting it per style.
+    AudioClip base;
+
+    if (std::any_of (styles.begin(), styles.end(),
+                     [] (VariationStyle style) { return style != VariationStyle::Straight; }))
+    {
+        base = loop;
+
+        if (request.removeDc)
+            removeDcOffset (base);
+    }
+
     output.reserve (styles.size());
 
     for (const auto style : styles)
@@ -574,11 +588,6 @@ bool generateVariations (const AudioClip& loop,
             output.push_back (std::move (variation));
             continue;
         }
-
-        AudioClip base = loop;
-
-        if (request.removeDc)
-            removeDcOffset (base);
 
         BuiltVariation built;
 
