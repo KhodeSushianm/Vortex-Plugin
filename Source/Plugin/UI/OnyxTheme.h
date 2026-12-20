@@ -41,7 +41,19 @@ inline juce::String ellipsis() { return juce::String::charToString (static_cast<
 //==============================================================================
 // Typography
 //==============================================================================
-inline juce::Font uiFont (float height, bool bold = false, float trackingEm = 0.0f)
+/** Display typeface: technical, slightly condensed and much easier to read at small sizes. */
+inline juce::Font displayFont (float height, bool bold = false, float trackingEm = 0.0f)
+{
+    juce::Font font (juce::FontOptions ("Bahnschrift", height, bold ? juce::Font::bold : juce::Font::plain));
+
+    if (trackingEm != 0.0f)
+        font = font.withExtraKerningFactor (trackingEm);
+
+    return font;
+}
+
+/** Body typeface for longer sentences (empty-state copy, warnings, hints). */
+inline juce::Font bodyFont (float height, bool bold = false, float trackingEm = 0.0f)
 {
     juce::Font font (juce::FontOptions ("Segoe UI", height, bold ? juce::Font::bold : juce::Font::plain));
 
@@ -51,9 +63,33 @@ inline juce::Font uiFont (float height, bool bold = false, float trackingEm = 0.
     return font;
 }
 
+/** The default UI font is the display face; labels, values and headings share it. */
+inline juce::Font uiFont (float height, bool bold = false, float trackingEm = 0.0f)
+{
+    return displayFont (height, bold, trackingEm);
+}
+
 inline float textWidth (const juce::Font& font, const juce::String& value)
 {
     return juce::GlyphArrangement::getStringWidth (font, value);
+}
+
+/** Truncates with an ellipsis so painted text can never spill out of its box. */
+inline juce::String ellipsize (const juce::Font& font, const juce::String& value, float maxWidth)
+{
+    if (maxWidth <= 0.0f)
+        return {};
+
+    if (textWidth (font, value) <= maxWidth)
+        return value;
+
+    const auto dots = ellipsis();
+    auto trimmed = value;
+
+    while (trimmed.isNotEmpty() && textWidth (font, trimmed + dots) > maxWidth)
+        trimmed = trimmed.dropLastCharacters (1);
+
+    return trimmed + dots;
 }
 
 //==============================================================================
@@ -68,6 +104,43 @@ inline float approachValue (float current, float target, float maxDelta) noexcep
         return std::max (target, current - maxDelta);
 
     return target;
+}
+
+/** Frame-rate independent easing; timeConstant is roughly the 63% settle time. */
+inline float dampValue (float current, float target, float dtSeconds, float timeConstant) noexcept
+{
+    if (timeConstant <= 0.0f || dtSeconds <= 0.0f)
+        return target;
+
+    const float factor = 1.0f - std::exp (-dtSeconds / timeConstant);
+    return current + (target - current) * factor;
+}
+
+/** Steps a value toward its target and snaps the last fraction of a pixel. */
+inline void easeTowards (float& current, float target, float dtSeconds,
+                         float timeConstant, float snapDistance = 0.0008f) noexcept
+{
+    current = dampValue (current, target, dtSeconds, timeConstant);
+
+    if (std::abs (current - target) <= snapDistance)
+        current = target;
+}
+
+/** Advances a frame clock, clamped so a stalled message thread cannot jump. */
+inline float tickSeconds (double& lastTickMs) noexcept
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const float dt = lastTickMs > 0.0
+                         ? static_cast<float> ((now - lastTickMs) * 0.001)
+                         : 1.0f / 60.0f;
+    lastTickMs = now;
+    return juce::jlimit (0.001f, 0.1f, dt);
+}
+
+inline float smoothStep (float t) noexcept
+{
+    t = juce::jlimit (0.0f, 1.0f, t);
+    return t * t * (3.0f - 2.0f * t);
 }
 
 /** Group opacity without touching the caller's colour state. */

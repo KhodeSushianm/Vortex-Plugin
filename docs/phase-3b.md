@@ -30,24 +30,36 @@ preview-handshake behaviour.
 Palette: `#0b0c0e / #101216 / #0a0b0d` background wash with a faint top glow,
 `#15171b` surfaces, `#07080a` waveform well, `#f2f4f7` text, `#8a9099 / #5c626c`
 muted text, `#c9cfd8 / #f6f8fb` silver/white accent, `#d9694c` errors only.
-Segoe UI throughout. Hover/press/selection transitions are 180 ms soft steps
-driven by 30 Hz component timers that stop once settled; continuous animation is
-limited to the preview playheads, the render ring and the stale hero pulse.
+Typography: **Bahnschrift** display/labels and **Segoe UI** body copy at larger,
+clearer sizes. Hover/press/selection/fade transitions use frame-rate
+independent exponential easing driven by 60 Hz timers that stop once settled;
+continuous animation is limited to preview playheads, the render ring/spin and
+the stale hero pulse (4.2 s spin, 4.8 s pulse).
 
 ### 2. Controls
 
 * **Hero** - `SLICE` in Empty/Analysed/Ready, `S L I C E` while rendering
-  (progress ring + `Rendering NN%` caption), `RE-SLICE` with a 2.4 s pulse when
-  the render is stale. Hero sub-label always shows `{bars} bars - {bars * grid}
-  slices`; disabled at 35% opacity in Empty.
-* **Knobs** - mouse wheel steps through the allowed values (`Bars` 2/4/8/16,
-  `Grid` 2/4/8/16 slices per bar, `Transpose` -12..+12 semitones), click opens a
-  dark popup menu, double-click resets to 4 / 8 / 0.
+  (progress ring + `Rendering NN%` caption), `RE-SLICE` with the slow pulse
+  when the render is stale. Hero sub-label always shows `{bars} bars - {bars *
+  grid} slices`; disabled at 35% opacity in Empty.
+* **Knobs** - vertical mouse drag rotates through the allowed values (`Bars`
+  2/4/8/16, `Grid` 2/4/8/16 slices per bar, `Transpose` -12..+12 semitones) with
+  smoothly eased angular/snap motion and stepped changes; mouse wheel steps;
+  double-click resets to 4 / 8 / 0. No popup menus. Each dial has a layered
+  machined bezel, detent ticks, recessed value arc, knurled cap, medallion and
+  glowing pointer.
 * **Seed** - dice button advances the saved seed by 1; a render in progress
   disables knobs, seed and load.
-* **Preview** - the round top-bar button and tile/row clicks keep the Phase 3
-  synced audition handshake (45 ms fade-switch, generation ownership, retired
-  clip ack, zombie fallback at teardown).
+* **Preview (input + output)** - the round top-bar button, main row and tile
+  clicks audition rendered output; the `INPUT` pill inside the waveform well
+  (or clicking the waveform) auditions the raw analysed source clip. All paths
+  share the Phase 3 synced handshake (45 ms fade-switch, generation ownership,
+  retired clip ack, zombie fallback at teardown). The waveform shows source
+  peaks and its playhead while input auditioning is active, then returns to the
+  rendered loop waveform.
+* **Key HUD** - displays root note (`A`) and mode unit (`MINOR`/`MAJOR`) once;
+  the display meta shows the full key (`A minor`), avoiding duplicated units.
+  The meta key preview after transpose reads `source -> target (+N)`.
 
 ### 3. View states and staleness
 
@@ -59,8 +71,12 @@ limited to the preview playheads, the render ring and the stale hero pulse.
 | Stale | render invalidated by bars / grid / transpose / seed / host tempo | previous waveform, main row and tiles stay visible but dimmed to 42% and non-interactive; exported WAV files and preview clips are deleted; hero shows `RE-SLICE`; meta previews `source -> target (+N)` from the new settings |
 | Ready | loop rendered and WAV exported | rendered waveform with bar/slice regions, active main row and six tiles, `SLICE` back to active |
 
-Errors (decode/render/export failures) set the top-bar label and LED to `Error`
-and show the message in `#d9694c` in the display-state line.
+Only real failures (decode/render/export errors, missing sample path) set the
+top-bar label and LED to `Error` and show the message in `#d9694c` in the
+display-state line; the message is ellipsized and the meta line clips to the
+remaining width so long text never overlaps. Non-fatal engine warnings (tiled
+source, low key confidence, tempo-ratio clamp, channel clamp) leave the ready
+state intact and appear as a compact informational notice in the display foot.
 
 ### 4. Always six variations
 
@@ -75,9 +91,9 @@ compatibility but is ignored by the editor.
 * `Source/Plugin/UI/OnyxTheme.h` - palette, typography, gradient/icon/peak
   helpers shared by the editor and controls.
 * `Source/Plugin/UI/OnyxControls.cpp` - `VortexLookAndFeel`, `VortexIconButton`,
-  `VortexGhostButton`, `VortexKnob`, `VortexHeroButton`, `VortexWaveView`,
-  `VortexMainRow`, `VortexResultTile`.
+  `VortexGhostButton`, `VortexInputButton`, `VortexKnob`, `VortexHeroButton`,
+  `VortexWaveView`, `VortexMainRow`, `VortexResultTile`.
 * `Source/Plugin/PluginEditor.h/.cpp` - editor layout, painted chrome, state
-  machine, jobs, export/drag, synced preview and popup menus.
+  machine, jobs, export/drag, synced preview (input source + rendered output).
 * `CMakeLists.txt` - adds `Source/Plugin/UI/OnyxControls.cpp` to the `Vortex`
   target.

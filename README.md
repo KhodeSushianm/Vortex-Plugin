@@ -40,10 +40,24 @@ export, state and preview behaviour intact:
   the entire presentation: stale renders keep the previous waveform, main row
   and tiles visible but dimmed and inert, delete the old exported WAVs/clips,
   and preview the new key as `source → target (+N)` until SLICE is pressed.
-* **Knobs** — wheel steps the allowed values, click opens a dark popup menu,
-  double-click resets to 4 / 8 / 0.
-* **Errors** — failures set the status label and LED to `Error` and show the
-  message in the error red `#d9694c` in the display-state line.
+* **Knobs** — drag vertically to rotate through the allowed values (smooth,
+  eased motion; no popup menus), wheel steps, double-click resets to 4 / 8 / 0.
+  The three dials are rendered with layered metal bezels, knurled caps and
+  glowing pointers; the HUD key shows root + mode once (`A` + `MINOR`).
+* **Audition input and output** — an `INPUT` pill in the waveform well (or a
+  click on the waveform itself) plays the raw analysed sample; the main row,
+  variation tiles and round header play/pause button audition the rendered loop
+  and variations. All paths share the existing fade-switch preview handshake.
+* **Typography & motion** — Bahnschrift display type and Segoe UI body copy at
+  larger, clearer sizes with stronger contrast. Hover/press/selection/fade
+  transitions use frame-rate-independent easing (~220–280 ms, 60 Hz while
+  settling); continuous motion is limited to playheads, the render ring and a
+  slower stale pulse.
+* **Errors vs. notices** — only real failures turn the status label/LED into
+  `Error` (red message in the display-state line, ellipsized so it cannot
+  overlap the meta line). Non-fatal engine warnings (e.g. a tiled source or low
+  key confidence) leave the loop ready and show as a compact informational
+  notice in the display foot.
 
 See `docs/phase-3b.md` for the full spec.
 
@@ -209,15 +223,17 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 
 1. Load **Vortex** as a VST3 instrument.
 2. Drop a melodic sample on the window (or press **LOAD SAMPLE**).
-3. Check the detected tempo/key; turn the **Bars** and **Grid** knobs (or click
-   them for menus).
-4. Optionally set **Transpose** (-12..+12 semitones) and shuffle the **Seed**.
+3. Check the detected tempo/key; drag the **Bars** and **Grid** knobs vertically
+   (or scroll the wheel) to change them.
+4. Optionally drag **Transpose** (-12..+12 semitones) and shuffle the **Seed**.
 5. Press **SLICE** — the loop is rendered at the host tempo and all six seeded
    variations are built and exported. Changing bars, grid, transpose, seed or
    the host tempo marks the result stale until **RE-SLICE** is pressed.
-6. Click a rendered tile, the main row, or the round play button to audition
-   it. While FL Studio is playing the preview locks to the Playlist bar lines;
-   with the transport stopped it free-runs. Click again to stop.
+6. Audition the raw sample with the `INPUT` pill in the waveform (or by clicking
+   the waveform). Audition the output by clicking a rendered tile, the main row,
+   or the round play/pause button. While FL Studio is playing the preview locks
+   to the Playlist bar lines; with the transport stopped it free-runs. Click
+   again to stop.
 7. Drag the main row or any variation tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
