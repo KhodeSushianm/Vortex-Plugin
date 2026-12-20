@@ -638,6 +638,8 @@ void VortexKnob::setValue (int newValue)
         return;
 
     index = bestIndex;
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
 
     if (! isShowing())
     {
@@ -814,6 +816,8 @@ void VortexKnob::step (int direction)
         return;
 
     index = next;
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
     startAnimating();
     repaint();
 
