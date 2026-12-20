@@ -10,334 +10,15 @@
 namespace
 {
 //==============================================================================
-// Obsidian palette
-//==============================================================================
-const juce::Colour kBackground    = juce::Colour::fromRGB (11, 12, 15);
-const juce::Colour kBackgroundTop = juce::Colour::fromRGB (19, 21, 26);
-const juce::Colour kPanel         = juce::Colour::fromRGB (20, 22, 26);
-const juce::Colour kPanelHi       = juce::Colour::fromRGB (27, 30, 36);
-const juce::Colour kPanelHover    = juce::Colour::fromRGB (32, 36, 43);
-const juce::Colour kPanelLine     = juce::Colour::fromRGB (38, 42, 51);
-const juce::Colour kWellTop       = juce::Colour::fromRGB (13, 15, 19);
-const juce::Colour kWellBottom    = juce::Colour::fromRGB (18, 20, 26);
-const juce::Colour kText          = juce::Colour::fromRGB (238, 240, 243);
-const juce::Colour kMuted         = juce::Colour::fromRGB (139, 147, 161);
-const juce::Colour kMutedDim      = juce::Colour::fromRGB (108, 116, 130);
-const juce::Colour kAccent        = juce::Colour::fromRGB (226, 182, 128);
-const juce::Colour kAccentDeep    = juce::Colour::fromRGB (184, 135, 76);
-const juce::Colour kAccentBright  = juce::Colour::fromRGB (240, 200, 146);
-const juce::Colour kAccentMid     = juce::Colour::fromRGB (215, 164, 104);
-const juce::Colour kInk           = juce::Colour::fromRGB (35, 23, 8);
-const juce::Colour kWarning       = juce::Colour::fromRGB (235, 155, 105);
-
-const juce::String kMidDot = juce::String::charToString (static_cast<juce::juce_wchar> (0x00B7));
-const juce::String kEmDash = juce::String::charToString (static_cast<juce::juce_wchar> (0x2014));
-
-constexpr int kWindowWidth = 720;
-constexpr int kWindowHeight = 768;
-
-//==============================================================================
-// Fixed Obsidian geometry (720 x 768)
-//==============================================================================
-juce::Rectangle<float> headerArea()      { return { 26.0f, 22.0f, 668.0f, 44.0f }; }
-juce::Rectangle<int>   headerBoundsInt() { return { 26, 22, 668, 44 }; }
-juce::Rectangle<float> sampleCardArea()  { return { 26.0f, 78.0f, 668.0f, 158.0f }; }
-juce::Rectangle<int>   waveformBoundsInt(){ return { 44, 130, 632, 92 }; }
-juce::Rectangle<int>   statusBounds()    { return { 26, 432, 668, 30 }; }
-juce::Rectangle<int>   footerBounds()    { return { 26, 732, 668, 22 }; }
-juce::Rectangle<int>   lowerBoundsInt()  { return { 26, 472, 668, 256 }; }
-constexpr float kPillWidth = 126.0f;
-constexpr float kPillRight = 694.0f;
-
-//==============================================================================
-// Small drawing helpers
-//==============================================================================
-juce::Font uiFont (float height, bool bold = false, float tracking = 0.0f)
-{
-    juce::Font font (juce::FontOptions (height, bold ? juce::Font::bold : juce::Font::plain));
-
-    if (tracking != 0.0f)
-        font = font.withExtraKerningFactor (tracking);
-
-    return font;
-}
-
-float approachValue (float current, float target, float maxDelta) noexcept
-{
-    if (current < target)
-        return std::min (target, current + maxDelta);
-
-    if (current > target)
-        return std::max (target, current - maxDelta);
-
-    return target;
-}
-
-void fillRoundedGradient (juce::Graphics& g,
-                          juce::Rectangle<float> bounds,
-                          float radius,
-                          juce::Colour top,
-                          juce::Colour bottom)
-{
-    g.setGradientFill (juce::ColourGradient (top, bounds.getX(), bounds.getY(),
-                                             bottom, bounds.getX(), bounds.getBottom(), false));
-    g.fillRoundedRectangle (bounds, radius);
-}
-
-void drawSoftShadow (juce::Graphics& g,
-                     juce::Rectangle<float> bounds,
-                     float radius,
-                     float strength = 1.0f,
-                     float offsetY = 5.0f)
-{
-    g.setColour (juce::Colours::black.withAlpha (0.34f * strength));
-    g.fillRoundedRectangle (bounds.translated (3.0f, offsetY).expanded (1.5f), radius + 1.5f);
-
-    for (int i = 5; i >= 1; --i)
-    {
-        const auto f = static_cast<float> (i);
-        g.setColour (juce::Colours::black.withAlpha (0.05f * strength));
-        g.fillRoundedRectangle (bounds.translated (f * 0.55f, offsetY * 0.6f + f * 0.45f).expanded (f * 0.8f),
-                                radius + f * 0.5f);
-    }
-}
-
-void drawRaisedPanel (juce::Graphics& g,
-                      juce::Rectangle<float> bounds,
-                      float radius,
-                      juce::Colour top,
-                      juce::Colour bottom,
-                      float shadowStrength = 1.0f,
-                      float offsetY = 5.0f)
-{
-    drawSoftShadow (g, bounds, radius, shadowStrength, offsetY);
-    fillRoundedGradient (g, bounds, radius, top, bottom);
-
-    g.setColour (juce::Colours::white.withAlpha (0.055f));
-    g.drawRoundedRectangle (bounds.reduced (0.75f), radius, 1.0f);
-
-    g.setColour (juce::Colours::black.withAlpha (0.38f));
-    g.drawRoundedRectangle (bounds.reduced (0.25f), radius, 1.0f);
-
-    if (bounds.getWidth() > radius * 2.0f + 2.0f)
-    {
-        g.setColour (juce::Colours::white.withAlpha (0.06f));
-        g.fillRect (bounds.getX() + radius, bounds.getY() + 1.2f, bounds.getWidth() - radius * 2.0f, 1.0f);
-    }
-}
-
-void drawRecessedWell (juce::Graphics& g, juce::Rectangle<float> bounds, float radius)
-{
-    fillRoundedGradient (g, bounds, radius, kWellTop, kWellBottom);
-
-    // Inner shadow along the top edge.
-    {
-        juce::Graphics::ScopedSaveState state (g);
-        juce::Path clip;
-        clip.addRoundedRectangle (bounds, radius);
-        g.reduceClipRegion (clip);
-
-        juce::ColourGradient inner (juce::Colours::black.withAlpha (0.5f), bounds.getX(), bounds.getY(),
-                                    juce::Colours::black.withAlpha (0.0f), bounds.getX(), bounds.getY() + 14.0f, false);
-        g.setGradientFill (inner);
-        g.fillRect (bounds.withHeight (14.0f));
-    }
-
-    g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
-
-    g.setColour (juce::Colours::white.withAlpha (0.04f));
-    g.drawRoundedRectangle (bounds.reduced (1.6f), radius - 1.0f, 1.0f);
-}
-
-juce::Path scaledPath (const juce::Path& source, juce::Rectangle<float> area)
-{
-    auto path = source;
-    path.applyTransform (juce::AffineTransform::scale (area.getWidth() / 24.0f, area.getHeight() / 24.0f)
-                             .translated (area.getX(), area.getY()));
-    return path;
-}
-
-void strokeIcon (juce::Graphics& g,
-                 const juce::Path& source,
-                 juce::Rectangle<float> area,
-                 juce::Colour colour,
-                 float thickness = 1.9f)
-{
-    g.setColour (colour);
-    g.strokePath (scaledPath (source, area),
-                  juce::PathStrokeType (thickness * area.getWidth() / 24.0f,
-                                        juce::PathStrokeType::curved,
-                                        juce::PathStrokeType::rounded));
-}
-
-void drawVortexMark (juce::Graphics& g, juce::Rectangle<float> area)
-{
-    const auto c = area.getCentre();
-    const auto r = std::min (area.getWidth(), area.getHeight()) * 0.5f;
-
-    g.setColour (kAccent.withAlpha (0.55f));
-    g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 1.4f);
-
-    g.setColour (kAccent.withAlpha (0.8f));
-    g.drawEllipse (c.x - r * 0.64f, c.y - r * 0.64f, r * 1.28f, r * 1.28f, 1.4f);
-
-    g.setColour (kAccent);
-    g.fillEllipse (c.x - r * 0.26f, c.y - r * 0.26f, r * 0.52f, r * 0.52f);
-}
-
-void drawMusicNote (juce::Graphics& g, juce::Rectangle<float> area, juce::Colour colour)
-{
-    const auto w = area.getWidth();
-    const auto h = area.getHeight();
-    const auto headW = w * 0.58f;
-    const auto headH = h * 0.42f;
-
-    g.setColour (colour);
-    g.fillEllipse (area.getX(), area.getY() + h - headH, headW, headH);
-
-    const auto stemX = area.getX() + headW * 0.82f;
-    g.fillRoundedRectangle (stemX, area.getY() + h * 0.05f, w * 0.11f, h * 0.64f, w * 0.05f);
-
-    juce::Path flag;
-    flag.startNewSubPath (stemX + w * 0.06f, area.getY() + h * 0.06f);
-    flag.cubicTo (stemX + w * 0.44f, area.getY() + h * 0.15f,
-                  stemX + w * 0.46f, area.getY() + h * 0.36f,
-                  stemX + w * 0.32f, area.getY() + h * 0.52f);
-    flag.cubicTo (stemX + w * 0.36f, area.getY() + h * 0.37f,
-                  stemX + w * 0.30f, area.getY() + h * 0.27f,
-                  stemX + w * 0.06f, area.getY() + h * 0.22f);
-    flag.closeSubPath();
-    g.fillPath (flag);
-}
-
-juce::Path sliceIconPath()
-{
-    juce::Path p;
-    p.startNewSubPath (6.0f, 4.0f);
-    p.lineTo (6.0f, 20.0f);
-    p.startNewSubPath (10.0f, 4.0f);
-    p.lineTo (20.0f, 12.0f);
-    p.lineTo (10.0f, 20.0f);
-    p.closeSubPath();
-    return p;
-}
-
-juce::Path shuffleIconPath()
-{
-    juce::Path p;
-    p.startNewSubPath (4.0f, 7.0f);
-    p.lineTo (16.0f, 7.0f);
-    p.startNewSubPath (13.0f, 4.0f);
-    p.lineTo (16.0f, 7.0f);
-    p.lineTo (13.0f, 10.0f);
-    p.startNewSubPath (20.0f, 17.0f);
-    p.lineTo (8.0f, 17.0f);
-    p.startNewSubPath (11.0f, 14.0f);
-    p.lineTo (8.0f, 17.0f);
-    p.lineTo (11.0f, 20.0f);
-    return p;
-}
-
-juce::Path generateIconPath()
-{
-    juce::Path p;
-
-    const float cx = 12.0f, cy = 12.0f;
-    const float inner = 3.4f, outer = 5.0f;
-    const float dx[] { 0.0f, 0.9239f, 0.7071f, 0.3827f };
-    const float dy[] { 1.0f, 0.3827f, 0.7071f, 0.9239f };
-
-    for (int i = 0; i < 4; ++i)
-    {
-        p.startNewSubPath (cx + dx[i] * inner, cy - dy[i] * inner);
-        p.lineTo (cx + dx[i] * outer, cy - dy[i] * outer);
-        p.startNewSubPath (cx - dx[i] * inner, cy + dy[i] * inner);
-        p.lineTo (cx - dx[i] * outer, cy + dy[i] * outer);
-        p.startNewSubPath (cx - dx[i] * inner, cy - dy[i] * inner);
-        p.lineTo (cx - dx[i] * outer, cy - dy[i] * outer);
-        p.startNewSubPath (cx + dx[i] * inner, cy + dy[i] * inner);
-        p.lineTo (cx + dx[i] * outer, cy + dy[i] * outer);
-    }
-
-    p.addEllipse (cx - 2.6f, cy - 2.6f, 5.2f, 5.2f);
-    return p;
-}
-
-juce::Path arrowDownPath()
-{
-    juce::Path p;
-    p.startNewSubPath (12.0f, 4.0f);
-    p.lineTo (12.0f, 15.5f);
-    p.startNewSubPath (8.0f, 11.5f);
-    p.lineTo (12.0f, 15.5f);
-    p.lineTo (16.0f, 11.5f);
-    p.startNewSubPath (5.0f, 19.5f);
-    p.lineTo (19.0f, 19.5f);
-    return p;
-}
-
-void drawButtonIcon (juce::Graphics& g, VortexButton::Icon icon, juce::Rectangle<float> area, juce::Colour colour)
-{
-    switch (icon)
-    {
-        case VortexButton::Icon::Slice:
-            strokeIcon (g, sliceIconPath(), area, colour, 2.0f);
-            break;
-
-        case VortexButton::Icon::Shuffle:
-            strokeIcon (g, shuffleIconPath(), area, colour, 1.8f);
-            break;
-
-        case VortexButton::Icon::Generate:
-            strokeIcon (g, generateIconPath(), area, colour, 1.7f);
-            break;
-
-        case VortexButton::Icon::Play:
-        {
-            juce::Path p;
-            p.startNewSubPath (8.0f, 5.0f);
-            p.lineTo (19.0f, 12.0f);
-            p.lineTo (8.0f, 19.0f);
-            p.closeSubPath();
-            g.setColour (colour);
-            g.fillPath (scaledPath (p, area));
-            break;
-        }
-
-        case VortexButton::Icon::Pause:
-            g.setColour (colour);
-            g.fillRoundedRectangle (area.getX() + area.getWidth() * 0.28f, area.getY() + area.getHeight() * 0.20f,
-                                    area.getWidth() * 0.15f, area.getHeight() * 0.60f, 1.2f);
-            g.fillRoundedRectangle (area.getX() + area.getWidth() * 0.57f, area.getY() + area.getHeight() * 0.20f,
-                                    area.getWidth() * 0.15f, area.getHeight() * 0.60f, 1.2f);
-            break;
-
-        case VortexButton::Icon::None:
-        default:
-            break;
-    }
-}
-
-void drawGripDots (juce::Graphics& g, juce::Rectangle<float> area, juce::Colour colour)
-{
-    g.setColour (colour);
-    const auto r = 1.15f;
-
-    for (int col = 0; col < 2; ++col)
-    {
-        for (int row = 0; row < 3; ++row)
-        {
-            const auto x = area.getX() + static_cast<float> (col) * 4.4f;
-            const auto y = area.getY() + static_cast<float> (row) * 4.0f;
-            g.fillEllipse (x - r, y - r, r * 2.0f, r * 2.0f);
-        }
-    }
-}
-
-//==============================================================================
 // Data helpers
 //==============================================================================
+juce::String arrowRight() { return juce::String::charToString (static_cast<juce::juce_wchar> (0x2192)); }
+
+juce::String signedInt (int value)
+{
+    return (value > 0 ? "+" : "") + juce::String (value);
+}
+
 std::vector<float> computePeaks (const vortex::AudioClip& clip, int bins)
 {
     std::vector<float> result;
@@ -423,6 +104,91 @@ std::vector<std::shared_ptr<const vortex::AudioClip>>& zombiePreviews()
     static auto* zombies = new std::vector<std::shared_ptr<const vortex::AudioClip>>();
     return *zombies;
 }
+
+//==============================================================================
+// Small paint helpers
+//==============================================================================
+void drawVortexMark (juce::Graphics& g, juce::Rectangle<float> area, juce::Colour colour)
+{
+    constexpr float source = 24.0f;
+    const float scale = area.getWidth() / source;
+    const auto toArea = [&] (juce::Path path)
+    {
+        path.applyTransform (juce::AffineTransform::scale (scale).translated (area.getX(), area.getY()));
+        return path;
+    };
+
+    const auto stroke = [&] (const juce::Path& path, float alpha, float thickness)
+    {
+        g.setColour (colour.withAlpha (alpha));
+        g.strokePath (toArea (path), juce::PathStrokeType (thickness * scale, juce::PathStrokeType::curved,
+                                                           juce::PathStrokeType::rounded));
+    };
+
+    {
+        juce::Path outer;
+        outer.addEllipse (12.0f - 9.2f, 12.0f - 9.2f, 18.4f, 18.4f);
+        stroke (outer, 0.35f, 1.1f);
+    }
+    {
+        juce::Path inner;
+        inner.addEllipse (12.0f - 5.6f, 12.0f - 5.6f, 11.2f, 11.2f);
+        stroke (inner, 0.60f, 1.1f);
+    }
+    {
+        juce::Path cross;
+        cross.startNewSubPath (12.0f, 2.8f);
+        cross.lineTo (12.0f, 21.2f);
+        cross.startNewSubPath (2.8f, 12.0f);
+        cross.lineTo (21.2f, 12.0f);
+        stroke (cross, 0.22f, 1.1f);
+    }
+    stroke (onyx::vortexMarkArcPath(), 0.80f, 1.1f);
+
+    g.setColour (colour);
+    const float dot = 1.7f * scale;
+    g.fillEllipse (area.getX() + 12.0f * scale - dot, area.getY() + 12.0f * scale - dot, dot * 2.0f, dot * 2.0f);
+}
+
+void drawHudItem (juce::Graphics& g,
+                  float x,
+                  const juce::String& label,
+                  const juce::String& value,
+                  const juce::String& unit)
+{
+    const auto labelFont = onyx::uiFont (7.5f, true, 0.22f);
+    const auto valueFont = onyx::uiFont (12.0f, true, 0.04f);
+    const auto unitFont = onyx::uiFont (10.5f, false, 0.08f);
+    const float valueW = onyx::textWidth (valueFont, value);
+    const float unitW = unit.isEmpty() ? 0.0f : onyx::textWidth (unitFont, unit);
+
+    g.setColour (onyx::faint);
+    g.setFont (labelFont);
+    g.drawText (label.toUpperCase(), juce::Rectangle<float> (x, 12.0f, 80.0f, 9.0f),
+                juce::Justification::centredLeft, false);
+
+    g.setColour (onyx::text);
+    g.setFont (valueFont);
+    g.drawText (value, juce::Rectangle<float> (x, 21.0f, valueW + 4.0f, 14.0f),
+                juce::Justification::centredLeft, false);
+
+    if (unit.isNotEmpty())
+    {
+        g.setColour (onyx::muted);
+        g.setFont (unitFont);
+        g.drawText (unit.toUpperCase(),
+                    juce::Rectangle<float> (x + valueW + 3.0f, 23.0f, unitW + 4.0f, 12.0f),
+                    juce::Justification::centredLeft, false);
+    }
+}
+
+float hudItemWidth (const juce::String& value, const juce::String& unit)
+{
+    const float valueW = onyx::textWidth (onyx::uiFont (12.0f, true, 0.04f), value);
+    const float unitW = unit.isEmpty() ? 0.0f
+                                       : onyx::textWidth (onyx::uiFont (10.5f, false, 0.08f), unit) + 3.0f;
+    return std::max (44.0f, valueW + unitW);
+}
 } // namespace
 
 //==============================================================================
@@ -466,7 +232,7 @@ public:
             progress.store (value);
 
             if (onStatus != nullptr)
-                onStatus (juce::String (vortex::engine::toString (stage)) + "  " + kMidDot + "  " + juce::String (message));
+                onStatus (juce::String (vortex::engine::toString (stage)) + "  " + onyx::midDot() + "  " + juce::String (message));
         };
 
         vortex::engine::EngineResult result;
@@ -517,1136 +283,6 @@ private:
 };
 
 //==============================================================================
-VortexLookAndFeel::VortexLookAndFeel()
-{
-    setColour (juce::PopupMenu::backgroundColourId, juce::Colour::fromRGB (20, 22, 26));
-    setColour (juce::PopupMenu::textColourId, kText);
-    setColour (juce::PopupMenu::headerTextColourId, kMuted);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, kAccent);
-    setColour (juce::PopupMenu::highlightedTextColourId, kInk);
-}
-
-void VortexLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
-{
-    const auto bounds = juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height));
-    g.setColour (juce::Colour::fromRGB (20, 22, 26));
-    g.fillRoundedRectangle (bounds, 10.0f);
-    g.setColour (juce::Colour::fromRGB (52, 57, 68));
-    g.drawRoundedRectangle (bounds.reduced (0.5f), 10.0f, 1.0f);
-}
-
-juce::Font VortexLookAndFeel::getPopupMenuFont()
-{
-    return uiFont (13.0f, false, 0.02f);
-}
-
-//==============================================================================
-VortexButton::VortexButton (const juce::String& name, Kind buttonKind, Icon buttonIcon)
-    : juce::Button (name), kind (buttonKind), icon (buttonIcon)
-{
-    setWantsKeyboardFocus (false);
-}
-
-void VortexButton::setIcon (Icon newIcon)
-{
-    if (icon == newIcon)
-        return;
-
-    icon = newIcon;
-    repaint();
-}
-
-void VortexButton::startAnimating()
-{
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexButton::timerCallback()
-{
-    const float hoverTarget = (isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
-    const float pressTarget = (isEnabled() && isMouseButtonDown()) ? 1.0f : 0.0f;
-    const float oldHover = hoverT;
-    const float oldPress = pressT;
-
-    hoverT = approachValue (hoverT, hoverTarget, 0.30f);
-    pressT = approachValue (pressT, pressTarget, 0.55f);
-
-    if (hoverT == hoverTarget && pressT == pressTarget)
-        stopTimer();
-
-    if (hoverT != oldHover || pressT != oldPress)
-        repaint();
-}
-
-void VortexButton::mouseEnter (const juce::MouseEvent& e)
-{
-    juce::Button::mouseEnter (e);
-    startAnimating();
-}
-
-void VortexButton::mouseExit (const juce::MouseEvent& e)
-{
-    juce::Button::mouseExit (e);
-    startAnimating();
-}
-
-void VortexButton::mouseDown (const juce::MouseEvent& e)
-{
-    juce::Button::mouseDown (e);
-    startAnimating();
-}
-
-void VortexButton::mouseUp (const juce::MouseEvent& e)
-{
-    juce::Button::mouseUp (e);
-    startAnimating();
-}
-
-void VortexButton::enablementChanged()
-{
-    repaint();
-    startAnimating();
-}
-
-void VortexButton::paintButton (juce::Graphics& g, bool, bool)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const bool enabled = isEnabled();
-    const float hover = enabled ? hoverT : 0.0f;
-    const float press = enabled ? pressT : 0.0f;
-
-    if (kind == Kind::Primary)
-    {
-        drawSoftShadow (g, bounds.reduced (1.0f), 18.0f, enabled ? (0.85f + 0.20f * hover) : 0.4f, 6.0f);
-
-        const auto lip = bounds.translated (0.0f, 3.5f - press * 2.0f);
-        g.setColour (enabled ? juce::Colour::fromRGB (112, 76, 39) : juce::Colour::fromRGB (36, 39, 46));
-        g.fillRoundedRectangle (lip, 18.0f);
-
-        const auto body = bounds.translated (0.0f, press * 2.0f);
-
-        if (enabled)
-        {
-            juce::ColourGradient grad (kAccentBright, body.getX(), body.getY(), kAccentDeep, body.getX(), body.getBottom(), false);
-            grad.addColour (0.46, kAccentMid);
-            g.setGradientFill (grad);
-            g.fillRoundedRectangle (body, 18.0f);
-
-            g.setColour (juce::Colours::white.withAlpha (0.50f - 0.16f * press));
-            g.fillRoundedRectangle (body.getX() + 16.0f, body.getY() + 1.4f, body.getWidth() - 32.0f, 1.4f, 0.7f);
-
-            g.setColour (juce::Colours::black.withAlpha (0.18f));
-            g.fillRoundedRectangle (body.getX() + 12.0f, body.getBottom() - 2.4f, body.getWidth() - 24.0f, 1.2f, 0.6f);
-
-            if (hover > 0.01f)
-            {
-                g.setColour (kAccent.withAlpha (0.22f * hover));
-                g.drawRoundedRectangle (body.expanded (2.0f + 2.0f * hover), 20.0f, 1.6f);
-            }
-        }
-        else
-        {
-            fillRoundedGradient (g, body, 18.0f, juce::Colour::fromRGB (52, 56, 65), juce::Colour::fromRGB (36, 39, 46));
-            g.setColour (juce::Colours::white.withAlpha (0.05f));
-            g.drawRoundedRectangle (body.reduced (0.75f), 18.0f, 1.0f);
-        }
-
-        const auto text = getButtonText();
-        const bool longText = text.length() > 8;
-        const auto font = uiFont (longText ? 11.0f : 16.0f, true, longText ? 0.12f : 0.16f);
-        const float iconSize = longText ? 15.0f : 18.0f;
-        const float gap = longText ? 8.0f : 10.0f;
-        const float textW = juce::GlyphArrangement::getStringWidth (font, text);
-        const float totalW = (icon == Icon::None ? 0.0f : iconSize + gap) + textW;
-        auto content = body.withSizeKeepingCentre (totalW, body.getHeight());
-        const auto ink = enabled ? kInk : kMuted;
-
-        if (icon != Icon::None)
-        {
-            const auto iconArea = content.removeFromLeft (iconSize).withSizeKeepingCentre (iconSize, iconSize);
-            drawButtonIcon (g, icon, iconArea.translated (0.0f, 0.5f), ink);
-            content.removeFromLeft (gap);
-        }
-
-        g.setColour (ink);
-        g.setFont (font);
-        g.drawText (text, content, juce::Justification::centredLeft, false);
-        return;
-    }
-
-    if (kind == Kind::Ghost)
-    {
-        drawSoftShadow (g, bounds, 10.0f, enabled ? (0.55f + 0.25f * hover) : 0.25f, 3.0f);
-        const auto body = bounds.translated (0.0f, press * 1.2f);
-
-        if (enabled)
-        {
-            fillRoundedGradient (g, body, 10.0f,
-                                 juce::Colour::fromRGB (32, 36, 43).interpolatedWith (juce::Colour::fromRGB (42, 47, 56), hover),
-                                 juce::Colour::fromRGB (20, 23, 28).interpolatedWith (juce::Colour::fromRGB (25, 28, 34), hover));
-        }
-        else
-        {
-            fillRoundedGradient (g, body, 10.0f, juce::Colour::fromRGB (27, 29, 34), juce::Colour::fromRGB (20, 22, 26));
-        }
-
-        g.setColour (juce::Colours::white.withAlpha (0.07f - 0.02f * press));
-        g.drawRoundedRectangle (body.reduced (0.6f), 10.0f, 1.0f);
-
-        if (press > 0.01f)
-        {
-            g.setColour (juce::Colours::black.withAlpha (0.28f * press));
-            g.drawRoundedRectangle (body.reduced (1.4f), 9.0f, 1.4f);
-        }
-
-        g.setColour ((enabled ? kText : kMuted).withAlpha (enabled ? 0.95f : 0.5f));
-        g.setFont (uiFont (10.0f, true, 0.12f));
-        g.drawText (getButtonText(), body, juce::Justification::centred, false);
-        return;
-    }
-
-    if (kind == Kind::Mini)
-    {
-        drawSoftShadow (g, bounds, 16.0f, enabled ? (0.80f + 0.20f * hover) : 0.3f, 5.0f);
-        const auto body = bounds.translated (0.0f, press * 1.6f);
-
-        if (enabled)
-        {
-            const auto top = kPanelHi.interpolatedWith (kPanelHover, hover)
-                                 .interpolatedWith (juce::Colour::fromRGB (16, 18, 22), press * 0.5f);
-            const auto bottom = kPanel.interpolatedWith (juce::Colour::fromRGB (24, 27, 33), hover)
-                                    .interpolatedWith (juce::Colour::fromRGB (13, 15, 19), press * 0.5f);
-            fillRoundedGradient (g, body, 16.0f, top, bottom);
-
-            g.setColour (juce::Colours::white.withAlpha (0.06f - 0.03f * press));
-            g.drawRoundedRectangle (body.reduced (0.65f), 16.0f, 1.0f);
-
-            if (press > 0.01f)
-            {
-                g.setColour (juce::Colours::black.withAlpha (0.35f * press));
-                g.drawRoundedRectangle (body.reduced (1.6f), 15.0f, 1.6f);
-            }
-
-            if (hover > 0.01f)
-            {
-                g.setColour (kAccent.withAlpha (0.18f * hover));
-                g.drawRoundedRectangle (body.reduced (0.9f), 15.0f, 1.2f);
-            }
-        }
-        else
-        {
-            fillRoundedGradient (g, body, 16.0f, juce::Colour::fromRGB (25, 27, 32), juce::Colour::fromRGB (19, 21, 25));
-            g.setColour (juce::Colours::white.withAlpha (0.035f));
-            g.drawRoundedRectangle (body.reduced (0.65f), 16.0f, 1.0f);
-        }
-
-        const auto text = getButtonText();
-        const bool longText = text.length() > 8;
-        const auto iconArea = juce::Rectangle<float> (body.getCentreX() - 8.5f, body.getY() + 11.0f, 17.0f, 17.0f);
-        drawButtonIcon (g, icon, iconArea, (enabled ? kAccent : kMuted).withAlpha (enabled ? (0.85f + 0.15f * hover) : 0.4f));
-
-        g.setColour ((enabled ? kText : kMuted).withAlpha (enabled ? 0.92f : 0.45f));
-        g.setFont (uiFont (longText ? 8.0f : 9.0f, true, longText ? 0.08f : 0.14f));
-        g.drawText (text, juce::Rectangle<float> (body.getX(), body.getY() + 34.0f, body.getWidth(), 15.0f),
-                    juce::Justification::centred, false);
-        return;
-    }
-
-    // Kind::Round - preview play/stop toggle.
-    const bool armed = getToggleState();
-    const auto circle = bounds.reduced (1.0f, 1.0f);
-    drawSoftShadow (g, circle, circle.getWidth() * 0.5f, enabled ? (0.80f + 0.20f * hover) : 0.3f, 4.0f);
-    const auto body = circle.translated (0.0f, press * 1.5f);
-
-    if (armed && enabled)
-    {
-        g.setColour (kAccent.withAlpha (0.16f + 0.06f * hover));
-        g.fillEllipse (body.expanded (3.0f));
-
-        juce::ColourGradient grad (kAccentBright, body.getX(), body.getY(), kAccentDeep, body.getX(), body.getBottom(), false);
-        grad.addColour (0.5, kAccentMid);
-        g.setGradientFill (grad);
-        g.fillEllipse (body);
-
-        g.setColour (juce::Colours::white.withAlpha (0.5f));
-        g.drawEllipse (body.reduced (1.2f), 1.0f);
-
-        drawButtonIcon (g, icon, body.withSizeKeepingCentre (16.0f, 16.0f), kInk);
-    }
-    else
-    {
-        const auto top = kPanelHi.interpolatedWith (kPanelHover, hover);
-        const auto bottom = juce::Colour::fromRGB (16, 18, 23).interpolatedWith (juce::Colour::fromRGB (22, 25, 31), hover);
-        g.setGradientFill (juce::ColourGradient (top, body.getX(), body.getY(), bottom, body.getX(), body.getBottom(), false));
-        g.fillEllipse (body);
-
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.drawEllipse (body.reduced (0.75f), 1.0f);
-
-        drawButtonIcon (g, icon, body.withSizeKeepingCentre (16.0f, 16.0f),
-                        (enabled ? kAccent : kMuted).withAlpha (enabled ? 0.9f : 0.4f));
-    }
-}
-
-//==============================================================================
-VortexStatCard::VortexStatCard (juce::String captionText, bool accentValue, bool canClick)
-    : caption (std::move (captionText)), accent (accentValue), clickable (canClick)
-{
-    if (clickable)
-        setMouseCursor (juce::MouseCursor::PointingHandCursor);
-}
-
-void VortexStatCard::setContent (const juce::String& newValue, const juce::String& newUnit)
-{
-    if (value == newValue && unit == newUnit)
-        return;
-
-    value = newValue;
-    unit = newUnit;
-    repaint();
-}
-
-void VortexStatCard::timerCallback()
-{
-    const float target = (clickable && isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
-    const float old = hoverT;
-    hoverT = approachValue (hoverT, target, 0.28f);
-
-    if (hoverT == target)
-        stopTimer();
-
-    if (hoverT != old)
-        repaint();
-}
-
-void VortexStatCard::mouseEnter (const juce::MouseEvent&)
-{
-    if (clickable && isEnabled() && ! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexStatCard::mouseExit (const juce::MouseEvent&)
-{
-    if (clickable && ! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexStatCard::mouseDown (const juce::MouseEvent&)
-{
-    if (clickable && isEnabled())
-        pressed = true;
-}
-
-void VortexStatCard::mouseUp (const juce::MouseEvent& e)
-{
-    const bool fire = pressed && clickable && isEnabled() && getLocalBounds().contains (e.getPosition());
-    pressed = false;
-
-    if (fire && onClick != nullptr)
-        onClick();
-}
-
-void VortexStatCard::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const float hover = clickable ? hoverT : 0.0f;
-    const float press = (pressed && clickable) ? 1.0f : 0.0f;
-
-    drawRaisedPanel (g, bounds, 16.0f,
-                     kPanelHi.interpolatedWith (kPanelHover, hover)
-                         .interpolatedWith (juce::Colour::fromRGB (17, 19, 23), press * 0.5f),
-                     kPanel.interpolatedWith (juce::Colour::fromRGB (14, 16, 19), press * 0.5f),
-                     0.85f, 4.0f + press * 1.5f);
-
-    if (hover > 0.01f)
-    {
-        g.setColour (kAccent.withAlpha (0.30f * hover));
-        g.drawRoundedRectangle (bounds.reduced (0.75f), 16.0f, 1.2f);
-    }
-
-    auto area = bounds.reduced (14.0f, 10.0f);
-    g.setColour (kMuted);
-    g.setFont (uiFont (9.5f, true, 0.18f));
-    g.drawText (caption, area.removeFromTop (12.0f), juce::Justification::centredLeft, false);
-
-    const auto valueFont = uiFont (20.0f, true, 0.01f);
-    const auto unitFont = uiFont (10.0f, true, 0.12f);
-    const float valueW = juce::GlyphArrangement::getStringWidth (valueFont, value);
-    const float unitW = juce::GlyphArrangement::getStringWidth (unitFont, unit);
-
-    g.setColour (accent ? kAccent : kText);
-    g.setFont (valueFont);
-    g.drawText (value, juce::Rectangle<float> (area.getX(), area.getY() + 1.0f, valueW + 2.0f, area.getHeight()),
-                juce::Justification::centredLeft, false);
-
-    g.setColour (kMuted);
-    g.setFont (unitFont);
-    g.drawText (unit, juce::Rectangle<float> (area.getX() + valueW + 5.0f, area.getY() + 8.0f, unitW + 6.0f, 16.0f),
-                juce::Justification::centredLeft, false);
-
-    if (clickable)
-    {
-        const float cx = bounds.getRight() - 15.0f;
-        const float cy = bounds.getY() + 16.0f;
-        g.setColour (kMuted.withAlpha (0.45f + 0.45f * hover));
-
-        juce::Path up;
-        up.startNewSubPath (cx - 3.2f, cy + 1.5f);
-        up.lineTo (cx + 3.2f, cy + 1.5f);
-        up.lineTo (cx, cy - 2.5f);
-        up.closeSubPath();
-        g.fillPath (up);
-
-        juce::Path down;
-        down.startNewSubPath (cx - 3.2f, cy + 5.5f);
-        down.lineTo (cx + 3.2f, cy + 5.5f);
-        down.lineTo (cx, cy + 9.5f);
-        down.closeSubPath();
-        g.fillPath (down);
-    }
-}
-
-//==============================================================================
-void VortexTransposeDial::setSemitones (int newValue)
-{
-    newValue = juce::jlimit (-12, 12, newValue);
-
-    if (semitones == newValue)
-        return;
-
-    semitones = newValue;
-    repaint();
-}
-
-void VortexTransposeDial::timerCallback()
-{
-    const float target = (isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
-    const float old = hoverT;
-    hoverT = approachValue (hoverT, target, 0.28f);
-
-    if (hoverT == target)
-        stopTimer();
-
-    if (hoverT != old)
-        repaint();
-}
-
-void VortexTransposeDial::mouseEnter (const juce::MouseEvent&)
-{
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexTransposeDial::mouseExit (const juce::MouseEvent&)
-{
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexTransposeDial::mouseDown (const juce::MouseEvent& e)
-{
-    pressed = isEnabled() && e.getNumberOfClicks() == 1;
-}
-
-void VortexTransposeDial::mouseUp (const juce::MouseEvent& e)
-{
-    const bool fire = pressed && isEnabled() && getLocalBounds().contains (e.getPosition());
-    pressed = false;
-
-    if (fire && onClick != nullptr)
-        onClick();
-}
-
-void VortexTransposeDial::mouseDoubleClick (const juce::MouseEvent&)
-{
-    pressed = false;
-
-    if (isEnabled() && onReset != nullptr)
-        onReset();
-}
-
-void VortexTransposeDial::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
-{
-    if (! isEnabled() || onNudge == nullptr || wheel.deltaY == 0.0f)
-        return;
-
-    onNudge (wheel.deltaY > 0.0f ? 1 : -1);
-}
-
-void VortexTransposeDial::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const float hover = isEnabled() ? hoverT : 0.0f;
-    const float press = (pressed && isEnabled()) ? 1.0f : 0.0f;
-
-    drawRaisedPanel (g, bounds, 16.0f,
-                     kPanelHi.interpolatedWith (kPanelHover, hover)
-                         .interpolatedWith (juce::Colour::fromRGB (17, 19, 23), press * 0.5f),
-                     kPanel.interpolatedWith (juce::Colour::fromRGB (14, 16, 19), press * 0.5f),
-                     0.85f, 4.0f + press * 1.5f);
-
-    if (hover > 0.01f)
-    {
-        g.setColour (kAccent.withAlpha (0.30f * hover));
-        g.drawRoundedRectangle (bounds.reduced (0.75f), 16.0f, 1.2f);
-    }
-
-    const float cx = bounds.getX() + 32.0f;
-    const float cy = bounds.getCentreY();
-    const float dialRadius = 19.5f;
-
-    // Soft drop shadow + outer knob body.
-    g.setColour (juce::Colours::black.withAlpha (0.5f));
-    g.fillEllipse (cx - dialRadius + 2.0f, cy - dialRadius + 3.0f, dialRadius * 2.0f, dialRadius * 2.0f);
-
-    g.setGradientFill (juce::ColourGradient (juce::Colour::fromRGB (38, 42, 50), cx, cy - dialRadius,
-                                             juce::Colour::fromRGB (15, 17, 21), cx, cy + dialRadius, false));
-    g.fillEllipse (cx - dialRadius, cy - dialRadius, dialRadius * 2.0f, dialRadius * 2.0f);
-
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
-    g.drawEllipse (cx - dialRadius + 0.6f, cy - dialRadius + 0.6f, dialRadius * 2.0f - 1.2f, dialRadius * 2.0f - 1.2f, 1.0f);
-
-    const float degToRad = juce::MathConstants<float>::pi / 180.0f;
-    const float arcRadius = 14.5f;
-    const float limitAngle = 135.0f * degToRad;
-    const float dialAngle = (static_cast<float> (semitones) / 12.0f) * limitAngle;
-    const auto accentColour = isEnabled() ? kAccent : kMuted;
-
-    // Full track.
-    {
-        juce::Path track;
-        track.addCentredArc (cx, cy, arcRadius, arcRadius, 0.0f, -limitAngle, limitAngle, true);
-        g.setColour (juce::Colour::fromRGB (38, 42, 51));
-        g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    // Amber arc from 0 to the current transposition.
-    if (semitones != 0)
-    {
-        juce::Path fillArc;
-        fillArc.addCentredArc (cx, cy, arcRadius, arcRadius, 0.0f,
-                               std::min (0.0f, dialAngle), std::max (0.0f, dialAngle), true);
-        g.setColour (accentColour);
-        g.strokePath (fillArc, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    // Inner knob.
-    g.setGradientFill (juce::ColourGradient (juce::Colour::fromRGB (46, 51, 61), cx - 3.0f, cy - 4.0f,
-                                             juce::Colour::fromRGB (16, 18, 22), cx + 2.0f, cy + 5.0f, false));
-    g.fillEllipse (cx - 8.5f, cy - 8.5f, 17.0f, 17.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
-    g.drawEllipse (cx - 8.5f, cy - 8.5f, 17.0f, 17.0f, 1.0f);
-
-    // Needle.
-    {
-        juce::Path needle;
-        needle.startNewSubPath (cx, cy - 4.5f);
-        needle.lineTo (cx, cy - 13.0f);
-        needle.applyTransform (juce::AffineTransform::rotation (dialAngle, cx, cy));
-        g.setColour (accentColour);
-        g.strokePath (needle, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    const float textX = bounds.getX() + 61.0f;
-    const float textW = bounds.getRight() - textX - 6.0f;
-
-    g.setColour (kMuted);
-    g.setFont (uiFont (9.5f, true, 0.15f));
-    g.drawText ("TRANSPOSE", juce::Rectangle<float> (textX, bounds.getY() + 14.0f, textW, 12.0f),
-                juce::Justification::centredLeft, false);
-
-    const auto valueText = (semitones > 0 ? "+" : "") + juce::String (semitones) + " st";
-    g.setColour (isEnabled() ? (semitones == 0 ? kText : kAccent) : kMuted);
-    g.setFont (uiFont (14.0f, true, 0.02f));
-    g.drawText (valueText, juce::Rectangle<float> (textX, bounds.getY() + 27.0f, textW, 18.0f),
-                juce::Justification::centredLeft, false);
-}
-
-//==============================================================================
-void VortexWaveform::setPeaks (std::vector<float> newPeaks)
-{
-    peaks = std::move (newPeaks);
-    repaint();
-}
-
-void VortexWaveform::setBarCount (int newBarCount)
-{
-    newBarCount = juce::jlimit (0, 16, newBarCount);
-
-    if (bars == newBarCount)
-        return;
-
-    bars = newBarCount;
-    repaint();
-}
-
-void VortexWaveform::setPlayhead (float phase)
-{
-    if (phase == playhead)
-        return;
-
-    if (phase >= 0.0f && playhead >= 0.0f && std::abs (phase - playhead) < 0.0018f)
-        return;
-
-    playhead = phase;
-    repaint();
-}
-
-void VortexWaveform::setDropHighlight (bool shouldHighlight)
-{
-    if (dropHighlight == shouldHighlight)
-        return;
-
-    dropHighlight = shouldHighlight;
-    repaint();
-}
-
-void VortexWaveform::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    drawRecessedWell (g, bounds, 14.0f);
-
-    if (dropHighlight)
-    {
-        g.setColour (kAccent.withAlpha (0.55f));
-        g.drawRoundedRectangle (bounds.reduced (0.75f), 14.0f, 1.4f);
-    }
-
-    if (peaks.empty())
-    {
-        g.setColour (kPanelLine.withAlpha (0.55f));
-        g.fillRect (bounds.getX() + 30.0f, bounds.getCentreY(), bounds.getWidth() - 60.0f, 1.0f);
-
-        g.setColour (kMuted.withAlpha (0.8f));
-        g.setFont (uiFont (11.0f, false, 0.08f));
-        g.drawText ("Drop a melodic sample here, or press LOAD SAMPLE",
-                    bounds.reduced (12.0f), juce::Justification::centred, false);
-        return;
-    }
-
-    const auto inner = bounds.reduced (9.0f, 8.0f);
-
-    if (bars > 0)
-    {
-        const float gap = 3.0f;
-        const float totalGap = gap * static_cast<float> (bars - 1);
-        const float regionW = (inner.getWidth() - totalGap) / static_cast<float> (bars);
-
-        for (int i = 0; i < bars; ++i)
-        {
-            const auto region = juce::Rectangle<float> (inner.getX() + static_cast<float> (i) * (regionW + gap),
-                                                        inner.getY(), regionW, inner.getHeight());
-            juce::ColourGradient grad (kAccent.withAlpha (0.13f), region.getX(), region.getY(),
-                                       kAccent.withAlpha (0.025f), region.getX(), region.getBottom(), false);
-            g.setGradientFill (grad);
-            g.fillRoundedRectangle (region, 5.0f);
-
-            g.setColour (kAccent.withAlpha (0.32f));
-            g.fillRect (region.getX(), region.getY() + 2.0f, 1.0f, region.getHeight() - 4.0f);
-
-            g.setColour (kAccent.withAlpha (0.15f));
-            g.fillRect (region.getRight() - 1.0f, region.getY() + 2.0f, 1.0f, region.getHeight() - 4.0f);
-        }
-    }
-
-    const int count = static_cast<int> (peaks.size());
-    const float midY = inner.getCentreY();
-    const float maxH = inner.getHeight() * 0.92f;
-    const float slot = inner.getWidth() / static_cast<float> (std::max (1, count));
-    const float barW = std::max (1.5f, std::min (3.2f, slot * 0.62f));
-
-    // Soft amber glow pass.
-    for (int i = 0; i < count; ++i)
-    {
-        const float p = juce::jlimit (0.0f, 1.0f, peaks[static_cast<size_t> (i)]);
-        const float h = std::max (2.5f, p * maxH);
-        const float x = inner.getX() + (static_cast<float> (i) + 0.5f) * slot;
-        g.setColour (kAccent.withAlpha (0.13f));
-        g.fillRoundedRectangle (x - barW * 0.5f - 1.6f, midY - h * 0.5f - 1.6f, barW + 3.2f, h + 3.2f, 2.8f);
-    }
-
-    // Crisp waveform bars.
-    for (int i = 0; i < count; ++i)
-    {
-        const float p = juce::jlimit (0.0f, 1.0f, peaks[static_cast<size_t> (i)]);
-        const float h = std::max (2.5f, p * maxH);
-        const float x = inner.getX() + (static_cast<float> (i) + 0.5f) * slot;
-        g.setColour (kAccent.withAlpha (0.88f));
-        g.fillRoundedRectangle (x - barW * 0.5f, midY - h * 0.5f, barW, h, barW * 0.46f);
-    }
-
-    if (playhead >= 0.0f && playhead <= 1.0f)
-    {
-        const float x = inner.getX() + inner.getWidth() * playhead;
-        g.setColour (kAccentBright.withAlpha (0.22f));
-        g.fillRect (x - 3.0f, inner.getY() - 4.0f, 6.0f, inner.getHeight() + 8.0f);
-
-        g.setColour (kAccentBright.withAlpha (0.95f));
-        g.fillRect (x - 0.8f, inner.getY() - 4.0f, 1.6f, inner.getHeight() + 8.0f);
-
-        juce::Path marker;
-        marker.startNewSubPath (x - 4.5f, inner.getY() - 5.0f);
-        marker.lineTo (x + 4.5f, inner.getY() - 5.0f);
-        marker.lineTo (x, inner.getY() + 0.5f);
-        marker.closeSubPath();
-        g.setColour (kAccentBright);
-        g.fillPath (marker);
-    }
-}
-
-//==============================================================================
-VortexStyleChip::VortexStyleChip (const juce::String& label)
-    : juce::Button (label)
-{
-    setClickingTogglesState (false);
-    setWantsKeyboardFocus (false);
-}
-
-void VortexStyleChip::setSelected (bool shouldBeSelected)
-{
-    if (selected == shouldBeSelected)
-        return;
-
-    selected = shouldBeSelected;
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexStyleChip::mouseEnter (const juce::MouseEvent& e)
-{
-    juce::Button::mouseEnter (e);
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexStyleChip::mouseExit (const juce::MouseEvent& e)
-{
-    juce::Button::mouseExit (e);
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexStyleChip::timerCallback()
-{
-    const float onTarget = selected ? 1.0f : 0.0f;
-    const float hoverTarget = (isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
-    const float oldOn = onT;
-    const float oldHover = hoverT;
-
-    onT = approachValue (onT, onTarget, 0.22f);
-    hoverT = approachValue (hoverT, hoverTarget, 0.30f);
-
-    if (onT == onTarget && hoverT == hoverTarget)
-        stopTimer();
-
-    if (onT != oldOn || hoverT != oldHover)
-        repaint();
-}
-
-void VortexStyleChip::paintButton (juce::Graphics& g, bool, bool)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const float on = onT;
-    const float hover = isEnabled() ? hoverT : 0.0f;
-
-    if (on < 0.98f)
-        drawSoftShadow (g, bounds, 11.0f, (1.0f - on) * (0.55f + 0.25f * hover), 3.0f);
-
-    const auto top = kPanelHi.interpolatedWith (juce::Colour::fromRGB (15, 17, 21), on)
-                        .interpolatedWith (kPanelHover, hover * 0.35f * (1.0f - on));
-    const auto bottom = kPanel.interpolatedWith (juce::Colour::fromRGB (12, 14, 18), on);
-    fillRoundedGradient (g, bounds, 11.0f, top, bottom);
-
-    if (on > 0.01f)
-    {
-        g.setColour (juce::Colours::black.withAlpha (0.42f * on));
-        g.drawRoundedRectangle (bounds.reduced (0.8f), 11.0f, 1.3f);
-    }
-
-    g.setColour (juce::Colours::white.withAlpha (0.04f * (1.0f - on)));
-    g.drawRoundedRectangle (bounds.reduced (0.5f), 11.0f, 1.0f);
-
-    g.setColour (kAccent.withAlpha (0.38f * on));
-    g.drawRoundedRectangle (bounds.reduced (0.5f), 11.0f, 1.0f);
-
-    auto textColour = kMuted.interpolatedWith (kAccent, on);
-
-    if (isEnabled() && hover > 0.01f)
-        textColour = textColour.interpolatedWith (kText, 0.25f * hover);
-
-    if (! isEnabled())
-        textColour = textColour.withAlpha (0.42f);
-
-    g.setColour (textColour);
-    g.setFont (uiFont (10.0f, true, 0.06f));
-    g.drawText (getButtonText(), getLocalBounds().toFloat().reduced (3.0f), juce::Justification::centred, false);
-}
-
-//==============================================================================
-void VortexDragTile::setReady (bool shouldBeReady)
-{
-    if (ready == shouldBeReady)
-        return;
-
-    ready = shouldBeReady;
-    repaint();
-}
-
-void VortexDragTile::setPreviewing (bool shouldPreview)
-{
-    if (previewing == shouldPreview)
-        return;
-
-    previewing = shouldPreview;
-    repaint();
-}
-
-void VortexDragTile::timerCallback()
-{
-    const float target = (hovered && isEnabled()) ? 1.0f : 0.0f;
-    const float old = hoverT;
-    hoverT = approachValue (hoverT, target, 0.26f);
-
-    if (hoverT == target)
-        stopTimer();
-
-    if (hoverT != old)
-        repaint();
-}
-
-void VortexDragTile::mouseEnter (const juce::MouseEvent&)
-{
-    hovered = true;
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexDragTile::mouseExit (const juce::MouseEvent&)
-{
-    hovered = false;
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexDragTile::mouseDown (const juce::MouseEvent&)
-{
-    pressed = true;
-    dragStarted = false;
-}
-
-void VortexDragTile::mouseDrag (const juce::MouseEvent& e)
-{
-    if (dragStarted || ! ready || ! pressed)
-        return;
-
-    if (e.getDistanceFromDragStart() < 3)
-        return;
-
-    dragStarted = true;
-
-    if (onDragStart != nullptr)
-        onDragStart();
-
-    pressed = false;
-    dragStarted = false;
-}
-
-void VortexDragTile::mouseUp (const juce::MouseEvent& e)
-{
-    const bool wasPressed = pressed;
-    pressed = false;
-
-    if (! dragStarted && wasPressed && getLocalBounds().contains (e.getPosition()) && onClick != nullptr)
-        onClick();
-
-    dragStarted = false;
-}
-
-void VortexDragTile::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const float hover = hoverT;
-    const float press = (pressed && ready) ? 1.0f : 0.0f;
-    const float glow = previewing ? 1.0f : 0.0f;
-    const float sink = press * 1.5f;
-
-    drawSoftShadow (g, bounds, 20.0f, 0.9f + 0.22f * hover, 6.0f - sink);
-
-    g.setGradientFill (juce::ColourGradient (kPanelHi.interpolatedWith (kPanelHover, hover),
-                                             bounds.getX(), bounds.getY(),
-                                             kPanel.interpolatedWith (kBackground, 0.2f),
-                                             bounds.getX(), bounds.getBottom(), false));
-    g.fillRoundedRectangle (bounds, 20.0f);
-
-    g.setColour (ready ? kAccent.withAlpha (0.26f + 0.12f * hover + 0.26f * glow)
-                       : kPanelLine.withAlpha (0.9f));
-    g.drawRoundedRectangle (bounds.reduced (0.75f), 20.0f, 1.2f);
-
-    g.setColour (ready ? kAccent.withAlpha (0.13f) : kMuted.withAlpha (0.08f));
-    g.drawRoundedRectangle (bounds.reduced (9.0f), 14.0f, 1.0f);
-
-    const float arrowSize = 42.0f;
-    const auto arrow = juce::Rectangle<float> (bounds.getCentreX() - arrowSize * 0.5f,
-                                               bounds.getY() + 46.0f - hover * 2.0f + sink,
-                                               arrowSize, arrowSize);
-
-    g.setColour (juce::Colours::black.withAlpha (0.45f));
-    g.fillRoundedRectangle (arrow.translated (0.0f, 5.0f).expanded (0.5f), 15.0f);
-
-    if (previewing)
-    {
-        g.setColour (kAccent.withAlpha (0.15f));
-        g.fillRoundedRectangle (arrow.expanded (4.0f), 18.0f);
-    }
-
-    if (ready)
-    {
-        juce::ColourGradient grad (kAccentBright, arrow.getX(), arrow.getY(), kAccentDeep, arrow.getX(), arrow.getBottom(), false);
-        grad.addColour (0.5f, kAccentMid);
-        g.setGradientFill (grad);
-        g.fillRoundedRectangle (arrow, 14.0f);
-
-        g.setColour (juce::Colours::white.withAlpha (0.5f));
-        g.fillRoundedRectangle (arrow.getX() + 12.0f, arrow.getY() + 1.2f, arrow.getWidth() - 24.0f, 1.2f, 0.6f);
-
-        strokeIcon (g, arrowDownPath(), arrow.reduced (11.0f), kInk, 2.5f);
-    }
-    else
-    {
-        fillRoundedGradient (g, arrow, 14.0f, juce::Colour::fromRGB (36, 40, 47), juce::Colour::fromRGB (22, 24, 30));
-        g.setColour (juce::Colours::white.withAlpha (0.06f));
-        g.drawRoundedRectangle (arrow.reduced (0.6f), 14.0f, 1.0f);
-
-        strokeIcon (g, arrowDownPath(), arrow.reduced (11.0f), kMuted.withAlpha (0.6f), 2.5f);
-    }
-
-    g.setColour (ready ? kText : kMuted);
-    g.setFont (uiFont (12.5f, true, 0.13f));
-    g.drawText (ready ? "DRAG TO FL STUDIO" : "SLICE FIRST",
-                juce::Rectangle<float> (bounds.getX(), bounds.getY() + 105.0f + sink, bounds.getWidth(), 18.0f),
-                juce::Justification::centred, false);
-
-    g.setColour (kMuted.interpolatedWith (kText, 0.25f * hover));
-    g.setFont (uiFont (10.5f, false, 0.05f));
-    g.drawText (ready ? "Drop on Playlist / Channel Rack" : "Slice to render the loop first",
-                juce::Rectangle<float> (bounds.getX() + 12.0f, bounds.getY() + 126.0f + sink, bounds.getWidth() - 24.0f, 16.0f),
-                juce::Justification::centred, true);
-
-    const auto tagText = ready ? ("MAIN LOOP " + kMidDot + " WAV 24-BIT") : juce::String ("AWAITING RENDER");
-    const auto tagFont = uiFont (8.5f, true, 0.12f);
-    const float tagW = juce::GlyphArrangement::getStringWidth (tagFont, tagText) + 22.0f;
-    const auto tag = juce::Rectangle<float> (bounds.getCentreX() - tagW * 0.5f,
-                                             bounds.getY() + 180.0f + sink, tagW, 22.0f);
-
-    g.setColour (kAccent.withAlpha (ready ? 0.10f : 0.05f));
-    g.fillRoundedRectangle (tag, 11.0f);
-    g.setColour (kAccent.withAlpha (ready ? 0.22f + 0.15f * glow : 0.12f));
-    g.drawRoundedRectangle (tag.reduced (0.5f), 11.0f, 1.0f);
-    g.setColour (kAccent.withAlpha (ready ? 0.9f : 0.45f));
-    g.setFont (tagFont);
-    g.drawText (tagText, tag, juce::Justification::centred, false);
-}
-
-//==============================================================================
-void VortexVariationTile::setContent (const juce::String& newTitle,
-                                      const juce::String& newSubtitle,
-                                      std::vector<float> newPeaks)
-{
-    title = newTitle;
-    subtitle = newSubtitle;
-    peaks = std::move (newPeaks);
-    playhead = -1.0f;
-    repaint();
-}
-
-void VortexVariationTile::setSelected (bool shouldBeSelected)
-{
-    if (selected == shouldBeSelected)
-        return;
-
-    selected = shouldBeSelected;
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexVariationTile::setPlayhead (float phase)
-{
-    if (phase == playhead)
-        return;
-
-    if (phase >= 0.0f && playhead >= 0.0f && std::abs (phase - playhead) < 0.0018f)
-        return;
-
-    playhead = phase;
-    repaint();
-}
-
-void VortexVariationTile::timerCallback()
-{
-    const float hoverTarget = (hovered && isEnabled()) ? 1.0f : 0.0f;
-    const float selTarget = selected ? 1.0f : 0.0f;
-    const float oldHover = hoverT;
-    const float oldSel = selectedT;
-
-    hoverT = approachValue (hoverT, hoverTarget, 0.28f);
-    selectedT = approachValue (selectedT, selTarget, 0.22f);
-
-    if (hoverT == hoverTarget && selectedT == selTarget)
-        stopTimer();
-
-    if (hoverT != oldHover || selectedT != oldSel)
-        repaint();
-}
-
-void VortexVariationTile::mouseEnter (const juce::MouseEvent&)
-{
-    hovered = true;
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexVariationTile::mouseExit (const juce::MouseEvent&)
-{
-    hovered = false;
-
-    if (! isTimerRunning())
-        startTimerHz (30);
-}
-
-void VortexVariationTile::mouseDown (const juce::MouseEvent&)
-{
-    pressed = true;
-    dragStarted = false;
-}
-
-void VortexVariationTile::mouseDrag (const juce::MouseEvent& e)
-{
-    if (dragStarted || ! pressed)
-        return;
-
-    if (e.getDistanceFromDragStart() < 3)
-        return;
-
-    dragStarted = true;
-
-    if (onDragStart != nullptr)
-        onDragStart();
-
-    pressed = false;
-    dragStarted = false;
-}
-
-void VortexVariationTile::mouseUp (const juce::MouseEvent& e)
-{
-    const bool wasPressed = pressed;
-    pressed = false;
-
-    if (! dragStarted && wasPressed && getLocalBounds().contains (e.getPosition()) && onClick != nullptr)
-        onClick();
-
-    dragStarted = false;
-}
-
-void VortexVariationTile::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const float hover = isEnabled() ? hoverT : 0.0f;
-    const float sel = selectedT;
-    const float press = (pressed && isEnabled()) ? 1.0f : 0.0f;
-    const float sink = press * 1.2f;
-
-    drawSoftShadow (g, bounds, 14.0f, 0.8f + 0.22f * hover, 4.0f - sink);
-
-    if (sel > 0.01f)
-    {
-        g.setColour (kAccent.withAlpha (0.16f * sel));
-        g.fillRoundedRectangle (bounds.expanded (2.0f), 16.0f);
-    }
-
-    const auto body = bounds.translated (0.0f, sink);
-    g.setGradientFill (juce::ColourGradient (kPanelHi.interpolatedWith (kPanelHover, hover + sel * 0.2f),
-                                             body.getX(), body.getY(),
-                                             kPanel, body.getX(), body.getBottom(), false));
-    g.fillRoundedRectangle (body, 14.0f);
-
-    g.setColour (kPanelLine.withAlpha (0.9f));
-    g.drawRoundedRectangle (body.reduced (0.6f), 14.0f, 1.0f);
-
-    if (sel > 0.01f)
-    {
-        g.setColour (kAccent.withAlpha (0.44f * sel));
-        g.drawRoundedRectangle (body.reduced (0.75f), 14.0f, 1.2f);
-    }
-    else if (hover > 0.01f)
-    {
-        g.setColour (kAccent.withAlpha (0.22f * hover));
-        g.drawRoundedRectangle (body.reduced (0.75f), 14.0f, 1.2f);
-    }
-
-    // Title (top-left) and grip (top-right).
-    g.setColour (kText.withAlpha (0.92f));
-    g.setFont (uiFont (10.5f, true, 0.08f));
-    g.drawText (title, juce::Rectangle<float> (body.getX() + 11.0f, body.getY() + 7.0f, body.getWidth() - 36.0f, 15.0f),
-                juce::Justification::centredLeft, true);
-
-    drawGripDots (g, juce::Rectangle<float> (body.getRight() - 21.0f, body.getY() + 9.0f, 10.0f, 12.0f),
-                  kAccent.withAlpha (sel > 0.5f ? 0.85f : (0.42f + 0.25f * hover)));
-
-    // Compact waveform.
-    const auto waveArea = juce::Rectangle<float> (body.getX() + 11.0f, body.getY() + 27.0f,
-                                                  body.getWidth() - 22.0f, body.getHeight() - 48.0f);
-    const float midY = waveArea.getCentreY();
-    const float amplitude = waveArea.getHeight() * 0.46f;
-
-    if (peaks.empty())
-    {
-        g.setColour (kPanelLine.withAlpha (0.7f));
-        g.fillRect (waveArea.getX(), midY, waveArea.getWidth(), 1.0f);
-    }
-    else
-    {
-        const int count = static_cast<int> (peaks.size());
-        const float slot = waveArea.getWidth() / static_cast<float> (count);
-        const float barW = std::max (1.0f, std::min (2.0f, slot * 0.56f));
-        const auto waveColour = kMuted.interpolatedWith (kAccent, sel).withAlpha (0.42f + 0.42f * sel + 0.14f * hover);
-        g.setColour (waveColour);
-
-        for (int i = 0; i < count; ++i)
-        {
-            const float p = juce::jlimit (0.0f, 1.0f, peaks[static_cast<size_t> (i)]);
-            const float h = std::max (1.4f, p * amplitude);
-            const float x = waveArea.getX() + (static_cast<float> (i) + 0.5f) * slot;
-            g.fillRoundedRectangle (x - barW * 0.5f, midY - h, barW, h * 2.0f, barW * 0.46f);
-        }
-    }
-
-    if (playhead >= 0.0f && playhead <= 1.0f)
-    {
-        const float x = waveArea.getX() + waveArea.getWidth() * playhead;
-        g.setColour (kAccentBright.withAlpha (0.22f));
-        g.fillRect (x - 2.5f, waveArea.getY() - 2.0f, 5.0f, waveArea.getHeight() + 4.0f);
-        g.setColour (kAccentBright.withAlpha (0.95f));
-        g.fillRect (x - 0.8f, waveArea.getY() - 2.0f, 1.6f, waveArea.getHeight() + 4.0f);
-    }
-
-    g.setColour (kMuted.withAlpha (sel > 0.5f ? 0.95f : 0.8f));
-    g.setFont (uiFont (8.5f, true, 0.10f));
-    g.drawText (subtitle.toUpperCase(),
-                juce::Rectangle<float> (body.getX() + 11.0f, body.getBottom() - 20.0f, body.getWidth() - 22.0f, 14.0f),
-                juce::Justification::centredLeft, true);
-}
-
-//==============================================================================
-// Editor
-//==============================================================================
 VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
@@ -1654,102 +290,55 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 {
     setOpaque (true);
     setResizable (false, false);
-    setSize (kWindowWidth, kWindowHeight);
+    setSize (900, 620);
     setLookAndFeel (&lookAndFeel);
+    setWantsKeyboardFocus (true);
 
-    // ---- Sample card ----
+    addAndMakeVisible (waveView);
+    waveView.setInterceptsMouseClicks (false, false);
+
     loadButton.onClick = [this] { chooseSample(); };
     addAndMakeVisible (loadButton);
-    waveform.setBounds (waveformBoundsInt());
-    addAndMakeVisible (waveform);
 
-    // ---- Readout cards ----
-    tempoCard.setContent (juce::String (120.0, 1), "bpm");
-    barsCard.onClick = [this] { showBarsMenu(); };
-    gridCard.onClick = [this] { showGridMenu(); };
-    addAndMakeVisible (tempoCard);
-    addAndMakeVisible (keyCard);
-    addAndMakeVisible (barsCard);
-    addAndMakeVisible (gridCard);
-
-    // ---- Action row ----
-    sliceButton.onClick = [this] { beginSlice(); };
-    transposeDial.onClick = [this] { showTransposeMenu(); };
-    transposeDial.onNudge = [this] (int delta) { nudgeTranspose (delta); };
-    transposeDial.onReset = [this] { applyTranspose (0); };
-    shuffleButton.onClick = [this] { shuffleSeed(); };
-    generateButton.onClick = [this] { beginSlice(); };
-    addAndMakeVisible (sliceButton);
-    addAndMakeVisible (transposeDial);
-    addAndMakeVisible (shuffleButton);
-    addAndMakeVisible (generateButton);
-
-    // ---- Style chips ----
-    const char* styleNames[] { "All styles", "Straight", "Drop", "Stutter", "Roll", "Reverse", "Half Time" };
-
-    for (int i = 0; i < 7; ++i)
-    {
-        auto chip = std::make_unique<VortexStyleChip> (styleNames[i]);
-        chip->onClick = [this, i] { applyStyle (i); };
-        addAndMakeVisible (*chip);
-        styleChips.push_back (std::move (chip));
-    }
-
-    // ---- Header preview toggle ----
-    previewButton.onClick = [this]
-    {
-        if (previewOn)
-        {
-            setPreviewOn (false);
-            return;
-        }
-
-        int selection = previewSelection;
-
-        if (previewClipForSelection (selection) == nullptr)
-        {
-            if (mainPreviewClip != nullptr)
-            {
-                selection = -1;
-            }
-            else
-            {
-                selection = -1;
-
-                for (size_t i = 0; i < exportedVariations.size(); ++i)
-                {
-                    if (exportedVariations[i].previewClip != nullptr)
-                    {
-                        selection = static_cast<int> (i);
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (previewClipForSelection (selection) != nullptr)
-            selectPreview (selection, true);
-    };
+    previewButton.onClick = [this] { togglePreview(); };
     addAndMakeVisible (previewButton);
 
-    // ---- Lower grid ----
-    dragTile.onDragStart = [this] { startExportDrag(); };
-    dragTile.onClick = [this] { onTileClicked (-1); };
-    addAndMakeVisible (dragTile);
+    heroButton.onClick = [this] { beginSlice(); };
+    addAndMakeVisible (heroButton);
 
-    // Restore the session (sample path, bar count, grid, style, transpose).
+    barsKnob.onChange = [this] (int bars) { applyBars (bars); };
+    barsKnob.onMenu = [this] { showBarsMenu(); };
+    barsKnob.onReset = [this] { applyBars (4); };
+    gridKnob.onChange = [this] (int slices) { applyGrid (slices); };
+    gridKnob.onMenu = [this] { showGridMenu(); };
+    gridKnob.onReset = [this] { applyGrid (8); };
+    transposeKnob.onChange = [this] (int semitones) { applyTranspose (semitones); };
+    transposeKnob.onMenu = [this] { showTransposeMenu(); };
+    transposeKnob.onReset = [this] { applyTranspose (0); };
+    addAndMakeVisible (barsKnob);
+    addAndMakeVisible (gridKnob);
+    addAndMakeVisible (transposeKnob);
+
+    seedButton.onClick = [this] { shuffleSeed(); };
+    addAndMakeVisible (seedButton);
+
+    mainRow.onDragStart = [this] { startExportDrag(); };
+    mainRow.onClick = [this] { onTileClicked (-1); };
+    mainRow.setAppearance (0.35f, true, false);
+    addAndMakeVisible (mainRow);
+
+    // Restore the session (sample path, bars, grid, transpose, seed).
     const auto state = processorRef.getSessionState();
-
-    for (int i = 0; i < static_cast<int> (styleChips.size()); ++i)
-        styleChips[static_cast<size_t> (i)]->setSelected (i == state.variationStyle);
-
-    transposeDial.setSemitones (state.transposeSemitones);
+    barsKnob.setValue (state.bars);
+    gridKnob.setValue (state.slicesPerBar);
+    transposeKnob.setValue (state.transposeSemitones);
 
     resized();
+    waveRevision = 0;
+    lastWaveRevision = -1;
+    setStatus ("Load a melodic sample to begin.", false);
+    applyStateToUi();
     updateReadouts();
-    updateWaveformRegions();
-    updateControls();
-    setStatus ("Ready - load a melodic sample or drop one on the window.");
 
     startTimerHz (30);
 
@@ -1811,216 +400,846 @@ VortexAudioProcessorEditor::~VortexAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
+//==============================================================================
+// Painted chrome
+//==============================================================================
 void VortexAudioProcessorEditor::paint (juce::Graphics& g)
+{
+    paintBackground (g);
+    paintTopBar (g);
+    paintDisplay (g);
+    paintRightColumn (g);
+    paintGridEmptyNote (g);
+    paintFooter (g);
+}
+
+void VortexAudioProcessorEditor::paintBackground (juce::Graphics& g) const
 {
     const auto width = static_cast<float> (getWidth());
     const auto height = static_cast<float> (getHeight());
 
-    // Charcoal vertical wash with a restrained warm glow at the top.
-    g.setGradientFill (juce::ColourGradient (juce::Colour::fromRGB (17, 19, 24), 0.0f, 0.0f,
-                                             kBackground, 0.0f, height, false));
+    juce::ColourGradient wash (onyx::bg1, 0.0f, 0.0f, onyx::bg2, 0.0f, height, false);
+    wash.addColour (0.58, onyx::bg0);
+    g.setGradientFill (wash);
     g.fillAll();
 
-    for (int i = 7; i >= 1; --i)
+    // Soft top glow (680 x 220 at 50% / -60px, white 5.5% fading out).
     {
-        const auto fi = static_cast<float> (i);
-        const auto rx = 120.0f + 42.0f * fi;
-        const auto ry = 50.0f + 22.0f * fi;
-        g.setColour (kAccent.withAlpha (0.012f + 0.003f * (8.0f - fi)));
-        g.fillEllipse (width * 0.5f - rx, 18.0f - ry, rx * 2.0f, ry * 2.0f);
+        constexpr int layers = 14;
+
+        for (int i = layers; i >= 1; --i)
+        {
+            const float t = static_cast<float> (i) / static_cast<float> (layers);
+            const float rx = 680.0f * t;
+            const float ry = 220.0f * t;
+            g.setColour (juce::Colours::white.withAlpha (0.055f / static_cast<float> (layers)));
+            g.fillEllipse (width * 0.5f - rx, -60.0f - ry, rx * 2.0f, ry * 2.0f);
+        }
     }
 
-    g.setColour (juce::Colours::white.withAlpha (0.04f));
+    // Faint top sheen.
+    {
+        const float sheenHeight = height * 0.18f;
+        juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.018f), 0.0f, 0.0f,
+                                    juce::Colours::white.withAlpha (0.0f), 0.0f, sheenHeight, false);
+        g.setGradientFill (sheen);
+        g.fillRect (0.0f, 0.0f, width, sheenHeight);
+    }
+
+    g.setColour (juce::Colours::white.withAlpha (0.05f));
     g.fillRect (0.0f, 0.0f, width, 1.0f);
+}
 
-    // ---- Header ----
+void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
+{
+    const auto width = static_cast<float> (getWidth());
+
+    g.setColour (juce::Colours::black.withAlpha (0.22f));
+    g.fillRect (0.0f, 0.0f, width, 48.0f);
+    g.setColour (onyx::lineSoft);
+    g.fillRect (0.0f, 47.0f, width, 1.0f);
+
+    // Brand.
+    drawVortexMark (g, { 22.0f, 11.0f, 26.0f, 26.0f }, onyx::silver);
+
+    const auto wordFont = onyx::uiFont (13.0f, true, 0.36f);
+    const float wordW = onyx::textWidth (wordFont, "VORTEX");
+    g.setColour (onyx::text);
+    g.setFont (wordFont);
+    g.drawText ("VORTEX", juce::Rectangle<float> (59.0f, 0.0f, wordW + 8.0f, 48.0f),
+                juce::Justification::centredLeft, false);
+
+    // HUD: tempo / key.
+    const float brandRight = 22.0f + 26.0f + 11.0f + std::max (0.0f, wordW - 2.0f);
+    float hudX = brandRight + 26.0f + 10.0f;
+
+    const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
+    const juce::String bpmText (bpm, 1);
+
+    drawHudItem (g, hudX, "Tempo", bpmText, "BPM");
+    hudX += hudItemWidth (bpmText, "BPM");
+
+    hudX += 22.0f;
+    g.setColour (onyx::lineSoft);
+    g.fillRect (std::round (hudX), 13.0f, 1.0f, 22.0f);
+    hudX += 1.0f + 22.0f;
+
+    const auto keyRoot = keyRootText();
+    drawHudItem (g, hudX, "Key", keyRoot, keyUnitText());
+
+    // Top-right: LED + status label (the preview button is a child component).
+    const auto state = viewState();
+    const auto label = statusLabel().toUpperCase();
+    const auto statusFont = onyx::uiFont (8.5f, true, 0.20f);
+    const float statusW = onyx::textWidth (statusFont, label);
+    const float rightEdge = static_cast<float> (getWidth()) - 22.0f;
+    const float textX = rightEdge - statusW;
+
+    g.setColour (onyx::muted);
+    g.setFont (statusFont);
+    g.drawText (label, juce::Rectangle<float> (textX - 2.0f, 0.0f, statusW + 4.0f, 48.0f),
+                juce::Justification::centredLeft, false);
+
+    const juce::Point<float> led (textX - 7.0f - 5.0f, 24.0f);
+    juce::Colour ledColour = juce::Colour::fromRGB (111, 119, 131);
+    bool glow = false;
+
+    if (statusWarning)
     {
-        const auto mark = juce::Rectangle<float> (26.0f, 22.0f, 44.0f, 44.0f);
-        drawRaisedPanel (g, mark, 13.0f, juce::Colour::fromRGB (35, 38, 45),
-                         juce::Colour::fromRGB (17, 19, 24), 0.9f, 4.0f);
-        drawVortexMark (g, mark.reduced (8.0f, 8.0f));
-
-        g.setColour (kText);
-        g.setFont (uiFont (23.0f, true, 0.30f));
-        g.drawText ("VORTEX", juce::Rectangle<float> (84.0f, 20.0f, 300.0f, 28.0f),
-                    juce::Justification::centredLeft, false);
-
-        g.setColour (kMuted);
-        g.setFont (uiFont (9.0f, true, 0.17f));
-        g.drawText ("MELODIC SAMPLER  " + kMidDot + "  LOOP INSTRUMENT",
-                    juce::Rectangle<float> (85.0f, 48.0f, 380.0f, 14.0f),
-                    juce::Justification::centredLeft, false);
-
-        const auto pill = juce::Rectangle<float> (kPillRight - kPillWidth, 32.0f, kPillWidth, 26.0f);
-        g.setColour (juce::Colour::fromRGB (21, 23, 28));
-        g.fillRoundedRectangle (pill, 13.0f);
-        g.setColour (kAccent.withAlpha (0.22f));
-        g.drawRoundedRectangle (pill.reduced (0.5f), 13.0f, 1.0f);
-        g.setColour (kAccent);
-        g.fillEllipse (pill.getX() + 12.0f, pill.getCentreY() - 3.0f, 6.0f, 6.0f);
-
-        const auto pillText = job != nullptr ? juce::String ("VST3 ") + kMidDot + " WORKING"
-                            : previewOn     ? juce::String ("VST3 ") + kMidDot + " PLAYING"
-                                            : juce::String ("VST3 ") + kMidDot + " READY";
-
-        g.setColour (kAccent);
-        g.setFont (uiFont (9.0f, true, 0.16f));
-        g.drawText (pillText, pill.withTrimmedLeft (23.0f).withTrimmedRight (10.0f),
-                    juce::Justification::centredLeft, false);
+        ledColour = onyx::err;
+        glow = true;
     }
-
-    // ---- Sample card ----
+    else switch (state)
     {
-        const auto card = sampleCardArea();
-        drawRaisedPanel (g, card, 20.0f, juce::Colour::fromRGB (24, 27, 32),
-                         juce::Colour::fromRGB (18, 20, 24), 1.0f, 7.0f);
+        case ViewState::Empty:
+            ledColour = juce::Colour::fromRGB (60, 65, 74);
+            break;
 
-        const auto dot = juce::Rectangle<float> (44.0f, 92.0f, 30.0f, 30.0f);
-        fillRoundedGradient (g, dot, 9.0f, juce::Colour::fromRGB (33, 36, 44), juce::Colour::fromRGB (21, 23, 28));
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.drawRoundedRectangle (dot.reduced (0.6f), 9.0f, 1.0f);
-        g.setColour (juce::Colour::fromRGB (41, 45, 55));
-        g.drawRoundedRectangle (dot.reduced (1.4f), 8.0f, 1.0f);
-        drawMusicNote (g, juce::Rectangle<float> (52.0f, 99.0f, 14.0f, 16.0f), kAccent);
+        case ViewState::Analysed:
+            ledColour = previewOn ? onyx::white : juce::Colour::fromRGB (111, 119, 131);
+            glow = previewOn;
+            break;
 
-        juce::String fileName = "No sample loaded";
-        juce::String fileInfo = juce::String ("Drop a melodic sample ") + kMidDot + " WAV, AIFF, FLAC, MP3 or OGG";
-
-        if (analysed.ok)
+        case ViewState::Rendering:
         {
-            fileName = juce::File (juce::String (analysed.sourceName)).getFileName();
-
-            const auto& a = analysed.analysis;
-            juce::String info;
-            info << juce::String (a.durationSeconds, 1) << " s  " << kMidDot << "  "
-                 << juce::String (a.sampleRate / 1000.0, 1) << " kHz  " << kMidDot << "  "
-                 << (analysed.source.numChannels() > 1 ? "stereo" : "mono");
-
-            if (a.key.valid)
-                info << "  " << kMidDot << "  " << juce::String (a.key.name())
-                     << (a.key.minor ? " minor" : " major");
-
-            fileInfo = info;
+            const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (static_cast<float> (
+                juce::Time::getMillisecondCounterHiRes()) * juce::MathConstants<float>::twoPi / 1100.0f));
+            ledColour = onyx::silver.withAlpha (pulse);
+            break;
         }
 
-        g.setColour (analysed.ok ? kText : kMuted);
-        g.setFont (uiFont (13.5f, true, 0.02f));
-        g.drawText (fileName, juce::Rectangle<float> (84.0f, 88.0f, 466.0f, 18.0f),
+        case ViewState::Stale:
+            ledColour = onyx::muted;
+            break;
+
+        case ViewState::Ready:
+            ledColour = onyx::white;
+            glow = true;
+            break;
+    }
+
+    if (glow && ledColour.getAlpha() > 0.4f)
+    {
+        const auto haloColour = statusWarning ? onyx::err : onyx::white;
+        g.setColour (haloColour.withAlpha (0.16f));
+        g.fillEllipse (led.x - 4.5f, led.y - 4.5f, 14.0f, 14.0f);
+        g.setColour (haloColour.withAlpha (0.08f));
+        g.fillEllipse (led.x - 7.0f, led.y - 7.0f, 19.0f, 19.0f);
+    }
+
+    g.setColour (ledColour);
+    g.fillEllipse (led.x - 2.5f, led.y - 2.5f, 5.0f, 5.0f);
+}
+
+void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
+{
+    const juce::Rectangle<float> panel (22.0f, 64.0f, 536.0f, 236.0f);
+    const auto state = viewState();
+    const auto session = processorRef.getSessionState();
+
+    // Panel.
+    {
+        const juce::ColourGradient body (juce::Colour::fromRGB (11, 12, 15), panel.getX(), panel.getY(),
+                                         juce::Colour::fromRGB (8, 9, 11), panel.getX(), panel.getBottom(), false);
+        g.setGradientFill (body);
+        g.fillRoundedRectangle (panel, 14.0f);
+
+        g.setColour (juce::Colour::fromRGB (27, 30, 35));
+        g.drawRoundedRectangle (panel.reduced (0.5f), 14.0f, 1.0f);
+
+        g.setColour (juce::Colours::white.withAlpha (0.035f));
+        g.fillRect (panel.getX() + 14.0f, panel.getY() + 1.0f, panel.getWidth() - 28.0f, 1.0f);
+    }
+
+    // Header: note badge, file name, file sub-line (load button is a child).
+    {
+        const juce::Rectangle<float> note (38.0f, 81.0f, 26.0f, 26.0f);
+        g.setColour (juce::Colour::fromRGB (20, 22, 26));
+        g.fillEllipse (note);
+        g.setColour (juce::Colour::fromRGB (42, 46, 53));
+        g.drawEllipse (note.reduced (0.5f), 1.0f);
+        onyx::drawNoteGlyph (g, { 45.5f, 87.5f, 11.0f, 13.0f }, onyx::silver);
+    }
+
+    juce::String fileName;
+    juce::String fileSub;
+
+    if (state == ViewState::Empty)
+    {
+        fileName = "No sample loaded";
+        fileSub = "Drop a wav, aiff, flac or mp3";
+    }
+    else if (job != nullptr && ! analysed.ok)
+    {
+        fileName = pendingLoadName.isNotEmpty() ? pendingLoadName : juce::String ("Loading") + onyx::ellipsis();
+        fileSub = "Reading audio";
+    }
+    else
+    {
+        fileName = juce::File (juce::String (analysed.sourceName)).getFileName();
+
+        if (job != nullptr)
+            fileSub = "Rendering " + onyx::midDot() + " Rubber Band";
+        else
+            fileSub = "Analysed " + onyx::midDot() + " " + juce::String (analysed.analysis.durationSeconds, 1) + " s";
+    }
+
+    {
+        const auto nameFont = onyx::uiFont (12.0f, true, 0.02f);
+        const auto subFont = onyx::uiFont (9.0f, false, 0.10f);
+
+        g.setColour (state == ViewState::Empty ? onyx::muted : onyx::text);
+        g.setFont (nameFont);
+        g.drawText (fileName, juce::Rectangle<float> (74.0f, 79.0f, 346.0f, 15.0f),
                     juce::Justification::centredLeft, true);
 
-        g.setColour (kMuted);
-        g.setFont (uiFont (10.0f, false, 0.04f));
-        g.drawText (fileInfo, juce::Rectangle<float> (84.0f, 107.0f, 470.0f, 15.0f),
+        g.setColour (onyx::muted);
+        g.setFont (subFont);
+        g.drawText (fileSub.toUpperCase(), juce::Rectangle<float> (74.0f, 95.0f, 346.0f, 12.0f),
                     juce::Justification::centredLeft, true);
     }
 
-    // ---- Status strip (thin progress line + single-line status) ----
+    // Foot: meta line (left) and display-state (right).
+    const auto displayStateFont = onyx::uiFont (8.5f, true, 0.18f);
+    juce::String displayState;
+    juce::Colour displayStateColour = onyx::faint;
+
+    if (statusWarning)
     {
-        const auto strip = statusBounds().toFloat();
-        const auto track = juce::Rectangle<float> (strip.getX(), strip.getY() + 1.0f, strip.getWidth(), 3.0f);
-        g.setColour (juce::Colour::fromRGB (27, 30, 36));
-        g.fillRoundedRectangle (track, 1.5f);
-
-        const float progress = job != nullptr ? jobProgress.load()
-                                              : (rendered.ok ? 1.0f : (analysed.ok ? 0.35f : 0.0f));
-
-        if (progress > 0.001f)
+        displayState = statusText;
+        displayStateColour = onyx::err;
+    }
+    else
+    {
+        switch (state)
         {
-            const float clamped = juce::jlimit (0.0f, 1.0f, progress);
-            const auto fill = track.withWidth (std::max (3.0f, track.getWidth() * clamped));
-            g.setGradientFill (juce::ColourGradient (kAccentDeep, fill.getX(), 0.0f,
-                                                     kAccent, fill.getRight(), 0.0f, false));
-            g.fillRoundedRectangle (fill, 1.5f);
-        }
+            case ViewState::Empty:
+                displayState = "Waiting for a sample";
+                displayStateColour = onyx::muted;
+                break;
 
-        g.setColour (statusWarning ? kWarning : kMuted);
-        g.setFont (uiFont (10.5f, false, 0.035f));
-        g.drawText (statusText, juce::Rectangle<float> (strip.getX(), strip.getY() + 8.0f,
-                                                        strip.getWidth(), 19.0f),
-                    juce::Justification::centredLeft, true);
+            case ViewState::Analysed:
+                displayState = "Ready to slice " + onyx::midDot() + " " + juce::String (session.bars) + " bars";
+                displayStateColour = onyx::muted;
+                break;
+
+            case ViewState::Rendering:
+                displayState = (analysed.ok ? juce::String ("Rendering ") + onyx::midDot() + " 6 variations"
+                                            : juce::String ("Analysing ") + onyx::midDot() + " reading audio");
+                displayStateColour = onyx::faint;
+                break;
+
+            case ViewState::Stale:
+                displayState = "Settings changed " + onyx::midDot() + " press slice";
+                displayStateColour = onyx::faint;
+                break;
+
+            case ViewState::Ready:
+                displayState = "Ready " + onyx::midDot() + " " + juce::String (rendered.plan.bars) + " bars "
+                             + onyx::midDot() + " " + juce::String (rendered.plan.sliceCount) + " slices";
+                displayStateColour = onyx::white;
+                break;
+        }
     }
 
-    // ---- Footer ----
+    if (! statusWarning)
+        displayState = displayState.toUpperCase();
+
+    const float stateW = onyx::textWidth (displayStateFont, displayState);
+    const float footY = 273.0f;
+    const float footH = 16.0f;
+    g.setColour (displayStateColour);
+    g.setFont (displayStateFont);
+    g.drawText (displayState, juce::Rectangle<float> (542.0f - stateW - 4.0f, footY, stateW + 4.0f, footH),
+                juce::Justification::centredRight, true);
+
+    // Meta line.
     {
-        g.setColour (juce::Colour::fromRGB (108, 116, 130));
-        g.setFont (uiFont (9.0f, true, 0.11f));
-        g.drawText (juce::String ("RENDERED LOCALLY  ") + kMidDot + "  48 KHZ / 24-BIT WAV + ACID",
-                    juce::Rectangle<float> (26.0f, 732.0f, 420.0f, 22.0f),
+        const auto regular = onyx::uiFont (9.5f, false, 0.05f);
+        const auto bold = onyx::uiFont (9.5f, true, 0.05f);
+        float x = 38.0f;
+
+        juce::Graphics::ScopedSaveState clipState (g);
+        const float metaMaxW = std::max (40.0f, 542.0f - stateW - 12.0f - 38.0f);
+        g.reduceClipRegion (juce::Rectangle<int> (38, 271, static_cast<int> (metaMaxW), 20));
+
+        auto drawSeg = [&] (const juce::String& text, const juce::Font& font, juce::Colour colour)
+        {
+            g.setColour (colour);
+            g.setFont (font);
+            g.drawText (text, juce::Rectangle<float> (x, footY, onyx::textWidth (font, text) + 4.0f, footH),
+                        juce::Justification::centredLeft, false);
+            x += onyx::textWidth (font, text);
+        };
+
+        if (! analysed.ok)
+        {
+            drawSeg (onyx::emDash(), regular, onyx::muted);
+        }
+        else
+        {
+            const auto dot = " " + onyx::midDot() + " ";
+            drawSeg (juce::String (analysed.analysis.durationSeconds, 1) + " s", regular, onyx::muted);
+            drawSeg (dot, regular, onyx::faint);
+            drawSeg (juce::String (analysed.analysis.sampleRate / 1000.0, 1) + " kHz", regular, onyx::muted);
+            drawSeg (dot, regular, onyx::faint);
+            drawSeg (analysed.source.numChannels() > 1 ? "Stereo" : "Mono", regular, onyx::muted);
+
+            juce::String keyPhrase;
+            bool haveKey = false;
+            const bool sourceKeyValid = analysed.analysis.key.valid;
+            const bool sourceMinor = analysed.analysis.key.minor; // key mode is preserved by transpose
+
+            auto keyWithMode = [sourceMinor] (int root) -> juce::String
+            {
+                return juce::String (vortex::analysis::keyName (root, sourceMinor))
+                       + (sourceMinor ? " minor" : " major");
+            };
+
+            if (state == ViewState::Stale)
+            {
+                if (sourceKeyValid)
+                {
+                    const int transpose = session.transposeSemitones;
+                    const auto sourceName = keyWithMode (analysed.analysis.key.root);
+
+                    if (transpose != 0)
+                    {
+                        const int targetRoot = ((analysed.analysis.key.root + transpose) % 12 + 12) % 12;
+                        keyPhrase = sourceName + " " + arrowRight() + " " + keyWithMode (targetRoot)
+                                  + " (" + signedInt (transpose) + ")";
+                    }
+                    else
+                    {
+                        keyPhrase = sourceName;
+                    }
+
+                    haveKey = true;
+                }
+            }
+            else if (rendered.ok)
+            {
+                const bool renderedSourceValid = rendered.analysis.key.valid;
+                const bool renderedMinor = rendered.analysis.key.minor;
+                const int targetRoot = rendered.plan.targetKeyRoot;
+
+                auto renderedKey = [renderedMinor] (int root) -> juce::String
+                {
+                    return juce::String (vortex::analysis::keyName (root, renderedMinor))
+                           + (renderedMinor ? " minor" : " major");
+                };
+
+                if (targetRoot >= 0 && targetRoot <= 11)
+                {
+                    const auto targetName = renderedKey (targetRoot);
+                    const int transpose = rendered.plan.pitchSemitones;
+
+                    if (transpose != 0 && renderedSourceValid)
+                        keyPhrase = renderedKey (rendered.analysis.key.root) + " " + arrowRight() + " "
+                                  + targetName + " (" + signedInt (transpose) + ")";
+                    else
+                        keyPhrase = targetName;
+
+                    haveKey = true;
+                }
+                else if (renderedSourceValid)
+                {
+                    keyPhrase = renderedKey (rendered.analysis.key.root);
+                    haveKey = true;
+                }
+            }
+            else if (sourceKeyValid)
+            {
+                keyPhrase = keyWithMode (analysed.analysis.key.root);
+                haveKey = true;
+            }
+
+            if (haveKey && keyPhrase.isNotEmpty())
+            {
+                drawSeg (dot, regular, onyx::faint);
+                drawSeg (keyPhrase, bold, onyx::text);
+            }
+        }
+    }
+}
+
+void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
+{
+    const auto state = viewState();
+
+    if (state == ViewState::Ready || state == ViewState::Stale)
+        return;
+
+    const juce::Rectangle<float> area (22.0f, 380.0f, 536.0f, 208.0f);
+    onyx::drawDashedRoundedRect (g, area.reduced (0.5f), 12.0f, juce::Colour::fromRGB (32, 36, 42), 1.0f, 4.0f, 3.0f);
+
+    juce::String title;
+    juce::String body;
+
+    switch (state)
+    {
+        case ViewState::Empty:
+            title = "Nothing sliced yet";
+            body = "Drop a melodic sample above, choose the grid, then press SLICE.";
+            break;
+
+        case ViewState::Analysed:
+            title = "Press slice";
+            body = "Your main loop and six variations will appear here.";
+            break;
+
+        case ViewState::Rendering:
+            if (analysed.ok)
+            {
+                title = "Rendering";
+                body = "Stretching, chopping and building six variations" + onyx::ellipsis();
+            }
+            else
+            {
+                title = "Reading audio";
+                body = "Decoding and analysing your sample" + onyx::ellipsis();
+            }
+            break;
+
+        case ViewState::Ready:
+        case ViewState::Stale:
+            return;
+    }
+
+    const auto titleFont = onyx::uiFont (10.0f, true, 0.20f);
+    const auto bodyFont = onyx::uiFont (9.0f, false, 0.08f);
+    constexpr float bodyLineH = 14.4f;
+    constexpr float maxBodyW = 330.0f;
+    const int lineCount = onyx::textWidth (bodyFont, body) <= maxBodyW ? 1 : 2;
+    const float titleH = 12.0f;
+    const float gap = 7.0f;
+    const float bodyH = static_cast<float> (lineCount) * bodyLineH;
+    const float top = area.getCentreY() - (titleH + gap + bodyH) * 0.5f;
+
+    g.setColour (onyx::muted);
+    g.setFont (titleFont);
+    g.drawText (title.toUpperCase(), juce::Rectangle<float> (area.getX(), top, area.getWidth(), titleH),
+                juce::Justification::centred, false);
+
+    onyx::drawWrappedCentredText (g, body, bodyFont, onyx::ghost, area.getCentreX(),
+                                  top + titleH + gap, maxBodyW, bodyLineH, 2);
+}
+
+void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
+{
+    // Hero caption.
+    {
+        const auto captionFont = onyx::uiFont (8.5f, true, 0.24f);
+        g.setColour (onyx::faint);
+        g.setFont (captionFont);
+        g.drawText (heroCaptionText().toUpperCase(), juce::Rectangle<float> (578.0f, 288.0f, 300.0f, 14.0f),
+                    juce::Justification::centred, false);
+    }
+
+    // Seed row.
+    {
+        g.setColour (onyx::lineSoft);
+        g.fillRect (578.0f, 429.0f, 300.0f, 1.0f);
+
+        const auto labelFont = onyx::uiFont (7.5f, true, 0.24f);
+        const auto valueFont = onyx::uiFont (10.5f, true, 0.14f);
+        const juce::String label ("SEED");
+        const juce::String value (seedHex());
+        const float labelW = onyx::textWidth (labelFont, label);
+        const float valueW = onyx::textWidth (valueFont, value);
+        const float total = labelW + 9.0f + valueW + 9.0f + 24.0f;
+        const float startX = 578.0f + (300.0f - total) * 0.5f;
+
+        g.setColour (onyx::faint);
+        g.setFont (labelFont);
+        g.drawText (label, juce::Rectangle<float> (startX, 442.0f, labelW + 4.0f, 24.0f),
                     juce::Justification::centredLeft, false);
 
-        const auto state = processorRef.getSessionState();
-        const auto hexSeed = juce::String::toHexString (static_cast<juce::int64> (state.variationSeed))
-                                 .toUpperCase().paddedLeft ('0', 4);
-        const auto word = job != nullptr ? juce::String ("WORKING")
-                        : previewOn     ? juce::String ("PLAYING")
-                        : rendered.ok   ? juce::String ("READY")
-                        : analysed.ok   ? juce::String ("ANALYSED")
-                                        : juce::String ("IDLE");
-        const auto footerText = juce::String ("SEED ") + hexSeed + "  " + kMidDot + "  " + word;
-
-        g.setColour (kMuted.withAlpha (0.9f));
-        g.drawText (footerText, juce::Rectangle<float> (434.0f, 732.0f, 260.0f, 22.0f),
-                    juce::Justification::centredRight, false);
+        g.setColour (onyx::muted);
+        g.setFont (valueFont);
+        g.drawText (value, juce::Rectangle<float> (startX + labelW + 9.0f, 442.0f, valueW + 4.0f, 24.0f),
+                    juce::Justification::centredLeft, false);
     }
+
+    // Hint.
+    {
+        const auto hintFont = onyx::uiFont (8.0f, true, 0.16f);
+        const auto line1Font = onyx::uiFont (8.0f, false, 0.16f);
+        constexpr float lineH = 15.2f;
+        const float top = 594.0f - lineH * 2.0f;
+
+        g.setColour (juce::Colour::fromRGB (69, 74, 83));
+        g.setFont (line1Font);
+        g.drawText ("CLICK A TILE TO AUDITION", juce::Rectangle<float> (578.0f, top, 300.0f, lineH),
+                    juce::Justification::centred, false);
+
+        g.setColour (onyx::faint);
+        g.setFont (hintFont);
+        g.drawText ("DRAG IT INTO FL STUDIO", juce::Rectangle<float> (578.0f, top + lineH, 300.0f, lineH),
+                    juce::Justification::centred, false);
+    }
+}
+
+void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
+{
+    const auto width = static_cast<float> (getWidth());
+    g.setColour (onyx::lineSoft);
+    g.fillRect (0.0f, 598.0f, width, 1.0f);
+
+    const auto footerFont = onyx::uiFont (7.5f, true, 0.16f);
+    g.setColour (juce::Colour::fromRGB (86, 92, 102));
+    g.setFont (footerFont);
+    g.drawText ("SEED " + seedHex() + "  " + onyx::midDot() + "  48 KHZ / 24-BIT WAV + ACID",
+                juce::Rectangle<float> (22.0f, 598.0f, 520.0f, 22.0f),
+                juce::Justification::centredLeft, false);
+
+    g.drawText ("V0.4  " + onyx::midDot() + "  ONYX",
+                juce::Rectangle<float> (width - 22.0f - 200.0f, 598.0f, 200.0f, 22.0f),
+                juce::Justification::centredRight, false);
+}
+
+juce::Rectangle<int> VortexAudioProcessorEditor::loadButtonBounds() const
+{
+    return { 436, 80, 106, 28 };
+}
+
+juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
+{
+    const auto labelFont = onyx::uiFont (7.5f, true, 0.24f);
+    const auto valueFont = onyx::uiFont (10.5f, true, 0.14f);
+    const float labelW = onyx::textWidth (labelFont, "SEED");
+    const float valueW = onyx::textWidth (valueFont, seedHex());
+    const float total = labelW + 9.0f + valueW + 9.0f + 24.0f;
+    const float startX = 578.0f + (300.0f - total) * 0.5f;
+    return { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 442, 24, 24 };
 }
 
 void VortexAudioProcessorEditor::resized()
 {
-    waveform.setBounds (waveformBoundsInt());
-    loadButton.setBounds (566, 88, 112, 32);
+    waveView.setBounds (38, 120, 504, 145);
+    loadButton.setBounds (loadButtonBounds());
+    previewButton.setBounds (getWidth() - 22 - 74 - 16 - 28, 10, 28, 28);
+    heroButton.setBounds (624, 68, 208, 208);
 
-    // Readout cards.
-    constexpr int statY = 248;
-    constexpr int statH = 62;
-    constexpr int statGap = 12;
-    const auto statW = (668 - 3 * statGap) / 4;
+    barsKnob.setBounds (578, 317, 93, 98);
+    gridKnob.setBounds (681, 317, 94, 98);
+    transposeKnob.setBounds (785, 317, 93, 98);
 
-    tempoCard.setBounds (26, statY, statW, statH);
-    keyCard.setBounds (26 + (statW + statGap), statY, statW, statH);
-    barsCard.setBounds (26 + 2 * (statW + statGap), statY, statW, statH);
-    gridCard.setBounds (26 + 3 * (statW + statGap), statY, statW, statH);
-
-    // Action row.
-    sliceButton.setBounds (26, 322, 230, 58);
-    transposeDial.setBounds (268, 322, 148, 58);
-    shuffleButton.setBounds (428, 322, 118, 58);
-    generateButton.setBounds (558, 322, 136, 58);
-
-    // Style chips.
-    {
-        constexpr int styleGap = 7;
-        constexpr int styleY = 392;
-        constexpr int styleH = 30;
-        const int count = static_cast<int> (styleChips.size());
-
-        if (count > 0)
-        {
-            const int chipW = (668 - styleGap * (count - 1)) / count;
-
-            for (int i = 0; i < count; ++i)
-                styleChips[static_cast<size_t> (i)]->setBounds (26 + i * (chipW + styleGap), styleY, chipW, styleH);
-        }
-    }
-
-    // Lower grid: main drag tile + 2 x 3 variation tiles.
-    const auto lower = lowerBoundsInt();
-    const int mainW = static_cast<int> (std::lround (lower.getWidth() * 1.05 / 3.0));
-    dragTile.setBounds (lower.getX(), lower.getY(), mainW, lower.getHeight());
-
-    const int varX = lower.getX() + mainW + 12;
-    const int varW = lower.getRight() - varX;
-    constexpr int varGap = 10;
-    const int tileW = (varW - varGap) / 2;
-    const int tileH = (lower.getHeight() - 2 * varGap) / 3;
+    seedButton.setBounds (seedButtonBounds());
+    mainRow.setBounds (22, 312, 536, 56);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
-        const int col = static_cast<int> (i % 2);
-        const int row = static_cast<int> (i / 2);
-        variationTiles[i]->setBounds (varX + col * (tileW + varGap),
-                                      lower.getY() + row * (tileH + varGap),
-                                      tileW, tileH);
+        const int col = static_cast<int> (i % 3);
+        const int row = static_cast<int> (i / 3);
+        variationTiles[i]->setBounds (22 + col * 182, 380 + row * 109, 172, 99);
     }
+}
+
+//==============================================================================
+// State, readouts and sync
+//==============================================================================
+VortexAudioProcessorEditor::ViewState VortexAudioProcessorEditor::viewState() const
+{
+    if (job != nullptr)
+        return ViewState::Rendering;
+
+    if (! analysed.ok)
+        return ViewState::Empty;
+
+    if (renderStale)
+        return ViewState::Stale;
+
+    if (rendered.ok && lastExportedFile.existsAsFile())
+        return ViewState::Ready;
+
+    return ViewState::Analysed;
+}
+
+juce::String VortexAudioProcessorEditor::statusLabel() const
+{
+    if (statusWarning)
+        return "Error";
+
+    switch (viewState())
+    {
+        case ViewState::Empty:     return "Empty";
+        case ViewState::Rendering: return "Working";
+        case ViewState::Stale:     return "Stale";
+        case ViewState::Ready:     return previewOn ? "Playing" : "Ready";
+        case ViewState::Analysed:  return previewOn ? "Playing" : "Loaded";
+    }
+
+    return {};
+}
+
+juce::String VortexAudioProcessorEditor::keyRootText() const
+{
+    if (rendered.ok && rendered.plan.targetKeyRoot >= 0 && rendered.plan.targetKeyRoot <= 11)
+        return juce::String (vortex::analysis::keyName (rendered.plan.targetKeyRoot, rendered.analysis.key.minor));
+
+    if (analysed.ok && analysed.analysis.key.valid)
+        return juce::String (analysed.analysis.key.name());
+
+    return onyx::emDash();
+}
+
+juce::String VortexAudioProcessorEditor::keyUnitText() const
+{
+    if (rendered.ok && rendered.plan.targetKeyRoot >= 0 && rendered.plan.targetKeyRoot <= 11)
+        return rendered.analysis.key.minor ? "minor" : "major";
+
+    if (analysed.ok && analysed.analysis.key.valid)
+        return analysed.analysis.key.minor ? "minor" : "major";
+
+    return {};
+}
+
+juce::String VortexAudioProcessorEditor::seedHex() const
+{
+    const auto state = processorRef.getSessionState();
+    return juce::String::toHexString (static_cast<juce::int64> (state.variationSeed))
+               .toUpperCase().paddedLeft ('0', 4);
+}
+
+juce::String VortexAudioProcessorEditor::heroCaptionText() const
+{
+    switch (viewState())
+    {
+        case ViewState::Empty:
+            return "Load a sample first";
+
+        case ViewState::Analysed:
+        case ViewState::Ready:
+            return "Slice loop";
+
+        case ViewState::Rendering:
+        {
+            const float progress = juce::jlimit (0.0f, 1.0f, jobProgress.load());
+            const int percent = juce::jlimit (0, 100, juce::roundToInt (progress * 100.0f));
+            return (analysed.ok ? juce::String ("Rendering ") : juce::String ("Analysing "))
+                   + juce::String (percent) + "%";
+        }
+
+        case ViewState::Stale:
+            return "Rebuild with new settings";
+    }
+
+    return {};
+}
+
+void VortexAudioProcessorEditor::updateWaveDisplay()
+{
+    const auto state = viewState();
+
+    if (state == ViewState::Empty || (state == ViewState::Rendering && ! analysed.ok))
+    {
+        waveView.setPeaks ({});
+        waveView.setStructure (0, 0, 0, false, false);
+        waveView.setShowEmpty (true);
+        waveView.setWaveOpacity (1.0f);
+    }
+    else if (state == ViewState::Stale)
+    {
+        waveView.setPeaks (lastRenderedPeaks);
+        waveView.setStructure (lastRenderedBars, lastRenderedBars * lastRenderedSlicesPerBar,
+                               lastRenderedSlicesPerBar, true, true);
+        waveView.setShowEmpty (false);
+        waveView.setWaveOpacity (1.0f);
+    }
+    else if (state == ViewState::Ready)
+    {
+        waveView.setPeaks (computePeaks (rendered.loopAudio, 220));
+        waveView.setStructure (rendered.plan.bars, rendered.plan.sliceCount, rendered.plan.slicesPerBar, true, true);
+        waveView.setShowEmpty (false);
+        waveView.setWaveOpacity (1.0f);
+    }
+    else if (state == ViewState::Rendering)
+    {
+        waveView.setPeaks (computePeaks (analysed.source, 220));
+        waveView.setStructure (0, 0, 0, false, false);
+        waveView.setShowEmpty (false);
+        waveView.setWaveOpacity (0.55f);
+    }
+    else
+    {
+        waveView.setPeaks (computePeaks (analysed.source, 220));
+        waveView.setStructure (0, 0, 0, false, false);
+        waveView.setShowEmpty (false);
+        waveView.setWaveOpacity (1.0f);
+    }
+}
+
+bool VortexAudioProcessorEditor::hasAnyPreviewClip() const
+{
+    if (mainPreviewClip != nullptr)
+        return true;
+
+    for (const auto& variation : exportedVariations)
+    {
+        if (variation.previewClip != nullptr)
+            return true;
+    }
+
+    return false;
+}
+
+void VortexAudioProcessorEditor::applyStateToUi()
+{
+    const auto state = viewState();
+    const auto session = processorRef.getSessionState();
+    const bool busy = job != nullptr;
+
+    // Knobs and buttons.
+    barsKnob.setValue (session.bars);
+    gridKnob.setValue (session.slicesPerBar);
+    transposeKnob.setValue (session.transposeSemitones);
+
+    barsKnob.setInteractive (! busy);
+    gridKnob.setInteractive (! busy);
+    transposeKnob.setInteractive (! busy);
+    seedButton.setEnabled (! busy);
+    loadButton.setEnabled (! busy);
+    previewButton.setEnabled (hasAnyPreviewClip() && ! busy);
+    previewButton.setPlaying (previewOn);
+
+    // Hero.
+    {
+        juce::String label = "SLICE";
+        VortexHeroButton::Look look = VortexHeroButton::Look::Active;
+
+        switch (state)
+        {
+            case ViewState::Empty:
+                look = VortexHeroButton::Look::Disabled;
+                break;
+
+            case ViewState::Analysed:
+                look = VortexHeroButton::Look::Active;
+                break;
+
+            case ViewState::Rendering:
+                look = VortexHeroButton::Look::Rendering;
+                label = "S L I C E";
+                break;
+
+            case ViewState::Stale:
+                look = VortexHeroButton::Look::Pulse;
+                label = "RE-SLICE";
+                break;
+
+            case ViewState::Ready:
+                look = VortexHeroButton::Look::Active;
+                break;
+        }
+
+        const auto sub = juce::String (session.bars) + " bars " + onyx::midDot() + " "
+                       + juce::String (session.bars * session.slicesPerBar) + " slices";
+
+        heroButton.setLook (look);
+        heroButton.setContent (label, sub);
+
+        const float progress = busy ? juce::jlimit (0.0f, 1.0f, jobProgress.load())
+                                    : (analysed.ok ? 1.0f : 0.0f);
+        heroButton.setProgress (progress);
+    }
+
+    // Main loop row.
+    {
+        float rowOpacity = 1.0f;
+        bool dashed = false;
+        bool interactive = false;
+
+        switch (state)
+        {
+            case ViewState::Empty:     rowOpacity = 0.35f; dashed = true;  break;
+            case ViewState::Analysed:  rowOpacity = 0.45f; dashed = true;  break;
+            case ViewState::Rendering: rowOpacity = 0.40f; dashed = true;  break;
+            case ViewState::Stale:     rowOpacity = 0.42f; dashed = false; break;
+            case ViewState::Ready:     rowOpacity = 1.00f; dashed = false; interactive = true; break;
+        }
+
+        mainRow.setAppearance (rowOpacity, dashed, interactive);
+        mainRow.setSelected (previewOn && previewSelection == -1);
+
+        if (state == ViewState::Stale)
+            mainRow.setPeaks (lastRenderedMainPeaks);
+        else if (state != ViewState::Ready)
+            mainRow.setPeaks ({});
+    }
+
+    // Variation tiles.
+    for (size_t i = 0; i < variationTiles.size(); ++i)
+    {
+        const bool available = i < exportedVariations.size()
+                            && (state == ViewState::Ready || state == ViewState::Stale);
+
+        variationTiles[i]->setVisible (available);
+        variationTiles[i]->setDimmed (state == ViewState::Stale);
+        variationTiles[i]->setInteractive (state == ViewState::Ready);
+        variationTiles[i]->setSelected (available && previewOn && previewSelection == static_cast<int> (i));
+    }
+
+    if (waveRevision != lastWaveRevision)
+    {
+        lastWaveRevision = waveRevision;
+        updateWaveDisplay();
+    }
+
+    const auto statusKey = statusLabel() + "|" + juce::String (statusWarning ? 1 : 0)
+                         + "|" + juce::String (static_cast<int> (state));
+
+    if (statusKey != lastStatusKey)
+    {
+        lastStatusKey = statusKey;
+        repaint (0, 0, getWidth(), 48);
+        repaint (22, 64, 536, 236);
+    }
+
+    if (state != currentState)
+    {
+        currentState = state;
+        repaint();
+    }
+}
+
+void VortexAudioProcessorEditor::updateReadouts()
+{
+    const auto session = processorRef.getSessionState();
+    barsKnob.setValue (session.bars);
+    gridKnob.setValue (session.slicesPerBar);
+    transposeKnob.setValue (session.transposeSemitones);
+
+    const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
+    lastTopBarTempo = juce::String (bpm, 1);
+    lastTopBarKey = keyRootText() + "|" + keyUnitText();
+
+    repaint();
+}
+
+void VortexAudioProcessorEditor::updateControls()
+{
+    applyStateToUi();
 }
 
 //==============================================================================
@@ -2028,29 +1247,40 @@ void VortexAudioProcessorEditor::timerCallback()
 {
     reapRetiredJobs();
     reapRetiredPreviews();
-    updateReadouts();
+
+    // Host tempo / key readouts.
+    {
+        const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
+        const auto tempoText = juce::String (bpm, 1);
+        const auto keyText = keyRootText() + "|" + keyUnitText();
+
+        if (tempoText != lastTopBarTempo || keyText != lastTopBarKey)
+        {
+            lastTopBarTempo = tempoText;
+            lastTopBarKey = keyText;
+            repaint (0, 0, getWidth(), 48);
+        }
+    }
+
+    applyStateToUi();
 
     if (job != nullptr)
     {
-        refreshStatusFromJob();
+        const int percent = juce::jlimit (0, 100, juce::roundToInt (juce::jlimit (0.0f, 1.0f, jobProgress.load()) * 100.0f));
 
-        const float p = jobProgress.load();
-
-        if (std::abs (p - lastProgressPainted) > 0.002f)
+        if (percent != heroPercent)
         {
-            lastProgressPainted = p;
-            repaint (statusBounds());
+            heroPercent = percent;
+            repaint (578, 286, 300, 18);
         }
+
+        // LED pulse + progress caption while the engine works.
+        repaint (0, 0, getWidth(), 48);
     }
-    else
+    else if (heroPercent != -1)
     {
-        const float p = rendered.ok ? 1.0f : (analysed.ok ? 0.35f : 0.0f);
-
-        if (std::abs (p - lastProgressPainted) > 0.002f)
-        {
-            lastProgressPainted = p;
-            repaint (statusBounds());
-        }
+        heroPercent = -1;
+        repaint (578, 286, 300, 18);
     }
 
     if (job == nullptr && rendered.ok && std::abs (effectiveTargetBpm() - rendered.plan.targetBpm) > 0.01)
@@ -2072,6 +1302,26 @@ void VortexAudioProcessorEditor::timerCallback()
     }
 }
 
+bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::spaceKey)
+    {
+        togglePreview();
+        return true;
+    }
+
+    if (key == juce::KeyPress::returnKey)
+    {
+        beginSlice();
+        return true;
+    }
+
+    return false;
+}
+
+//==============================================================================
+// Import / analyse / render
+//==============================================================================
 void VortexAudioProcessorEditor::chooseSample()
 {
     chooser = std::make_unique<juce::FileChooser> ("Load a melodic sample",
@@ -2107,12 +1357,20 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
 
     analysed = {};
     rendered = {};
+    renderStale = false;
     lastExportedFile = juce::File();
     mainPreviewClip.reset();
     clearExportedVariations();
-    dragTile.setReady (false);
+
+    lastRenderedPeaks.clear();
+    lastRenderedMainPeaks.clear();
+    lastRenderedBars = 0;
+    lastRenderedSlicesPerBar = 0;
+
+    pendingLoadName = file.getFileName();
     jobProgress.store (0.0f);
-    lastProgressPainted = -1.0f;
+    heroPercent = -1;
+    ++waveRevision;
 
     {
         const juce::ScopedLock lock (jobStatusLock);
@@ -2120,8 +1378,8 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
     }
 
     setStatus ("Reading " + file.getFileName() + "...", false);
-    updateWaveformRegions();
     updateReadouts();
+    updateControls();
 
     auto statusCallback = [this] (const juce::String& text)
     {
@@ -2160,12 +1418,19 @@ void VortexAudioProcessorEditor::beginSlice()
     activeJobId = jobId;
 
     rendered = {};
+    renderStale = false;
     lastExportedFile = juce::File();
     mainPreviewClip.reset();
     clearExportedVariations();
-    dragTile.setReady (false);
+
+    lastRenderedPeaks.clear();
+    lastRenderedMainPeaks.clear();
+    lastRenderedBars = 0;
+    lastRenderedSlicesPerBar = 0;
+
     jobProgress.store (0.0f);
-    lastProgressPainted = -1.0f;
+    heroPercent = -1;
+    ++waveRevision;
 
     {
         const juce::ScopedLock lock (jobStatusLock);
@@ -2173,8 +1438,8 @@ void VortexAudioProcessorEditor::beginSlice()
     }
 
     setStatus ("Slicing " + juce::File (juce::String (analysed.sourceName)).getFileName() + "...", false);
-    updateWaveformRegions();
     updateReadouts();
+    updateControls();
 
     auto statusCallback = [this] (const juce::String& text)
     {
@@ -2220,12 +1485,14 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
         retiredJobs.push_back (std::move (job)); // never destroy a running thread
 
     jobProgress.store (result.ok ? 1.0f : 0.0f);
-    lastProgressPainted = -1.0f;
+    heroPercent = -1;
 
     if (! result.ok)
     {
+        pendingLoadName.clear();
+        ++waveRevision;
         setStatus ("Failed: " + juce::String (result.error), true);
-        dragTile.setReady (false);
+        updateReadouts();
         updateControls();
         return;
     }
@@ -2233,22 +1500,26 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
     if (wasRender)
     {
         rendered = std::move (result);
+        renderStale = false;
+        ++waveRevision;
         exportRenderedLoop();
     }
     else
     {
         analysed = std::move (result);
+        pendingLoadName.clear();
+        ++waveRevision;
+        updateReadouts();
+        updateControls();
+
         const auto name = juce::File (juce::String (analysed.sourceName)).getFileName();
 
-        updateWaveformRegions();
-        updateReadouts();
-
         if (! analysed.warnings.empty())
-            setStatus ("Analysed " + name + " " + kMidDot + " Note: " + juce::String (analysed.warnings.front())
-                           + " " + kMidDot + " press SLICE.",
+            setStatus ("Analysed " + name + " " + onyx::midDot() + " Note: " + juce::String (analysed.warnings.front())
+                           + " " + onyx::midDot() + " press SLICE.",
                        false);
         else
-            setStatus ("Analysed " + name + " " + kMidDot + " tempo, key and transients found " + kMidDot
+            setStatus ("Analysed " + name + " " + onyx::midDot() + " tempo, key and transients found " + onyx::midDot()
                            + " press SLICE.",
                        false);
     }
@@ -2269,7 +1540,7 @@ void VortexAudioProcessorEditor::cancelJob()
     job->requestCancel();
     retiredJobs.push_back (std::move (job));
     jobProgress.store (0.0f);
-    lastProgressPainted = -1.0f;
+    heroPercent = -1;
 }
 
 void VortexAudioProcessorEditor::reapRetiredJobs()
@@ -2286,19 +1557,41 @@ void VortexAudioProcessorEditor::reapRetiredJobs()
 void VortexAudioProcessorEditor::invalidateRender (const juce::String& reason)
 {
     stopPreviewAndClearClip();
+
+    if (rendered.ok)
+    {
+        lastRenderedPeaks = computePeaks (rendered.loopAudio, 220);
+        lastRenderedMainPeaks = computePeaks (rendered.loopAudio, 80);
+        lastRenderedBars = rendered.plan.bars;
+        lastRenderedSlicesPerBar = rendered.plan.slicesPerBar;
+    }
+
+    renderStale = true;
     rendered = {};
+
+    // Drop the exported WAVs and preview clips, but keep the tile metadata so
+    // the stale grid can still show what will be rebuilt.
+    if (lastExportedFile.existsAsFile())
+        lastExportedFile.deleteFile();
+
     lastExportedFile = juce::File();
     mainPreviewClip.reset();
-    clearExportedVariations();
-    dragTile.setReady (false);
-    dragTile.setPreviewing (false);
-    updateWaveformRegions();
+
+    for (auto& variation : exportedVariations)
+    {
+        if (variation.file.existsAsFile())
+            variation.file.deleteFile();
+
+        variation.file = juce::File();
+        variation.previewClip.reset();
+    }
+
+    ++waveRevision;
     updateReadouts();
+    updateControls();
 
     if (analysed.ok && reason.isNotEmpty())
         setStatus (reason, false);
-
-    updateControls();
 }
 
 double VortexAudioProcessorEditor::effectiveTargetBpm() const
@@ -2309,7 +1602,7 @@ double VortexAudioProcessorEditor::effectiveTargetBpm() const
 
 void VortexAudioProcessorEditor::setStatus (const juce::String& text, bool isWarning)
 {
-    auto line = text.replace ("\n", juce::String (" ") + kMidDot + " ").trim();
+    auto line = text.replace ("\n", juce::String (" ") + onyx::midDot() + " ").trim();
 
     if (line.isEmpty())
         return;
@@ -2319,104 +1612,54 @@ void VortexAudioProcessorEditor::setStatus (const juce::String& text, bool isWar
 
     statusText = line;
     statusWarning = isWarning;
-    repaint (statusBounds());
+    repaint (0, 0, getWidth(), 48);
+    repaint (22, 64, 536, 236);
 }
 
-void VortexAudioProcessorEditor::refreshStatusFromJob()
+void VortexAudioProcessorEditor::togglePreview()
 {
-    if (job == nullptr)
+    if (previewOn)
+    {
+        setPreviewOn (false);
         return;
-
-    juce::String text;
-
-    {
-        const juce::ScopedLock lock (jobStatusLock);
-        text = jobStatus;
     }
 
-    if (text.isNotEmpty())
-        setStatus (text + "...", false);
+    int selection = previewSelection;
+
+    if (previewClipForSelection (selection) == nullptr)
+    {
+        if (mainPreviewClip != nullptr)
+        {
+            selection = -1;
+        }
+        else
+        {
+            selection = -1;
+
+            for (size_t i = 0; i < exportedVariations.size(); ++i)
+            {
+                if (exportedVariations[i].previewClip != nullptr)
+                {
+                    selection = static_cast<int> (i);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (previewClipForSelection (selection) != nullptr)
+        selectPreview (selection, true);
 }
 
-void VortexAudioProcessorEditor::updateReadouts()
-{
-    const auto state = processorRef.getSessionState();
-    const auto bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
-    tempoCard.setContent (juce::String (bpm, 1), "bpm");
-
-    juce::String keyValue = kEmDash;
-    juce::String keyUnit = "key";
-
-    if (rendered.ok && rendered.plan.targetKeyRoot >= 0 && rendered.plan.targetKeyRoot <= 11)
-    {
-        keyValue = juce::String (vortex::analysis::keyName (rendered.plan.targetKeyRoot,
-                                                            rendered.analysis.key.minor));
-        keyUnit = rendered.analysis.key.minor ? "minor" : "major";
-    }
-    else if (analysed.ok && analysed.analysis.key.valid)
-    {
-        keyValue = juce::String (analysed.analysis.key.name());
-        keyUnit = analysed.analysis.key.minor ? "minor" : "major";
-    }
-
-    keyCard.setContent (keyValue, keyUnit);
-    barsCard.setContent (juce::String (state.bars), "4 / 4");
-    gridCard.setContent (juce::String (state.slicesPerBar), "per bar");
-    transposeDial.setSemitones (state.transposeSemitones);
-}
-
-void VortexAudioProcessorEditor::updateWaveformRegions()
-{
-    if (rendered.ok)
-    {
-        waveform.setPeaks (computePeaks (rendered.loopAudio, 108));
-        waveform.setBarCount (rendered.plan.bars);
-    }
-    else if (analysed.ok)
-    {
-        waveform.setPeaks (computePeaks (analysed.source, 108));
-        waveform.setBarCount (0);
-    }
-    else
-    {
-        waveform.setPeaks ({});
-        waveform.setBarCount (0);
-    }
-
-    waveform.setPlayhead (-1.0f);
-}
-
-void VortexAudioProcessorEditor::updateControls()
-{
-    const bool busy = job != nullptr;
-    const bool haveSample = analysed.ok;
-
-    loadButton.setEnabled (! busy);
-    barsCard.setEnabled (! busy);
-    gridCard.setEnabled (! busy);
-    shuffleButton.setEnabled (! busy);
-    transposeDial.setEnabled (! busy);
-
-    sliceButton.setEnabled (! busy && haveSample);
-    sliceButton.setButtonText (busy ? "WORKING" : "SLICE");
-
-    generateButton.setEnabled (! busy && haveSample);
-    generateButton.setButtonText (busy ? "WORKING" : "GENERATE");
-
-    for (auto& chip : styleChips)
-        chip->setEnabled (! busy);
-
-    dragTile.setReady (rendered.ok && lastExportedFile.existsAsFile());
-
-    updatePreviewVisuals();
-    repaint();
-}
-
+//==============================================================================
+// Export + drag
+//==============================================================================
 void VortexAudioProcessorEditor::exportRenderedLoop()
 {
     stopPreviewAndClearClip();
     mainPreviewClip.reset();
     clearExportedVariations();
+    renderStale = false;
 
     vortex::io::ExportSettings settings;
     settings.directory = renderFolder().getFullPathName().toStdString();
@@ -2429,19 +1672,21 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     if (! vortex::io::exportLoop (rendered.loopAudio, rendered.plan, rendered.analysis.key,
                                   settings, exportResult, &error))
     {
+        rendered = {};
+        lastExportedFile = juce::File();
+        ++waveRevision;
         setStatus ("Loop rendered, but the WAV could not be written: " + juce::String (error), true);
-        dragTile.setReady (false);
-        updateWaveformRegions();
         updateReadouts();
         updateControls();
         return;
     }
 
     lastExportedFile = juce::File (juce::String (exportResult.loopPath));
-    dragTile.setReady (true);
 
     if (! rendered.loopAudio.isEmpty())
         mainPreviewClip = std::make_shared<vortex::AudioClip> (rendered.loopAudio);
+
+    mainRow.setPeaks (computePeaks (rendered.loopAudio, 80));
 
     const auto& plan = rendered.plan;
 
@@ -2472,30 +1717,29 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     }
 
     rebuildVariationTiles();
-    updateWaveformRegions();
+    ++waveRevision;
     updateReadouts();
     updateControls();
 
     juce::String text;
     text << "Loop ready: " << juce::String (plan.bars) << " bars at "
-         << juce::String (plan.targetBpm, 1) << " BPM " << kMidDot << " "
+         << juce::String (plan.targetBpm, 1) << " BPM " << onyx::midDot() << " "
          << juce::String (plan.sliceCount) << " slices";
 
     if (plan.tiled)
-        text << " " << kMidDot << " source tiled";
+        text << " " << onyx::midDot() << " source tiled";
 
     if (plan.pitchSemitones != 0)
-        text << " " << kMidDot << " transpose " << (plan.pitchSemitones > 0 ? "+" : "")
-             << juce::String (plan.pitchSemitones) << " st";
+        text << " " << onyx::midDot() << " transpose " << signedInt (plan.pitchSemitones) << " st";
 
     if (! exportedVariations.empty())
-        text << " " << kMidDot << " " << juce::String (static_cast<int> (exportedVariations.size()))
+        text << " " << onyx::midDot() << " " << juce::String (static_cast<int> (exportedVariations.size()))
              << " variations ready - click a tile to audition, drag to FL Studio";
 
     const bool hasWarning = ! rendered.warnings.empty();
 
     if (hasWarning)
-        text << " " << kMidDot << " Note: " << juce::String (rendered.warnings.front());
+        text << " " << onyx::midDot() << " Note: " << juce::String (rendered.warnings.front());
 
     setStatus (text, hasWarning);
 }
@@ -2512,7 +1756,7 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
 
     for (size_t i = 0; i < exportedVariations.size(); ++i)
     {
-        auto tile = std::make_unique<VortexVariationTile>();
+        auto tile = std::make_unique<VortexResultTile>();
         tile->setContent (exportedVariations[i].title, exportedVariations[i].subtitle, exportedVariations[i].peaks);
         tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
         tile->onClick = [this, i] { onTileClicked (static_cast<int> (i)); };
@@ -2522,30 +1766,6 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
 
     resized();
     updatePreviewVisuals();
-}
-
-//==============================================================================
-vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
-{
-    const auto state = processorRef.getSessionState();
-
-    vortex::engine::EngineRequest request;
-    request.inputPath = state.samplePath.toStdString();
-    request.loopSettings.bars = state.bars;
-    request.loopSettings.beatsPerBar = 4;
-    request.loopSettings.slicesPerBar = state.slicesPerBar;
-
-    request.loopSettings.targetBpm = effectiveTargetBpm();
-    request.loopSettings.transposeSemitones = state.transposeSemitones;
-    request.manualSourceBpm = state.manualSourceBpm;
-
-    request.variationSeed = state.variationSeed;
-    request.variationStyles.clear();
-
-    if (state.variationStyle >= 1 && state.variationStyle <= 6)
-        request.variationStyles.push_back (static_cast<vortex::arrangement::VariationStyle> (state.variationStyle - 1));
-
-    return request;
 }
 
 juce::File VortexAudioProcessorEditor::renderFolder() const
@@ -2566,17 +1786,26 @@ juce::String VortexAudioProcessorEditor::baseNameForFile() const
     return "Vortex Loop";
 }
 
-juce::String VortexAudioProcessorEditor::destinationText() const
+vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
 {
     const auto state = processorRef.getSessionState();
-    const auto bpm = effectiveTargetBpm();
 
-    return juce::String (state.bars) + " bars " + kMidDot + " "
-         + juce::String (state.slicesPerBar) + " slices/bar " + kMidDot + " target "
-         + juce::String (bpm, 1) + " BPM";
+    vortex::engine::EngineRequest request;
+    request.inputPath = state.samplePath.toStdString();
+    request.loopSettings.bars = state.bars;
+    request.loopSettings.beatsPerBar = 4;
+    request.loopSettings.slicesPerBar = state.slicesPerBar;
+    request.loopSettings.targetBpm = effectiveTargetBpm();
+    request.loopSettings.transposeSemitones = state.transposeSemitones;
+    request.manualSourceBpm = state.manualSourceBpm;
+    request.variationSeed = state.variationSeed;
+
+    // Onyx renders all six seeded variations every time; legacy saved
+    // variationStyle values are read but ignored by design.
+    request.variationStyles.clear();
+    return request;
 }
 
-//==============================================================================
 void VortexAudioProcessorEditor::startVariationDrag (int index)
 {
     if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
@@ -2601,6 +1830,9 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
 
 void VortexAudioProcessorEditor::startExportDrag()
 {
+    if (viewState() != ViewState::Ready && ! lastExportedFile.existsAsFile())
+        return;
+
     if (! lastExportedFile.existsAsFile())
     {
         if (! rendered.ok)
@@ -2612,7 +1844,7 @@ void VortexAudioProcessorEditor::startExportDrag()
     if (! lastExportedFile.existsAsFile())
         return;
 
-    performExternalDragDropOfFiles ({ lastExportedFile.getFullPathName() }, false, &dragTile,
+    performExternalDragDropOfFiles ({ lastExportedFile.getFullPathName() }, false, &mainRow,
                                     [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
                                     {
                                         if (safe != nullptr)
@@ -2633,21 +1865,21 @@ bool VortexAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray
 void VortexAudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, int)
 {
     dropHighlight = true;
-    waveform.setDropHighlight (true);
+    waveView.setDropHighlight (true);
     repaint();
 }
 
 void VortexAudioProcessorEditor::fileDragExit (const juce::StringArray&)
 {
     dropHighlight = false;
-    waveform.setDropHighlight (false);
+    waveView.setDropHighlight (false);
     repaint();
 }
 
 void VortexAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     dropHighlight = false;
-    waveform.setDropHighlight (false);
+    waveView.setDropHighlight (false);
     repaint();
 
     if (files.isEmpty())
@@ -2815,16 +2047,9 @@ void VortexAudioProcessorEditor::onTileClicked (int selection)
 
 void VortexAudioProcessorEditor::updatePreviewVisuals()
 {
-    previewButton.setToggleState (previewOn, juce::dontSendNotification);
-    previewButton.setIcon (previewOn ? VortexButton::Icon::Pause : VortexButton::Icon::Play);
-
-    bool hasAnyPreview = mainPreviewClip != nullptr;
-
-    for (const auto& variation : exportedVariations)
-        hasAnyPreview = hasAnyPreview || variation.previewClip != nullptr;
-
-    previewButton.setEnabled (hasAnyPreview);
-    dragTile.setPreviewing (previewOn && previewSelection == -1);
+    previewButton.setPlaying (previewOn);
+    previewButton.setEnabled (hasAnyPreviewClip() && job == nullptr);
+    mainRow.setSelected (previewOn && previewSelection == -1);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
         variationTiles[i]->setSelected (previewOn && previewSelection == static_cast<int> (i));
@@ -2832,12 +2057,12 @@ void VortexAudioProcessorEditor::updatePreviewVisuals()
     if (! previewOn)
         updatePlayheads (-1.0f);
 
-    repaint (headerBoundsInt());
+    repaint (0, 0, getWidth(), 48);
 }
 
 void VortexAudioProcessorEditor::updatePlayheads (float phase)
 {
-    waveform.setPlayhead (previewOn && previewSelection == -1 ? phase : -1.0f);
+    waveView.setPlayhead (previewOn && previewSelection == -1 ? phase : -1.0f);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
@@ -2864,7 +2089,7 @@ void VortexAudioProcessorEditor::showBarsMenu()
         menu.addItem (bars, juce::String (bars) + " bars", true, state.bars == bars);
 
     auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&barsCard).withMinimumWidth (150),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&barsKnob).withMinimumWidth (150),
                         [safe] (int result)
                         {
                             if (safe != nullptr && result > 0)
@@ -2887,7 +2112,7 @@ void VortexAudioProcessorEditor::showGridMenu()
         menu.addItem (slices, juce::String (slices) + " slices / bar", true, state.slicesPerBar == slices);
 
     auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&gridCard).withMinimumWidth (170),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&gridKnob).withMinimumWidth (170),
                         [safe] (int result)
                         {
                             if (safe != nullptr && result > 0)
@@ -2912,13 +2137,13 @@ void VortexAudioProcessorEditor::showTransposeMenu()
         if (semitones == 0)
             label = "No transpose";
         else
-            label = (semitones > 0 ? "+" : "") + juce::String (semitones) + " semitones";
+            label = signedInt (semitones) + " semitones";
 
         menu.addItem (semitones + 13, label, true, state.transposeSemitones == semitones);
     }
 
     auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&transposeDial).withMinimumWidth (180),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&transposeKnob).withMinimumWidth (180),
                         [safe] (int result)
                         {
                             if (safe != nullptr && result > 0)
@@ -2936,14 +2161,14 @@ void VortexAudioProcessorEditor::applyBars (int bars)
 
     auto state = processorRef.getSessionState();
 
-    if (state.bars == bars)
-        return;
+    if (state.bars != bars)
+    {
+        state.bars = bars;
+        processorRef.setSessionState (state);
 
-    state.bars = bars;
-    processorRef.setSessionState (state);
-
-    if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
-        invalidateRender ("Bars changed - press SLICE to render the new loop.");
+        if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
+            invalidateRender ("Bars changed - press SLICE to render the new loop.");
+    }
 
     updateReadouts();
     updateControls();
@@ -2959,38 +2184,14 @@ void VortexAudioProcessorEditor::applyGrid (int slicesPerBar)
 
     auto state = processorRef.getSessionState();
 
-    if (state.slicesPerBar == slicesPerBar)
-        return;
+    if (state.slicesPerBar != slicesPerBar)
+    {
+        state.slicesPerBar = slicesPerBar;
+        processorRef.setSessionState (state);
 
-    state.slicesPerBar = slicesPerBar;
-    processorRef.setSessionState (state);
-
-    if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
-        invalidateRender ("Grid changed - press SLICE to render the new loop.");
-
-    updateReadouts();
-    updateControls();
-}
-
-void VortexAudioProcessorEditor::applyStyle (int style)
-{
-    if (job != nullptr)
-        return;
-
-    style = juce::jlimit (0, 6, style);
-    auto state = processorRef.getSessionState();
-
-    for (int i = 0; i < static_cast<int> (styleChips.size()); ++i)
-        styleChips[static_cast<size_t> (i)]->setSelected (i == style);
-
-    if (state.variationStyle == style)
-        return;
-
-    state.variationStyle = style;
-    processorRef.setSessionState (state);
-
-    if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
-        invalidateRender ("Style changed - press SLICE or GENERATE to rebuild the variations.");
+        if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
+            invalidateRender ("Grid changed - press SLICE to render the new loop.");
+    }
 
     updateReadouts();
     updateControls();
@@ -3004,15 +2205,14 @@ void VortexAudioProcessorEditor::applyTranspose (int semitones)
     semitones = juce::jlimit (-12, 12, semitones);
     auto state = processorRef.getSessionState();
 
-    if (state.transposeSemitones == semitones)
-        return;
+    if (state.transposeSemitones != semitones)
+    {
+        state.transposeSemitones = semitones;
+        processorRef.setSessionState (state);
 
-    state.transposeSemitones = semitones;
-    processorRef.setSessionState (state);
-    transposeDial.setSemitones (semitones);
-
-    if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
-        invalidateRender ("Transpose changed - press SLICE or GENERATE to re-render in the new key.");
+        if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
+            invalidateRender ("Transpose changed - press SLICE to re-render in the new key.");
+    }
 
     updateReadouts();
     updateControls();
@@ -3037,11 +2237,8 @@ void VortexAudioProcessorEditor::shuffleSeed()
     processorRef.setSessionState (state);
 
     if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
-        invalidateRender ("Seed changed - press SLICE or GENERATE to rebuild the variations.");
+        invalidateRender ("Seed changed - press SLICE to rebuild the variations.");
 
     updateReadouts();
     updateControls();
 }
-
-
-

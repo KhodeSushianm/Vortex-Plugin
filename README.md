@@ -6,8 +6,9 @@ Vortex turns melodic / instrumental samples into ready-to-use 2-, 4- or 8-bar lo
 drop a sample in, set the chop grid, hit **Slice**, and drag the result straight
 onto FL Studio's Playlist. Phase 2 adds in-key transposition and a family of
 seeded arrangement variations (Straight, Drop, Stutter, Roll, Reverse, Half Time)
-on the same sample-accurate grid. Phase 3 introduces the **Obsidian** 3D UI and
-an in-plugin preview that locks to the host transport.
+on the same sample-accurate grid. Phase 3b replaces the Obsidian UI with the
+monochrome **Onyx** 900 x 620 interface and keeps the in-plugin preview that
+locks to the host transport.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -19,12 +20,36 @@ an in-plugin preview that locks to the host transport.
 | 0 | Spike: toolchain, CI, host tempo, playback, WAV export, external drag-and-drop, Rubber Band | ✅ done |
 | 1 | Offline engine: import → analyze → time-map → slice → export | ✅ done |
 | 2 | Arrangement engine: in-key transposition, styles, seeded variations | ✅ done |
-| 3 | UI (minimal 3D, neutral palette, soft animations) + synced preview | ✅ done |
+| 3 | Obsidian 3D UI + synced preview | ✅ done |
+| 3b | Onyx 900 × 620 redesign, 6-variation grid, explicit view states | ✅ done |
 | 4 | Polish, optimise, package, release | ⏳ |
+
+## What Phase 3b does
+
+Phase 3b swaps the Obsidian window for **Onyx** — a dark, minimal 900 × 620
+horizontal layout in white/silver on charcoal — while keeping every engine,
+export, state and preview behaviour intact:
+
+* **Onyx layout** — top bar with live Tempo/Key HUD and status LED; recessed
+  waveform display with file meta and a display-state line; the `Main loop`
+  drag row; a 3 × 2 grid of six variation tiles (always all six styles — the
+  style picker is gone); and a right column with the 208 px **SLICE** hero
+  (progress ring, `S L I C E` while rendering, pulsing `RE-SLICE` when stale),
+  `BARS` / `GRID` / `TRANSPOSE` knobs and the seed strip.
+* **Explicit view states** — Empty, Analysed, Rendering, Stale and Ready drive
+  the entire presentation: stale renders keep the previous waveform, main row
+  and tiles visible but dimmed and inert, delete the old exported WAVs/clips,
+  and preview the new key as `source → target (+N)` until SLICE is pressed.
+* **Knobs** — wheel steps the allowed values, click opens a dark popup menu,
+  double-click resets to 4 / 8 / 0.
+* **Errors** — failures set the status label and LED to `Error` and show the
+  message in the error red `#d9694c` in the display-state line.
+
+See `docs/phase-3b.md` for the full spec.
 
 ## What Phase 3 does
 
-Phase 3 replaces the Phase 1/2 panel UI with the **Obsidian** design — a matte
+Phase 3 replaced the Phase 1/2 panel UI with the **Obsidian** design — a matte
 graphite window with raised neumorphic cards, a restrained warm amber accent and
 soft hover/press motion — and adds an audition path that keeps you inside FL
 Studio:
@@ -143,13 +168,15 @@ Source/
     TestTone.*          Phase 0 click fixture, used by the tests only
     WavExport.*         Phase 0 JUCE writer, used by the tests only
   Adapters/             JUCE file decoder, Rubber Band stretcher
-  Plugin/               processor (host state + synced preview hosting) and Obsidian editor
+  Plugin/               processor (host state + synced preview hosting) + Onyx editor
+    UI/                 OnyxTheme.h (palette/helpers), OnyxControls.cpp (controls)
 Tests/
   CoreTests.cpp         engine + preview playback tests, no JUCE required
   TestMain.cpp          JUCE/Rubber Band integration + Phase 0 tests
 docs/phase-1.md         design notes, test matrix, measurements
 docs/phase-2.md         arrangement engine design and shipped behaviour
 docs/phase-3.md         Obsidian UI + synced preview design and playback protocol
+docs/phase-3b.md        Onyx 900 x 620 redesign, controls, view states
 ```
 
 ## Build & test (CI)
@@ -182,16 +209,16 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 
 1. Load **Vortex** as a VST3 instrument.
 2. Drop a melodic sample on the window (or press **LOAD SAMPLE**).
-3. Check the detected tempo/key; adjust **bars** and **slices/bar**.
-4. Optionally set **transpose** and pick an arrangement style (or **All styles**).
-5. Press **SLICE** (or **GENERATE**) — the loop is rendered at the host tempo and
-   the selected variations are built and exported. **SHUFFLE** advances the seed
-   for Drop/Stutter; any setting change asks for a rebuild.
-6. Click a rendered tile (or the round play button) to audition it. While FL
-   Studio is playing the preview locks to the Playlist bar lines; with the
-   transport stopped it free-runs so you can still hear the loop. Click again
-   to stop.
-7. Drag the main tile or any variation tile onto the Playlist or Channel Rack.
+3. Check the detected tempo/key; turn the **Bars** and **Grid** knobs (or click
+   them for menus).
+4. Optionally set **Transpose** (-12..+12 semitones) and shuffle the **Seed**.
+5. Press **SLICE** — the loop is rendered at the host tempo and all six seeded
+   variations are built and exported. Changing bars, grid, transpose, seed or
+   the host tempo marks the result stale until **RE-SLICE** is pressed.
+6. Click a rendered tile, the main row, or the round play button to audition
+   it. While FL Studio is playing the preview locks to the Playlist bar lines;
+   with the transport stopped it free-runs. Click again to stop.
+7. Drag the main row or any variation tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
 
@@ -204,15 +231,17 @@ Renders land in `Documents/Vortex/Renders/`.
 * Transposition uses the detected key; if detection confidence is low the engine
   falls back to chromatic semitones and shows a warning. The editor's transpose
   picker covers ±12 semitones (the engine accepts ±24).
-* Changing transpose, style, seed or grid invalidates the current export; press
-  SLICE/GENERATE again to rebuild (there is no live re-render).
+* Changing transpose, seed, grid or bars invalidates the current export; press
+  SLICE again to rebuild (there is no live re-render).
+* The editor always renders all six arrangement styles; the legacy
+  `variationStyle` state value is kept for compatibility but ignored.
 * Tempo detection is octave-ambiguous on material whose pulse is genuinely
   ambiguous (e.g. 8th-note-only patterns); the analyser reports its confidence
   and the half/double alternative so a manual override can follow.
 * The preview is a dry, host-synced audition bus (loops at the rendered tempo,
   0.85 gain); it is not yet a mastered monitor path or MIDI-triggered sampler.
 * Changing the host tempo after a render invalidates both the exported tiles and
-  the preview until SLICE/GENERATE is pressed again.
+  the preview until SLICE is pressed again.
 * The analyser is not a stem separator: polyphonic mixes work, but onsets in
   dense material are less precise than in single-instrument loops.
 

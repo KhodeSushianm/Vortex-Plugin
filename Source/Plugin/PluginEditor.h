@@ -12,10 +12,11 @@
 #include "Adapters/RubberBandStretcher.h"
 #include "Core/OfflineEngine.h"
 #include "Plugin/PluginProcessor.h"
+#include "Plugin/UI/OnyxTheme.h"
 
 class VortexEngineJob;
 
-/** Dark popup-menu styling matching the Obsidian palette. */
+/** Dark Onyx popup-menu styling. */
 class VortexLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -24,16 +25,17 @@ public:
     juce::Font getPopupMenuFont() override;
 };
 
-/** Raised 3D button used for the primary SLICE action, ghost, mini and round controls. */
-class VortexButton : public juce::Button,
-                     private juce::Timer
+/** Round icon button: 28px preview play/pause toggle or 24px seed shuffle. */
+class VortexIconButton : public juce::Button,
+                         private juce::Timer
 {
 public:
-    enum class Kind { Primary, Ghost, Mini, Round };
-    enum class Icon { None, Slice, Shuffle, Generate, Play, Pause };
+    enum class Kind { Preview, Seed };
 
-    VortexButton (const juce::String& name, Kind kind, Icon icon = Icon::None);
-    void setIcon (Icon newIcon);
+    VortexIconButton (const juce::String& name, Kind buttonKind);
+
+    /** Preview button: shows the pause glyph and the "playing" ring. */
+    void setPlaying (bool shouldShowPause);
 
     void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -47,48 +49,50 @@ private:
     void startAnimating();
 
     Kind kind;
-    Icon icon;
+    bool playing = false;
     float hoverT = 0.0f;
     float pressT = 0.0f;
 };
 
-/** Neumorphic readout card; BARS and GRID are click-to-change. */
-class VortexStatCard : public juce::Component,
-                       private juce::Timer
+/** Small ghost button ("Load sample") in the display header. */
+class VortexGhostButton : public juce::Button,
+                          private juce::Timer
 {
 public:
-    VortexStatCard (juce::String captionText, bool accentValue, bool canClick);
+    explicit VortexGhostButton (const juce::String& text);
 
-    void setContent (const juce::String& newValue, const juce::String& newUnit);
-    std::function<void()> onClick;
-
-    void paint (juce::Graphics&) override;
+    void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void enablementChanged() override;
 
 private:
     void timerCallback() override;
+    void startAnimating();
 
-    juce::String caption, value, unit;
-    bool accent = false;
-    bool clickable = false;
     float hoverT = 0.0f;
-    bool pressed = false;
+    float pressT = 0.0f;
 };
 
-/** Round transpose knob with click-to-pick, mouse-wheel nudge and double-click reset. */
-class VortexTransposeDial : public juce::Component,
-                            private juce::Timer
+/** Onyx rotary knob: click = popup menu, wheel = step value, double-click = reset. */
+class VortexKnob : public juce::Component,
+                   private juce::Timer
 {
 public:
-    std::function<void()> onClick;
-    std::function<void (int)> onNudge;
-    std::function<void()> onReset;
+    VortexKnob (juce::String labelText, juce::String suffixText, std::vector<int> valuesToUse);
 
-    void setSemitones (int newValue);
-    int getSemitones() const noexcept { return semitones; }
+    static std::vector<int> range (int first, int last);
+
+    void setValue (int newValue);
+    int getValue() const noexcept;
+    void setInteractive (bool shouldBeInteractive);
+    bool isInteractive() const noexcept { return interactive; }
+
+    std::function<void (int)> onChange;
+    std::function<void()> onMenu;
+    std::function<void()> onReset;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -100,18 +104,63 @@ public:
 
 private:
     void timerCallback() override;
+    void startAnimating();
+    void step (int direction);
 
-    int semitones = 0;
+    juce::String label, suffix;
+    std::vector<int> values;
+    int index = 0;
+    bool interactive = true;
+    bool pressed = false;
+    int pendingMenuToken = 0;
     float hoverT = 0.0f;
+};
+
+/** The 208x208 hero block: progress ring + 166px silver SLICE / RE-SLICE disc. */
+class VortexHeroButton : public juce::Component,
+                         private juce::Timer
+{
+public:
+    enum class Look { Disabled, Active, Rendering, Pulse };
+
+    VortexHeroButton();
+
+    void setContent (const juce::String& labelText, const juce::String& subText);
+    void setLook (Look newLook);
+    void setProgress (float newProgress);
+
+    std::function<void()> onClick;
+
+    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool hitTest (int x, int y) override;
+
+private:
+    void timerCallback() override;
+    void startAnimating();
+    bool isAnimated() const noexcept;
+
+    juce::String label, sub;
+    Look look = Look::Disabled;
+    float progress = 0.0f;
+    float spinRadians = 0.0f;
+    float pulsePhase = 0.0f;
+    float hoverT = 0.0f;
+    float pressT = 0.0f;
     bool pressed = false;
 };
 
-/** Recessed waveform well: source peaks, per-bar regions and synced playhead. */
-class VortexWaveform : public juce::Component
+/** Recessed display waveform well: source / loop peaks, regions, slice grid and playhead. */
+class VortexWaveView : public juce::Component
 {
 public:
     void setPeaks (std::vector<float> newPeaks);
-    void setBarCount (int bars);
+    void setStructure (int barCount, int totalSlices, int slicesPerBarCount, bool showRegions, bool showGridlines);
+    void setShowEmpty (bool shouldShowEmpty);
+    void setWaveOpacity (float opacity);
     void setPlayhead (float phase);
     void setDropHighlight (bool shouldHighlight);
 
@@ -120,42 +169,29 @@ public:
 private:
     std::vector<float> peaks;
     int bars = 0;
+    int slices = 0;
+    int slicesPerBar = 0;
+    bool regions = false;
+    bool gridlines = false;
+    bool showEmpty = true;
+    float waveOpacity = 1.0f;
     float playhead = -1.0f;
     bool dropHighlight = false;
 };
 
-/** Toggle chip for the arrangement style (All styles, Straight, Drop, ...). */
-class VortexStyleChip : public juce::Button,
-                        private juce::Timer
+/** Main loop row: click to preview/stop, drag (>3px) to export into FL Studio. */
+class VortexMainRow : public juce::Component,
+                      private juce::Timer
 {
 public:
-    explicit VortexStyleChip (const juce::String& label);
+    VortexMainRow();
 
+    void setPeaks (std::vector<float> newPeaks);
     void setSelected (bool shouldBeSelected);
-    bool isSelected() const noexcept { return selected; }
+    void setAppearance (float newOpacity, bool dashedBorder, bool shouldBeInteractive);
 
-    void paintButton (juce::Graphics&, bool, bool) override;
-    void mouseEnter (const juce::MouseEvent&) override;
-    void mouseExit (const juce::MouseEvent&) override;
-
-private:
-    void timerCallback() override;
-
-    bool selected = false;
-    float onT = 0.0f;
-    float hoverT = 0.0f;
-};
-
-/** Main loop tile: drag to FL Studio, or click to preview/stop the main loop. */
-class VortexDragTile : public juce::Component,
-                       private juce::Timer
-{
-public:
     std::function<void()> onDragStart;
     std::function<void()> onClick;
-
-    void setReady (bool shouldBeReady);
-    void setPreviewing (bool shouldPreview);
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -166,26 +202,35 @@ public:
 
 private:
     void timerCallback() override;
+    void startAnimating();
 
+    std::vector<float> peaks;
+    bool selected = false;
+    bool interactive = false;
+    bool dashed = false;
+    float rowOpacity = 1.0f;
     bool hovered = false;
-    bool ready = false;
-    bool previewing = false;
     bool pressed = false;
     bool dragStarted = false;
     float hoverT = 0.0f;
+    float selectedT = 0.0f;
 };
 
-/** Variation tile: drag to FL Studio, or click to preview/stop that variation. */
-class VortexVariationTile : public juce::Component,
-                            private juce::Timer
+/** Variation tile: click to preview/stop, drag (>3px) to export into FL Studio. */
+class VortexResultTile : public juce::Component,
+                         private juce::Timer
 {
 public:
-    std::function<void()> onDragStart;
-    std::function<void()> onClick;
+    VortexResultTile();
 
     void setContent (const juce::String& newTitle, const juce::String& newSubtitle, std::vector<float> newPeaks);
     void setSelected (bool shouldBeSelected);
     void setPlayhead (float phase);
+    void setDimmed (bool shouldDim);
+    void setInteractive (bool shouldBeInteractive);
+
+    std::function<void()> onDragStart;
+    std::function<void()> onClick;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -196,12 +241,15 @@ public:
 
 private:
     void timerCallback() override;
+    void startAnimating();
 
     juce::String title, subtitle;
     std::vector<float> peaks;
     float playhead = -1.0f;
-    bool hovered = false;
     bool selected = false;
+    bool interactive = true;
+    bool dimmed = false;
+    bool hovered = false;
     bool pressed = false;
     bool dragStarted = false;
     float hoverT = 0.0f;
@@ -209,12 +257,12 @@ private:
 };
 
 /**
-    Phase 3 editor - "Obsidian" redesign + synced in-plugin preview.
+    Phase 3b editor - "Onyx" 900x620 redesign + synced in-plugin preview.
 
     Import a melodic sample, read the analysis, slice it into a tempo-matched
-    4-bar loop, generate seeded in-key variations, audition any of them through
-    the synced preview, and drag either the main loop or a variation straight
-    onto FL Studio's Playlist.
+    loop plus six seeded in-key variations, audition any of them through the
+    synced preview, and drag the main loop or a variation straight onto FL
+    Studio's Playlist.
 */
 class VortexAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::DragAndDropContainer,
@@ -227,6 +275,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override;
@@ -234,6 +283,8 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
+    enum class ViewState { Empty, Analysed, Rendering, Stale, Ready };
+
     void timerCallback() override;
 
     void chooseSample();
@@ -246,10 +297,18 @@ private:
     double effectiveTargetBpm() const;
 
     void setStatus (const juce::String& text, bool isWarning = false);
-    void refreshStatusFromJob();
+    void togglePreview();
+
+    ViewState viewState() const;
+    void applyStateToUi();
+    void updateWaveDisplay();
     void updateReadouts();
-    void updateWaveformRegions();
     void updateControls();
+    juce::String statusLabel() const;
+    juce::String keyRootText() const;
+    juce::String keyUnitText() const;
+    juce::String seedHex() const;
+    juce::String heroCaptionText() const;
     void exportRenderedLoop();
     void startExportDrag();
     void clearExportedVariations();
@@ -261,13 +320,13 @@ private:
     void showTransposeMenu();
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
-    void applyStyle (int style);
     void applyTranspose (int semitones);
     void nudgeTranspose (int delta);
     void shuffleSeed();
 
     // Synced preview
     std::shared_ptr<const vortex::AudioClip> previewClipForSelection (int selection) const;
+    bool hasAnyPreviewClip() const;
     void applyPreviewClip (int selection);
     void publishPreview (const std::shared_ptr<const vortex::AudioClip>& clip);
     void reapRetiredPreviews();
@@ -278,11 +337,19 @@ private:
     void updatePreviewVisuals();
     void updatePlayheads (float phase);
 
-    juce::String destinationText() const;
     juce::File renderFolder() const;
     juce::String baseNameForFile() const;
-
     vortex::engine::EngineRequest makeRequest() const;
+
+    // Helpers for the painted chrome.
+    void paintBackground (juce::Graphics&) const;
+    void paintTopBar (juce::Graphics&) const;
+    void paintDisplay (juce::Graphics&) const;
+    void paintGridEmptyNote (juce::Graphics&) const;
+    void paintRightColumn (juce::Graphics&) const;
+    void paintFooter (juce::Graphics&) const;
+    juce::Rectangle<int> loadButtonBounds() const;
+    juce::Rectangle<int> seedButtonBounds() const;
 
     VortexAudioProcessor& processorRef;
 
@@ -297,7 +364,8 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     vortex::engine::EngineResult analysed;   // source + analysis, no loop yet
-    vortex::engine::EngineResult rendered;   // loop + plan
+    vortex::engine::EngineResult rendered;   // loop + plan + variations
+    bool renderStale = false;                // settings changed since the last render
 
     std::atomic<float> jobProgress { 0.0f };
     juce::String jobStatus;
@@ -305,11 +373,18 @@ private:
 
     juce::String statusText;
     bool statusWarning = false;
-    float lastProgressPainted = -1.0f;
-    float lastPreviewPhase = -2.0f;
+
+    // Display caches for the stale presentation of the last render.
+    std::vector<float> lastRenderedPeaks;
+    std::vector<float> lastRenderedMainPeaks;
+    int lastRenderedBars = 0;
+    int lastRenderedSlicesPerBar = 0;
 
     bool dropHighlight = false;
     juce::File lastExportedFile;
+    juce::String pendingLoadName;
+    int waveRevision = 0;
+    int lastWaveRevision = -1;
 
     struct ExportedVariation
     {
@@ -340,20 +415,25 @@ private:
 
     VortexLookAndFeel lookAndFeel;
 
-    VortexWaveform waveform;
-    VortexStatCard tempoCard { "TEMPO", true, false };
-    VortexStatCard keyCard { "KEY", false, false };
-    VortexStatCard barsCard { "BARS", false, true };
-    VortexStatCard gridCard { "GRID", false, true };
-    VortexTransposeDial transposeDial;
-    VortexButton loadButton { "LOAD SAMPLE", VortexButton::Kind::Ghost };
-    VortexButton sliceButton { "SLICE", VortexButton::Kind::Primary, VortexButton::Icon::Slice };
-    VortexButton shuffleButton { "SHUFFLE", VortexButton::Kind::Mini, VortexButton::Icon::Shuffle };
-    VortexButton generateButton { "GENERATE", VortexButton::Kind::Mini, VortexButton::Icon::Generate };
-    VortexButton previewButton { "PREVIEW", VortexButton::Kind::Round, VortexButton::Icon::Play };
-    std::vector<std::unique_ptr<VortexStyleChip>> styleChips;
-    VortexDragTile dragTile;
-    std::vector<std::unique_ptr<VortexVariationTile>> variationTiles;
+    VortexWaveView waveView;
+    VortexGhostButton loadButton { "Load sample" };
+    VortexIconButton previewButton { "Preview", VortexIconButton::Kind::Preview };
+    VortexHeroButton heroButton;
+    VortexKnob barsKnob { "Bars", "", { 2, 4, 8, 16 } };
+    VortexKnob gridKnob { "Grid", "/bar", { 2, 4, 8, 16 } };
+    VortexKnob transposeKnob { "Transpose", "st", VortexKnob::range (-12, 12) };
+    VortexIconButton seedButton { "Shuffle seed", VortexIconButton::Kind::Seed };
+    VortexMainRow mainRow;
+    std::vector<std::unique_ptr<VortexResultTile>> variationTiles;
+
+    // View state cache (message thread only).
+    ViewState currentState = ViewState::Empty;
+    float heroProgress = 0.0f;
+    int heroPercent = -1;
+    float lastPreviewPhase = -2.0f;
+    juce::String lastStatusKey;
+    juce::String lastTopBarTempo;
+    juce::String lastTopBarKey;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VortexAudioProcessorEditor)
 };
