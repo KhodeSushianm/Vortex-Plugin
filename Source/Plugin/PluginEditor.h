@@ -3,8 +3,10 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "Adapters/JuceFileDecoder.h"
 #include "Adapters/RubberBandStretcher.h"
@@ -63,8 +65,11 @@ private:
     void chooseSample();
     void beginLoad (const juce::File& file);
     void beginSlice();
-    void onJobFinished (vortex::engine::EngineResult result, bool wasRender);
+    void onJobFinished (vortex::engine::EngineResult result, bool wasRender, std::uint64_t jobId);
     void cancelJob();
+    void reapRetiredJobs();
+    void invalidateRender (const juce::String& reason);
+    double effectiveTargetBpm() const;
 
     void updateAnalyserLabels();
     void updateControls();
@@ -84,6 +89,9 @@ private:
     vortex::engine::OfflineEngine engine;
 
     std::unique_ptr<VortexEngineJob> job;
+    std::vector<std::unique_ptr<VortexEngineJob>> retiredJobs; // cancelled, still winding down
+    std::uint64_t nextJobId = 0;
+    std::uint64_t activeJobId = 0;
     std::unique_ptr<juce::FileChooser> chooser;
 
     vortex::engine::EngineResult analysed;   // source + analysis, no loop yet

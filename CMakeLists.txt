@@ -91,10 +91,7 @@ target_sources(Vortex PRIVATE
     Source/Plugin/PluginProcessor.cpp
     Source/Plugin/PluginEditor.cpp
     Source/Adapters/JuceFileDecoder.cpp
-    Source/Adapters/RubberBandStretcher.cpp
-    Source/Core/OfflineStretch.cpp
-    Source/Core/TestTone.cpp
-    Source/Core/WavExport.cpp)
+    Source/Adapters/RubberBandStretcher.cpp)
 
 target_include_directories(Vortex PRIVATE Source)
 

@@ -72,11 +72,13 @@ Source/
     LoopRenderer.*      tile → stretch → clean → normalise
     LoopExporter.*      file naming, folders, 24-bit + ACID, per-slice export
     OfflineEngine.*     import → analyse → time-map → slice pipeline
-    OfflineStretch.*    Phase 0 wrapper over the same Rubber Band adapter
+    OfflineStretch.*    Phase 0 wrapper, kept only for the legacy test binary
+    TestTone.*          Phase 0 click fixture, used by the tests only
+    WavExport.*         Phase 0 JUCE writer, used by the tests only
   Adapters/             JUCE file decoder, Rubber Band stretcher
-  Plugin/               processor (host state + click preview) and editor
+  Plugin/               processor (host state; silent until Phase 3 preview) and editor
 Tests/
-  CoreTests.cpp         engine tests, no JUCE required (143 checks)
+  CoreTests.cpp         engine tests, no JUCE required
   TestMain.cpp          JUCE/Rubber Band integration + Phase 0 tests
 docs/phase-1.md         design notes, test matrix, measurements
 ```
@@ -92,8 +94,9 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 `VortexCoreTests` is attached to `VortexTests` as a build dependency, so both
-suites are built and executed by the existing steps. The packaged plugin
-(`Vortex-Windows-VST3.zip`) is uploaded as a workflow artifact.
+suites are built and executed by the existing steps. The packaged
+`Vortex-Windows-VST3.zip` is uploaded as the workflow artifact
+`Vortex-VST3-Windows`.
 
 `VortexCoreTests` has no JUCE dependency, so the engine can be developed and
 tested anywhere with a C++23 compiler:

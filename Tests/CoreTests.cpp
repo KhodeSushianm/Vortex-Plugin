@@ -19,8 +19,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -465,6 +467,78 @@ void testWavIo()
     vortex::AudioClip dummy;
     check (! vortex::io::readWavFile ((dir / "does_not_exist.wav").string(), dummy, nullptr, &error),
            "missing file is reported");
+
+    // --- malformed header guards -------------------------------------------
+    const auto readAll = [] (const std::string& p)
+    {
+        std::ifstream s (p, std::ios::binary);
+        return std::vector<uint8_t> ((std::istreambuf_iterator<char> (s)), std::istreambuf_iterator<char>());
+    };
+    const auto writeAll = [] (const std::string& p, const std::vector<uint8_t>& bytes)
+    {
+        std::ofstream s (p, std::ios::binary | std::ios::trunc);
+        s.write (reinterpret_cast<const char*> (bytes.data()), static_cast<std::streamsize> (bytes.size()));
+    };
+
+    if (std::filesystem::exists (path16))
+    {
+        auto bytes = readAll (path16);
+
+        // blockAlign field of the fmt chunk sits at byte 32; 1 is too small for
+        // 16-bit stereo and used to make reads walk past the data chunk.
+        if (bytes.size() > 34)
+        {
+            bytes[32] = 1;
+            bytes[33] = 0;
+            const auto badAlign = (dir / "bad_align.wav").string();
+            writeAll (badAlign, bytes);
+            vortex::AudioClip rejected;
+            check (! vortex::io::readWavFile (badAlign, rejected, nullptr, &error)
+                       && error.find ("block") != std::string::npos,
+                   "malformed blockAlign is rejected");
+        }
+    }
+
+    if (std::filesystem::exists (path24))
+    {
+        auto bytes = readAll (path24);
+        size_t acidPos = std::string::npos;
+
+        for (size_t i = 12; i + 4 <= bytes.size(); ++i)
+        {
+            if (bytes[i] == 'a' && bytes[i + 1] == 'c' && bytes[i + 2] == 'i' && bytes[i + 3] == 'd')
+            {
+                acidPos = i;
+                break;
+            }
+        }
+
+        // A 22-byte acid chunk is malformed (the tempo field ends at offset 24);
+        // the reader must ignore it rather than read two bytes past the chunk.
+        if (acidPos != std::string::npos && acidPos + 8 + 24 <= bytes.size())
+        {
+            bytes[acidPos + 4] = 22;
+            bytes[acidPos + 5] = 0;
+            bytes[acidPos + 6] = 0;
+            bytes[acidPos + 7] = 0;
+            bytes.erase (bytes.begin() + static_cast<std::ptrdiff_t> (acidPos + 8 + 22),
+                         bytes.begin() + static_cast<std::ptrdiff_t> (acidPos + 8 + 24));
+            const auto riffSize = static_cast<uint32_t> (bytes.size() - 8);
+            bytes[4] = static_cast<uint8_t> (riffSize & 0xFF);
+            bytes[5] = static_cast<uint8_t> ((riffSize >> 8) & 0xFF);
+            bytes[6] = static_cast<uint8_t> ((riffSize >> 16) & 0xFF);
+            bytes[7] = static_cast<uint8_t> ((riffSize >> 24) & 0xFF);
+
+            const auto shortAcid = (dir / "short_acid.wav").string();
+            writeAll (shortAcid, bytes);
+            vortex::AudioClip audio;
+            vortex::io::WavInfo shortInfo;
+            check (vortex::io::readWavFile (shortAcid, audio, &shortInfo, &error),
+                   "WAV with a short acid chunk still reads", error);
+            check (! shortInfo.hasAcidChunk, "short acid chunk is ignored");
+            check (audio.numFrames() == clip.numFrames(), "audio survives a malformed acid chunk");
+        }
+    }
 }
 
 } // namespace
@@ -666,6 +740,40 @@ void testTimeMap()
     check (plan.sliceAt (0) == 0, "sliceAt(0) is the first slice");
     check (plan.sliceAt (plan.loopFrames - 1) == plan.sliceCount - 1, "sliceAt(last) is the final slice");
     check (plan.sliceAt (-1) == -1 && plan.sliceAt (plan.loopFrames) == -1, "sliceAt rejects out-of-range frames");
+}
+
+//==============================================================================
+// Stretcher fallback
+//==============================================================================
+
+void testStretcher()
+{
+    section ("LinearResampleStretcher");
+
+    const auto source = makeSine (48000.0, 1.0, 200.0, 0.5f, 2);
+
+    vortex::LinearResampleStretcher stretcher;
+    vortex::StretchSettings settings;
+    vortex::AudioClip out;
+    std::string error;
+
+    settings.timeRatio = 1.5;
+    check (stretcher.stretch (source, settings, out, &error), "linear stretch succeeds", error);
+    check (out.numFrames() == 72000, "linear stretch length is exact");
+
+    settings.timeRatio = 0.5;
+    check (stretcher.stretch (source, settings, out, &error), "linear compression succeeds", error);
+    check (out.numFrames() == 24000, "linear compression length is exact");
+
+    // Independent pitch shifting is Rubber Band's job; the fallback must not
+    // silently ignore pitchScale.
+    vortex::StretchSettings pitched;
+    pitched.pitchScale = 2.0;
+    vortex::AudioClip rejected;
+    check (! stretcher.stretch (source, pitched, rejected, &error)
+               && error.find ("pitch") != std::string::npos,
+           "linear fallback rejects independent pitch shifts");
+    check (rejected.isEmpty(), "failed pitch shift leaves no partial output");
 }
 
 //==============================================================================
@@ -928,6 +1036,7 @@ int main()
     testTempo();
     testKey();
     testTimeMap();
+    testStretcher();
     testRenderer();
     testExporter();
     testEngine();
