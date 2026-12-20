@@ -1251,7 +1251,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
         float rowOpacity = 1.0f;
         bool dashed = false;
         bool interactive = false;
-        juce::String rowSub = "CLICK TO AUDITION " + onyx::midDot() + " DRAG TO FL STUDIO";
+        juce::String rowSub = "CLICK / ENTER TO AUDITION " + onyx::midDot() + " DRAG TO FL STUDIO " + onyx::midDot() + " E: SHOW WAV";
 
         switch (state)
         {
