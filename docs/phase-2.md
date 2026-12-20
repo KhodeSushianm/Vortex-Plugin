@@ -110,7 +110,7 @@ fade/peak settings are rejected with an error message.
 
 ## Test coverage
 
-`Tests/CoreTests.cpp` runs about 240 checks (the binary prints the exact count);
+`Tests/CoreTests.cpp` runs about 250 checks (the binary prints the exact count);
 `Tests/TestMain.cpp` adds the JUCE / Rubber Band integration checks.
 
 | Area | Assertions |
