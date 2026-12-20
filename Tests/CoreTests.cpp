@@ -2013,6 +2013,38 @@ void testPreviewPlayback()
         check (! info.audible && left[0] == 0.0f && right[100] == 0.0f,
                "stopped preview stays silent on later blocks");
     }
+
+    {
+        vortex::preview::PreviewPlayer player;
+        player.prepare (48000.0);
+
+        auto stereo = makeConstant (96000.0, 9600, 2, 0.0f);
+        std::fill_n (stereo.getWrite (0), 9600, 0.3f);
+        std::fill_n (stereo.getWrite (1), 9600, -0.6f);
+
+        vortex::preview::HostTransport atBar;
+        atBar.playing = true;
+        atBar.hasBpm = true;
+        atBar.bpm = 120.0;
+        atBar.hasPpq = true;
+        atBar.ppq = 0.0;
+
+        clearBlock();
+        auto info = player.render (&stereo, atBar, true, outs, 2, kBlock);
+        check (info.hostSynced, "96 kHz stereo clip is host-synced");
+        checkNear (info.phase, 0.1, 1.0e-4, "96 kHz clip advances at half the host rate");
+        checkNear (left[kBlock - 1], 0.255, 1.0e-4, "stereo left channel keeps its level after resampling");
+        checkNear (right[kBlock - 1], -0.51, 1.0e-4, "stereo right channel stays separate after resampling");
+
+        vortex::preview::PreviewPlayer rightOnlyPlayer;
+        rightOnlyPlayer.prepare (48000.0);
+        float* rightOnly[2] { nullptr, right.data() };
+        std::fill (right.begin(), right.end(), 0.0f);
+
+        const auto rightInfo = rightOnlyPlayer.render (&stereo, atBar, true, rightOnly, 2, kBlock);
+        check (rightInfo.audible && std::abs (right[kBlock - 1] + 0.51f) < 1.0e-4f,
+               "preview writes the right output even when the left buffer is absent");
+    }
 }
 
 } // namespace

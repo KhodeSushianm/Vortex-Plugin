@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [ main, "phase/**" ]
+    tags: [ "v*" ]
   pull_request:
   workflow_dispatch:
 
@@ -28,17 +29,61 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Package VST3
+        id: package
         if: success()
         shell: pwsh
         run: |
           $vst3 = "build/Vortex_artefacts/Release/VST3/Vortex.vst3"
           if (!(Test-Path $vst3)) { throw "VST3 bundle not found at $vst3" }
-          Compress-Archive -Path $vst3 -DestinationPath "Vortex-Windows-VST3.zip" -Force
+
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\(Vortex VERSION ([0-9]+\.[0-9]+\.[0-9]+)') {
+            throw "Could not read the project version from CMakeLists.txt"
+          }
+          $version = $Matches[1]
+          $zip = "Vortex-$version-Windows-VST3.zip"
+          $stage = "package/Vortex-$version"
+
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse $vst3 (Join-Path $stage "Vortex.vst3")
+          Copy-Item README.md, CHANGELOG.md, LICENSE -Destination $stage
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force
+
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "$zip.sha256" -Value "$hash  $zip" -Encoding ascii
+
+          "zip_name=$zip" >> $env:GITHUB_OUTPUT
+          Write-Host "Packaged $zip ($((Get-Item $zip).Length) bytes)"
 
       - name: Upload VST3 artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Vortex-VST3-Windows
-          path: Vortex-Windows-VST3.zip
+          path: |
+            ${{ steps.package.outputs.zip_name }}
+            ${{ steps.package.outputs.zip_name }}.sha256
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download packaged artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Vortex-VST3-Windows
+          path: dist
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -lh dist
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Vortex $TAG" --generate-notes

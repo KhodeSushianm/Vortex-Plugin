@@ -8,7 +8,9 @@ onto FL Studio's Playlist. Phase 2 adds in-key transposition and a family of
 seeded arrangement variations (Straight, Drop, Stutter, Roll, Reverse, Half Time)
 on the same sample-accurate grid. Phase 3b replaces the Obsidian UI with the
 monochrome **Onyx** 900 x 620 interface and keeps the in-plugin preview that
-locks to the host transport.
+locks to the host transport. Phase 4 splits the v1.0.0 release: preview and
+variation hot paths are tuned, audition states are polished, and Windows
+packaging is versioned with checksums and tag-driven GitHub releases.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -22,7 +24,32 @@ locks to the host transport.
 | 2 | Arrangement engine: in-key transposition, styles, seeded variations | ✅ done |
 | 3 | Obsidian 3D UI + synced preview | ✅ done |
 | 3b | Onyx 900 × 620 redesign, 6-variation grid, explicit view states | ✅ done |
-| 4 | Polish, optimise, package, release | ⏳ |
+| 4 | Polish, optimise, package, release | ✅ done (v1.0.0) |
+
+## What Phase 4 does
+
+Phase 4 completes the **v1.0.0** Windows release without changing the engine
+contract, preview protocol, state XML v3 or Onyx layout:
+
+* **Versioned release** — `CMakeLists.txt` declares version 1.0.0; the editor
+  footer reads `V1.0.0 · ONYX` from the same `VORTEX_VERSION` definition the
+  plugin is built with. See `CHANGELOG.md` for the release history.
+* **Preview hot path** — the wrapped Hermite indices are resolved once per
+  sample and shared across output channels, and mono clips are interpolated
+  once then mirrored, instead of running a full interpolation pass per channel.
+* **Variation memory/CPU** — one DC-free base copy is shared by all five
+  rearranging styles (Straight still returns the untouched loop), removing
+  repeated full-loop copies and DC passes while keeping byte-identical results.
+* **Audition polish** — the round preview button is enabled as soon as the raw
+  analysed source clip exists, so the header toggle falls back to input
+  audition before any loop is rendered. Input clicks/waveform/tiles still share
+  the same fade-switch preview handshake.
+* **Packaging** — CI stages the VST3 bundle with `README.md`, `CHANGELOG.md`
+  and `LICENSE` as `Vortex-1.0.0-Windows-VST3.zip` plus a `.sha256` checksum,
+  uploaded in the `Vortex-VST3-Windows` artifact. Pushing a `v*` tag runs the
+  same build/tests and publishes a GitHub Release with the package attached.
+
+See `docs/phase-4.md` for the Phase 4 spec and install steps.
 
 ## What Phase 3b does
 
@@ -187,10 +214,12 @@ Source/
 Tests/
   CoreTests.cpp         engine + preview playback tests, no JUCE required
   TestMain.cpp          JUCE/Rubber Band integration + Phase 0 tests
+CHANGELOG.md            release history through v1.0.0
 docs/phase-1.md         design notes, test matrix, measurements
 docs/phase-2.md         arrangement engine design and shipped behaviour
 docs/phase-3.md         Obsidian UI + synced preview design and playback protocol
 docs/phase-3b.md        Onyx 900 x 620 redesign, controls, view states
+docs/phase-4.md         v1.0.0 polish, performance, packaging and release
 ```
 
 ## Build & test (CI)
@@ -204,9 +233,17 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 `VortexCoreTests` is attached to `VortexTests` as a build dependency, so both
-suites are built and executed by the existing steps. The packaged
-`Vortex-Windows-VST3.zip` is uploaded as the workflow artifact
-`Vortex-VST3-Windows`.
+suites are built and executed by the existing steps.
+
+The package step reads the version from `CMakeLists.txt` and uploads
+`Vortex-<version>-Windows-VST3.zip` (VST3 bundle + README + CHANGELOG + LICENSE)
+with a matching `.sha256` checksum in the workflow artifact
+`Vortex-VST3-Windows`. For v1.0.0 the files are
+`Vortex-1.0.0-Windows-VST3.zip` and `Vortex-1.0.0-Windows-VST3.zip.sha256`.
+Pushing a `v*` tag also runs the `release` job, which attaches both files to a
+GitHub Release with generated notes. To install, extract the zip and copy
+`Vortex.vst3` to `C:\Program Files\Common Files\VST3` (or your VST3 folder),
+then rescan plugins in FL Studio.
 
 `VortexCoreTests` has no JUCE dependency, so the engine can be developed and
 tested anywhere with a C++23 compiler:
@@ -242,7 +279,7 @@ Renders land in `Documents/Vortex/Renders/`.
 
 ## Known limitations
 
-* Windows VST3 only (Phase 4 adds other formats/platforms if needed).
+* Windows x64 VST3 only (no VST2, AU, AAX, standalone build or code-signed installer).
 * 4/4 is assumed for bar length and accenting; odd meters are not detected yet.
 * Transposition uses the detected key; if detection confidence is low the engine
   falls back to chromatic semitones and shows a warning. The editor's transpose
