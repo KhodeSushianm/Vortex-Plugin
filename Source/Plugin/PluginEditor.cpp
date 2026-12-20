@@ -314,7 +314,13 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     inputButton.onClick = [this] { onInputClicked(); };
     addAndMakeVisible (inputButton);
 
-    loadButton.onClick = [this] { chooseSample(); };
+    loadButton.onClick = [this]
+    {
+        if (job != nullptr)
+            cancelJobFromUi();
+        else
+            chooseSample();
+    };
     addAndMakeVisible (loadButton);
 
     previewButton.onClick = [this] { togglePreview(); };
@@ -1162,7 +1168,8 @@ void VortexAudioProcessorEditor::applyStateToUi()
     gridKnob.setInteractive (! busy);
     transposeKnob.setInteractive (! busy);
     seedButton.setEnabled (! busy);
-    loadButton.setEnabled (! busy);
+    loadButton.setButtonText (busy ? "Cancel" : "Load sample");
+    loadButton.setEnabled (true);
     previewButton.setEnabled (hasAnyPreviewClip() && ! busy);
     previewButton.setPlaying (previewOn);
 
@@ -1403,6 +1410,12 @@ bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::returnKey)
     {
         beginSlice();
+        return true;
+    }
+
+    if (key == juce::KeyPress::escapeKey && job != nullptr)
+    {
+        cancelJobFromUi();
         return true;
     }
 
@@ -1652,6 +1665,18 @@ void VortexAudioProcessorEditor::cancelJob()
     retiredJobs.push_back (std::move (job));
     jobProgress.store (0.0f);
     heroPercent = -1;
+}
+
+void VortexAudioProcessorEditor::cancelJobFromUi()
+{
+    if (job == nullptr)
+        return;
+
+    cancelJob();
+    pendingLoadName.clear();
+    setStatus ("Operation cancelled. You can load another sample or slice again.", false);
+    updateReadouts();
+    updateControls();
 }
 
 void VortexAudioProcessorEditor::reapRetiredJobs()
