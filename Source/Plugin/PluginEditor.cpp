@@ -177,7 +177,8 @@ void drawHudItem (juce::Graphics& g,
                 juce::Justification::centredLeft, false);
 
     if (unit.isNotEmpty())
-    {        g.setColour (onyx::muted);
+    {
+        g.setColour (onyx::muted);
         g.setFont (unitFont);
         g.drawText (unit.toUpperCase(),
                     juce::Rectangle<float> (x + valueW + 4.0f, 21.0f, unitW + 6.0f, 16.0f),
@@ -356,7 +357,8 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     startTimerHz (30);
 
     if (state.samplePath.isNotEmpty())
-    {        const juce::File saved (state.samplePath);
+    {
+        const juce::File saved (state.samplePath);
 
         if (saved.existsAsFile())
             beginLoad (saved);
@@ -535,7 +537,8 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
         case ViewState::Rendering:
         {
             const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (static_cast<float> (
-                juce::Time::getMillisecondCounterHiRes()) * juce::MathConstants<float>::twoPi / 1100.0f));            ledColour = onyx::silver.withAlpha (pulse);
+                juce::Time::getMillisecondCounterHiRes()) * juce::MathConstants<float>::twoPi / 1100.0f));
+            ledColour = onyx::silver.withAlpha (pulse);
             break;
         }
 
@@ -714,7 +717,8 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
         };
 
         if (! analysed.ok)
-        {            drawSeg (onyx::emDash(), regular, onyx::muted);
+        {
+            drawSeg (onyx::emDash(), regular, onyx::muted);
         }
         else
         {
@@ -893,6 +897,7 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
         g.setFont (labelFont);
         g.drawText (label, juce::Rectangle<float> (startX, 440.0f, labelW + 4.0f, 26.0f),
                     juce::Justification::centredLeft, false);
+
         g.setColour (onyx::text);
         g.setFont (valueFont);
         g.drawText (value, juce::Rectangle<float> (startX + labelW + 9.0f, 440.0f, valueW + 4.0f, 26.0f),
@@ -1072,6 +1077,7 @@ juce::String VortexAudioProcessorEditor::heroCaptionText() const
         case ViewState::Stale:
             return "Rebuild with new settings";
     }
+
     return {};
 }
 
@@ -1251,7 +1257,8 @@ void VortexAudioProcessorEditor::applyStateToUi()
         const bool available = i < exportedVariations.size()
                             && (state == ViewState::Ready || state == ViewState::Stale);
 
-        variationTiles[i]->setVisible (available);        variationTiles[i]->setDimmed (state == ViewState::Stale);
+        variationTiles[i]->setVisible (available);
+        variationTiles[i]->setDimmed (state == ViewState::Stale);
         variationTiles[i]->setInteractive (state == ViewState::Ready);
         variationTiles[i]->setSelected (available && previewOn && previewSelection == static_cast<int> (i));
     }
@@ -1430,6 +1437,7 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
 {
     cancelJob();
     stopPreviewAndClearClip();
+
     const auto jobId = ++nextJobId;
     activeJobId = jobId;
 
@@ -1610,6 +1618,7 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
             sourcePreviewClip.reset();
             sourceWavePeaks.clear();
         }
+
         ++waveRevision;
         updateReadouts();
         updateControls();
@@ -1789,6 +1798,7 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
         updateControls();
         return;
     }
+
     lastExportedFile = juce::File (juce::String (exportResult.loopPath));
     renderedWavePeaks = computePeaks (rendered.loopAudio, 220);
 
@@ -1973,7 +1983,8 @@ void VortexAudioProcessorEditor::startExportDrag()
         exportRenderedLoop();
     }
 
-    if (! lastExportedFile.existsAsFile())        return;
+    if (! lastExportedFile.existsAsFile())
+        return;
 
     performExternalDragDropOfFiles ({ lastExportedFile.getFullPathName() }, false, &mainRow,
                                     [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
@@ -2152,7 +2163,8 @@ void VortexAudioProcessorEditor::stopPreviewAndClearClip()
     updatePreviewVisuals();
     updatePlayheads (-1.0f);
 
-    if (installedPreviewClip == nullptr)        return;
+    if (installedPreviewClip == nullptr)
+        return;
 
     // Let the audio thread fade out (~8 ms) before dropping the clip; clear the
     // installed clip a little after that so the fade is not cut short.
