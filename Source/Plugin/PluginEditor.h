@@ -341,6 +341,7 @@ private:
     void beginSlice();
     void onJobFinished (vortex::engine::EngineResult result, bool wasRender, std::uint64_t jobId);
     void cancelJob();
+    void cancelJobFromUi();
     void reapRetiredJobs();
     void invalidateRender (const juce::String& reason);
     double effectiveTargetBpm() const;
