@@ -247,7 +247,7 @@ bool readWavFile (const std::string& path, AudioClip& destination, WavInfo* info
 
             haveFmt = true;
         }
-        else if (hasTag (chunkId, "acid") && chunkSize >= 22)
+        else if (hasTag (chunkId, "acid") && chunkSize >= 24)
         {
             const auto* p = bytes.data() + body;
             const auto flags = readU32 (p);
@@ -287,9 +287,15 @@ bool readWavFile (const std::string& path, AudioClip& destination, WavInfo* info
         return fail ("unsupported bit depth");
 
     const int bytesPerSample = bits / 8;
-    const auto totalFrames = blockAlign > 0
-                                 ? static_cast<int64_t> (dataBytes / blockAlign)
-                                 : static_cast<int64_t> (dataBytes / (static_cast<uint32_t> (channels) * static_cast<uint32_t> (bytesPerSample)));
+    const int minimumBlockAlign = static_cast<int> (channels) * bytesPerSample;
+
+    // A malformed header with a too-small blockAlign would make the per-channel
+    // offsets walk outside the data chunk.
+    if (blockAlign != 0 && blockAlign < minimumBlockAlign)
+        return fail ("invalid WAV block alignment");
+
+    const auto frameStride = static_cast<uint32_t> (blockAlign > 0 ? blockAlign : minimumBlockAlign);
+    const auto totalFrames = static_cast<int64_t> (dataBytes / frameStride);
 
     destination = AudioClip::silent (channels, totalFrames, static_cast<double> (sampleRate));
 
@@ -297,7 +303,7 @@ bool readWavFile (const std::string& path, AudioClip& destination, WavInfo* info
     {
         for (int ch = 0; ch < channels; ++ch)
         {
-            const auto offset = static_cast<size_t> (frame) * static_cast<size_t> (blockAlign)
+            const auto offset = static_cast<size_t> (frame) * static_cast<size_t> (frameStride)
                               + static_cast<size_t> (ch * bytesPerSample);
             const auto* p = data + offset;
             float value = 0.0f;

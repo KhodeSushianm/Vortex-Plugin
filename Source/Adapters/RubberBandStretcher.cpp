@@ -129,9 +129,11 @@ bool RubberBandClipStretcher::stretch (const AudioClip& input,
             written += got;
         }
 
-        // Rubber Band may need extra input to flush its tail; only complain if we
-        // got almost nothing, otherwise the renderer's trim/pad handles the rest.
-        if (written < totalOut / 4)
+        // Offline mode should produce exactly totalOut frames. Allow at most two
+        // frames of rounding (zero-filled by the already-silent buffer); anything
+        // shorter than that is a backend failure, not something to hide as a
+        // silent tail.
+        if (written + 2 < totalOut)
         {
             output = {};
             return fail ("Rubber Band produced only " + std::to_string (written) + " of "

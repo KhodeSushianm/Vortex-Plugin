@@ -62,15 +62,15 @@ bool renderLoop (const AudioClip& source,
     if (stretched.isEmpty())
         return fail ("time stretch produced no audio");
 
-    // The interface promises an exact length. A few frames of rounding are fine;
-    // anything more means the backend or the plan is wrong, and silently padding
-    // would ship a loop with a silent tail.
+    // The interface promises an exact length. Only a handful of frames of
+    // rounding are acceptable; anything more means the backend or the plan is
+    // wrong, and silently padding would ship a loop with a silent tail.
     if (stretched.numFrames() != plan.loopFrames)
     {
+        constexpr int64_t roundingToleranceFrames = 4;
         const auto delta = std::llabs (stretched.numFrames() - plan.loopFrames);
-        const auto tolerance = std::max<int64_t> (2, static_cast<int64_t> (plan.loopFrames / 100));
 
-        if (delta > tolerance)
+        if (delta > roundingToleranceFrames)
             return fail ("stretcher returned " + std::to_string (stretched.numFrames())
                          + " frames, expected " + std::to_string (plan.loopFrames));
 

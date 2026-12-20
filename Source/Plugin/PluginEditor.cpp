@@ -3,6 +3,7 @@
 #include "Core/LoopExporter.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -46,6 +47,12 @@ public:
           onStatus (std::move (statusCallback)),
           onFinished (std::move (callback))
     {
+    }
+
+    /** Asks the worker to stop; polled between engine stages. */
+    void requestCancel()
+    {
+        signalThreadShouldExit();
     }
 
     void run() override
@@ -224,6 +231,10 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         auto state = processorRef.getSessionState();
         state.bars = barsBox.getSelectedId() == 1 ? 2 : (barsBox.getSelectedId() == 3 ? 8 : 4);
         processorRef.setSessionState (state);
+
+        if (rendered.ok || lastExportedFile.existsAsFile())
+            invalidateRender ("Settings changed - press SLICE to render the new loop.");
+
         updateControls();
     };
     barsBox.setColour (juce::ComboBox::backgroundColourId, kSurface);
@@ -242,6 +253,10 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         auto state = processorRef.getSessionState();
         state.slicesPerBar = gridBox.getSelectedId() == 1 ? 4 : (gridBox.getSelectedId() == 3 ? 16 : 8);
         processorRef.setSessionState (state);
+
+        if (rendered.ok || lastExportedFile.existsAsFile())
+            invalidateRender ("Settings changed - press SLICE to render the new loop.");
+
         updateControls();
     };
     gridBox.setColour (juce::ComboBox::backgroundColourId, kSurface);
@@ -304,6 +319,17 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 VortexAudioProcessorEditor::~VortexAudioProcessorEditor()
 {
     cancelJob();
+
+    for (auto& retired : retiredJobs)
+    {
+        if (retired != nullptr)
+        {
+            retired->signalThreadShouldExit();
+            retired->stopThread (-1);
+        }
+    }
+
+    retiredJobs.clear();
 }
 
 void VortexAudioProcessorEditor::paint (juce::Graphics& g)
@@ -382,8 +408,7 @@ vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
     request.loopSettings.beatsPerBar = 4;
     request.loopSettings.slicesPerBar = state.slicesPerBar;
 
-    const auto hostBpm = processorRef.getHostBpm();
-    request.loopSettings.targetBpm = (hostBpm >= 20.0 && hostBpm <= 300.0) ? hostBpm : 120.0;
+    request.loopSettings.targetBpm = effectiveTargetBpm();
     request.manualSourceBpm = state.manualSourceBpm;
 
     return request;
@@ -410,7 +435,7 @@ juce::String VortexAudioProcessorEditor::baseNameForFile() const
 juce::String VortexAudioProcessorEditor::destinationText() const
 {
     const auto state = processorRef.getSessionState();
-    const auto bpm = processorRef.getHostBpm();
+    const auto bpm = effectiveTargetBpm();
 
     return juce::String (state.bars) + " bars   -   " + juce::String (state.slicesPerBar)
          + " slices/bar   -   target " + juce::String (bpm, 1) + " BPM";
@@ -419,6 +444,8 @@ juce::String VortexAudioProcessorEditor::destinationText() const
 //==============================================================================
 void VortexAudioProcessorEditor::timerCallback()
 {
+    reapRetiredJobs();
+
     const auto bpm = processorRef.getHostBpm();
     bpmValue.setText (juce::String (bpm, 1), juce::dontSendNotification);
     targetLabel.setText (destinationText(), juce::dontSendNotification);
@@ -430,6 +457,12 @@ void VortexAudioProcessorEditor::timerCallback()
     {
         const juce::ScopedLock lock (jobStatusLock);
         statusLabel.setText (jobStatus, juce::dontSendNotification);
+    }
+    else if (rendered.ok && std::abs (effectiveTargetBpm() - rendered.plan.targetBpm) > 0.01)
+    {
+        // The host tempo moved after the loop was rendered: the exported WAV no
+        // longer matches the session, so do not let it be dragged by mistake.
+        invalidateRender ("Host tempo changed - press SLICE to re-render at the new tempo.");
     }
 }
 
@@ -458,6 +491,9 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
 {
     cancelJob();
 
+    const auto jobId = ++nextJobId;
+    activeJobId = jobId;
+
     auto state = processorRef.getSessionState();
     state.samplePath = file.getFullPathName();
     processorRef.setSessionState (state);
@@ -482,11 +518,11 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
         jobStatus = text;
     };
 
-    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
+    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this), jobId]
                     (vortex::engine::EngineResult result, bool wasRender)
     {
         if (safe != nullptr)
-            safe->onJobFinished (std::move (result), wasRender);
+            safe->onJobFinished (std::move (result), wasRender, jobId);
     };
 
     job = std::make_unique<VortexEngineJob> (engine,
@@ -507,6 +543,9 @@ void VortexAudioProcessorEditor::beginSlice()
     if (job != nullptr || ! analysed.ok)
         return;
 
+    const auto jobId = ++nextJobId;
+    activeJobId = jobId;
+
     rendered = {};
     lastExportedFile = juce::File();
     dragTile.setReady (false);
@@ -524,11 +563,11 @@ void VortexAudioProcessorEditor::beginSlice()
         jobStatus = text;
     };
 
-    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
+    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this), jobId]
                     (vortex::engine::EngineResult result, bool wasRender)
     {
         if (safe != nullptr)
-            safe->onJobFinished (std::move (result), wasRender);
+            safe->onJobFinished (std::move (result), wasRender, jobId);
     };
 
     job = std::make_unique<VortexEngineJob> (engine,
@@ -544,18 +583,22 @@ void VortexAudioProcessorEditor::beginSlice()
     updateControls();
 }
 
-void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult result, bool wasRender)
+void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult result, bool wasRender, std::uint64_t jobId)
 {
-    if (job != nullptr)
-    {
-        // This callback is posted as the last thing the worker does; join it
-        // before releasing the object (never delete a thread that may still run).
-        job->signalThreadShouldExit();
-        job->stopThread (2000);
+    // A late callback from a cancelled/superseded job must never touch the
+    // current job or its results; otherwise it could stop the new worker and
+    // leave the editor stuck in the busy state forever.
+    if (jobId == 0 || jobId != activeJobId || job == nullptr)
+        return;
 
-        if (! job->isThreadRunning())
-            job.reset();
-    }
+    activeJobId = 0;
+    job->signalThreadShouldExit();
+    job->stopThread (2000);
+
+    if (! job->isThreadRunning())
+        job.reset();
+    else
+        retiredJobs.push_back (std::move (job)); // never destroy a running thread
 
     jobProgress.store (result.ok ? 1.0f : 0.0f);
     progressValue = result.ok ? 1.0 : 0.0;
@@ -594,13 +637,49 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
 
 void VortexAudioProcessorEditor::cancelJob()
 {
+    activeJobId = 0;
+
     if (job == nullptr)
         return;
 
-    job->signalThreadShouldExit();
-    job->stopThread (-1);
-    job.reset();
+    // Do not block the message thread waiting for Rubber Band: retire the job
+    // and let reapRetiredJobs() destroy it once the worker has wound down. Its
+    // late callback is ignored because activeJobId no longer matches.
+    job->requestCancel();
+    retiredJobs.push_back (std::move (job));
     jobProgress.store (0.0f);
+}
+
+void VortexAudioProcessorEditor::reapRetiredJobs()
+{
+    for (auto it = retiredJobs.begin(); it != retiredJobs.end();)
+    {
+        if (it->get() == nullptr || ! (*it)->isThreadRunning())
+            it = retiredJobs.erase (it);
+        else
+            ++it;
+    }
+}
+
+void VortexAudioProcessorEditor::invalidateRender (const juce::String& reason)
+{
+    rendered = {};
+    lastExportedFile = juce::File();
+    dragTile.setReady (false);
+
+    if (analysed.ok && reason.isNotEmpty())
+    {
+        statusLabel.setColour (juce::Label::textColourId, kMuted);
+        statusLabel.setText (reason, juce::dontSendNotification);
+    }
+
+    updateControls();
+}
+
+double VortexAudioProcessorEditor::effectiveTargetBpm() const
+{
+    const auto hostBpm = processorRef.getHostBpm();
+    return (hostBpm >= 20.0 && hostBpm <= 300.0) ? hostBpm : 120.0;
 }
 
 void VortexAudioProcessorEditor::updateAnalyserLabels()

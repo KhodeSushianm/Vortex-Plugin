@@ -8,7 +8,7 @@ Design goals:
 
 * **Testable without JUCE.** The whole engine lives in `VortexCore`, a C++23
   static library with no JUCE dependency. `Tests/CoreTests.cpp` builds it with a
-  plain compiler and runs 143 assertions in about a second.
+  plain compiler and runs the core assertions in about a second.
 * **No audio-thread work.** Analysis and stretching are slow, allocation-heavy
   operations; the editor runs them on a worker thread and only touches the audio
   thread to read host tempo.
@@ -59,9 +59,10 @@ corresponds to 60–200 BPM:
 * the envelope mean is removed so density does not bias the result;
 * a log-normal prior (centre 120 BPM, 0.9 octave width) breaks near-ties;
 * the winning lag is refined by parabolic interpolation;
-* **octave correction**: a click train correlates equally well at the beat and at
-  two beats, so the shortest lag whose score is within 12 % of the strongest is
-  preferred. Without this, 174 BPM reads as 87 BPM.
+* candidates within 6 % of the strongest lag are accepted (the log-normal prior
+  only breaks near-ties), then a half-period candidate is preferred when its
+  autocorrelation reaches 88 % of the winner's. Without this, a 174 BPM pulse
+  reads as 87 BPM;
 * phase is found by sliding one period and taking the maximum onset energy;
 * confidence is `rawScore / zeroLagScore`, and half/double readings are reported
   separately rather than silently corrected.
@@ -120,9 +121,12 @@ stretching introduces a phase discontinuity at every boundary, which is audible
 as a click and drifts the groove. Slices are therefore *markers* on a continuous
 render, plus optional per-slice WAV export.
 
-Steps: tile (if needed) → stretch → trim/pad to `loopFrames` → DC removal →
-4 ms equal-power edge fades → peak normalise to -1 dBFS. A backend that fails or
-returns nonsense is surfaced as an error, never silently zero-filled.
+Steps: tile (if needed) → stretch → verify exact length (at most 4 frames of
+rounding are trimmed/padded; anything shorter is an error) → DC removal → 4 ms
+equal-power edge fades → peak normalise to -1 dBFS. A backend that fails, returns
+too few frames, or produces nonsense is surfaced as an error, never silently
+zero-filled. The Rubber Band adapter also fails if it writes fewer than
+`totalOut - 2` frames instead of relying on the renderer to pad the rest.
 
 ## Export — `Core/LoopExporter`
 
@@ -140,12 +144,15 @@ feel native in FL Studio:
 | 16 / 18 | meter denominator / numerator | 4 / 4 |
 | 20 | tempo (float) | host tempo |
 
-The chunk is verified by an independent parser in the tests (`wave` module /
-manual offsets), not just by our own reader.
+`CoreTests` verifies the chunk by reading the written file back through the
+project's WAV reader. The field offsets follow the 24-byte Sonic Foundry `acid`
+layout (`root note` at 4, `numBeats` at 12, meter at 16/18, tempo float at 20)
+that FL Studio expects; unlike the round-trip, the actual FL Studio import has
+not been exercised by CI.
 
 ## Tests
 
-`Tests/CoreTests.cpp` — 143 checks, no JUCE:
+`Tests/CoreTests.cpp` — core checks, no JUCE:
 
 | Suite | Coverage |
 |---|---|
@@ -162,16 +169,18 @@ manual offsets), not just by our own reader.
 
 `Tests/TestMain.cpp` adds the JUCE/Rubber Band integration path: a real 120 BPM
 click WAV → `JuceFileDecoder` → engine → `RubberBandClipStretcher` → export →
-read back with `juce::WavAudioFormat`, plus the Phase 0 stretch/export tests.
+read back with `juce::WavAudioFormat`, pitch-shift checks for the stretcher
+(+3, −2 and +7 semitones from 220 Hz), plus the Phase 0 stretch/export tests.
 
-Measured on the reference machine (Linux, g++ 14, single core):
+Indicative timings from the original Phase 1 development machine (Linux, g++ 14,
+single core; not measured in CI):
 
 | Operation | Time |
 |---|---|
 | 4-bar loop, 8 s output, Rubber Band R3 | ~470 ms |
 | Full engine run incl. analyse + 32 slices | ~500 ms |
-| Core test suite (143 checks) | ~1 s |
-| Core test suite under ASan + UBSan | all green |
+
+CI runs both test binaries on `windows-latest` with the MSVC toolchain.
 
 ## Phase 0 fixes folded in
 
@@ -188,8 +197,42 @@ Measured on the reference machine (Linux, g++ 14, single core):
 * `WavExport` used the deprecated JUCE writer API; it now delegates to the single
   core WAV writer.
 * Test helper hard-coded 48 kHz when estimating frequency by zero crossings.
-* Starting the transport mid-bar fired a click on the first sample; the beat
-  index is now seeded from the playhead so clicks land on beats.
+* The Phase 0 metronome click preview used to play on every host beat while the
+  plugin was loaded; it has been removed from the processor (which is now silent
+  until the Phase 3 synced preview) so it can never leak into a render.
+
+## Hardening pass (post-merge)
+
+* **Editor job race** — each worker now carries a job id; late callbacks from a
+  cancelled or superseded job are ignored instead of stopping the new worker and
+  leaving the editor stuck in `WORKING...`.
+* **Non-blocking cancel** — cancelling moves the worker to a retired list that is
+  reaped once the thread exits, so closing/loading never freezes the message
+  thread waiting for Rubber Band. The editor destructor still joins every worker
+  before releasing the engine.
+* **Stale renders invalidated** — changing bars/grid or the host tempo drops the
+  previously rendered loop and disables the drag tile until `SLICE` is pressed
+  again.
+* **Exact backend output** — the Rubber Band adapter rejects short renders
+  (more than 2 frames missing) and the renderer only tolerates 4 frames of
+  rounding, closing the silent-tail loophole.
+* **WAV reader hardening** — the `acid` chunk now requires its full 24 bytes
+  before the tempo field is read, and a too-small `blockAlign` is rejected
+  instead of reading past the data chunk. Both cases are covered in CoreTests.
+* **One length limit** — `EngineRequest::maxInputSeconds` defaults to 300 s,
+  matching the decoder's 5-minute guard rail.
+* **State sanitising** — restored `bars` and `slicesPerBar` are snapped to the
+  supported sets instead of accepting arbitrary values from older sessions.
+* **Fallback stretcher contract** — `LinearResampleStretcher` is time-only by
+  design (pitch follows tempo); it now rejects `pitchScale != 1.0` with an error
+  instead of silently ignoring it, and CoreTests pin that contract. Independent
+  pitch shifting is covered by new `RubberBandClipStretcher` tests in
+  `Tests/TestMain.cpp` (+3, −2 and +7 semitones from a 220 Hz source, checking
+  exact length and measured frequency).
+* **Plugin target cleanup** — the Phase 0 `OfflineStretch`, `TestTone` and
+  `WavExport` sources and `renderTestLoop()` are no longer linked into the
+  VST3; they remain test-only helpers. The `C4458` shadowing warning in
+  `PluginProcessor.cpp` is gone.
 
 ## Next: Phase 2
 
