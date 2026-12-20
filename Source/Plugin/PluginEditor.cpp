@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <utility>
 
 #ifndef VORTEX_VERSION
@@ -1932,8 +1931,14 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
 
 bool VortexAudioProcessorEditor::exportVariationFile (int index)
 {
-    if (! rendered.ok || index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
+    if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
         return false;
+
+    if (! rendered.ok)
+    {
+        setStatus ("The rendered variation is no longer available. Re-slice to create it again.", true);
+        return false;
+    }
 
     const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
     const auto variation = std::find_if (rendered.variations.begin(), rendered.variations.end(),
@@ -1943,7 +1948,10 @@ bool VortexAudioProcessorEditor::exportVariationFile (int index)
                                          });
 
     if (variation == rendered.variations.end())
+    {
+        setStatus ("The selected variation could not be matched to the current render. Re-slice to rebuild it.", true);
         return false;
+    }
 
     vortex::io::ExportSettings settings;
     settings.directory = renderFolder().getFullPathName().toStdString();
