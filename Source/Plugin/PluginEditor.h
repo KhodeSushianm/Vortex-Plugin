@@ -133,6 +133,7 @@ public:
     int getMaximumValue() const noexcept { return values.empty() ? 0 : values.back(); }
     void setInteractive (bool shouldBeInteractive);
     bool isInteractive() const noexcept { return interactive; }
+    void stepForAccessibility (int direction);
 
     std::function<void (int)> onChange;
     std::function<void()> onReset;
