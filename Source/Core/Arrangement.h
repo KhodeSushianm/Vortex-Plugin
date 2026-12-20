@@ -4,6 +4,7 @@
 #include "Core/AudioClip.h"
 #include "Core/TimeMap.h"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -119,7 +120,8 @@ bool generateVariations (const AudioClip& loop,
                          const analysis::KeyResult& key,
                          const VariationRequest& request,
                          std::vector<LoopVariation>& output,
-                         std::string* error = nullptr);
+                         std::string* error = nullptr,
+                         const std::atomic<bool>* cancel = nullptr);
 
 std::vector<LoopVariation> generateVariations (const AudioClip& loop,
                                                const loop::LoopPlan& plan,

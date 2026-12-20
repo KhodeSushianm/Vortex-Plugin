@@ -23,10 +23,24 @@ jobs:
         run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
 
       - name: Build plugin and tests
-        run: cmake --build build --config Release --target Vortex_VST3 VortexTests --parallel
+        run: cmake --build build --config Release --target Vortex_VST3 VortexTests VortexBenchmark --parallel
 
       - name: Run unit tests
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Run baseline benchmark
+        if: success()
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build -Recurse -Filter VortexBenchmark.exe | Select-Object -First 1
+          if ($null -eq $exe) { throw "VortexBenchmark.exe was not produced" }
+
+          $output = & $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Benchmark failed with exit code $LASTEXITCODE" }
+
+          $output | ForEach-Object { Write-Host $_ }
+          (@("### Vortex baseline benchmark", "") + $output) |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Package VST3
         id: package

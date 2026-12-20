@@ -105,9 +105,10 @@ public:
                              std::vector<std::string>& warnings,
                              std::string* error,
                              const ProgressCallback& progress = {},
-                             std::vector<arrangement::LoopVariation>* variations = nullptr);
+                             std::vector<arrangement::LoopVariation>* variations = nullptr,
+                             const std::atomic<bool>* cancel = nullptr);
 
-    /** Full pipeline. `cancel` is polled between stages. */
+    /** Full pipeline. `cancel` is polled between stages and inside long renders. */
     EngineResult run (const EngineRequest& request,
                       const ProgressCallback& progress = {},
                       const std::atomic<bool>* cancel = nullptr);

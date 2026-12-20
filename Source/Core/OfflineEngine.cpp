@@ -145,8 +145,26 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
                                         std::vector<std::string>& warnings,
                                         std::string* error,
                                         const ProgressCallback& progress,
-                                        std::vector<arrangement::LoopVariation>* variations)
+                                        std::vector<arrangement::LoopVariation>* variations,
+                                        const std::atomic<bool>* cancel)
 {
+    auto cancelled = [cancel]
+    {
+        return cancel != nullptr && cancel->load();
+    };
+
+    auto failCancelled = [&] (std::string* errorOut)
+    {
+        if (errorOut != nullptr)
+            *errorOut = "cancelled";
+
+        report (progress, EngineStage::Failed, 0.0f, "cancelled");
+        return false;
+    };
+
+    if (cancelled())
+        return failCancelled (error);
+
     const auto sourceBpm = resolveSourceBpm (analysis, request.manualSourceBpm);
 
     report (progress, EngineStage::Planning, 0.6f, "building the time map");
@@ -189,14 +207,20 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
     warnings.insert (warnings.end(), plan.warnings.begin(), plan.warnings.end());
     arrangement::applyKeyContext (plan, analysis.key, &warnings);
 
+    if (cancelled())
+        return failCancelled (error);
+
     report (progress, EngineStage::Rendering, 0.75f, "stretching " + std::to_string (plan.bars) + " bars");
 
     loop::RenderSettings renderSettings;
     loop::RenderedLoop rendered;
     std::string renderError;
 
-    if (! loop::renderLoop (content, plan, stretcherRef, renderSettings, rendered, &renderError))
+    if (! loop::renderLoop (content, plan, stretcherRef, renderSettings, rendered, &renderError, cancel))
     {
+        if (cancelled())
+            return failCancelled (error);
+
         if (error != nullptr)
             *error = renderError.empty() ? "render failed" : renderError;
 
@@ -208,6 +232,9 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
 
     if (variations != nullptr)
     {
+        if (cancelled())
+            return failCancelled (error);
+
         report (progress, EngineStage::Rendering, 0.9f, "building variations");
 
         arrangement::VariationRequest variationRequest;
@@ -217,8 +244,11 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
         std::string variationError;
 
         if (! arrangement::generateVariations (renderedLoop, plan, analysis.key,
-                                               variationRequest, *variations, &variationError))
+                                               variationRequest, *variations, &variationError, cancel))
         {
+            if (cancelled())
+                return failCancelled (error);
+
             if (error != nullptr)
                 *error = variationError.empty() ? "variation generation failed" : variationError;
 
@@ -226,6 +256,9 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
             return false;
         }
     }
+
+    if (cancelled())
+        return failCancelled (error);
 
     return true;
 }
@@ -251,7 +284,7 @@ EngineResult OfflineEngine::run (const EngineRequest& request,
     std::string renderError;
 
     if (! renderFromAnalysis (result.source, result.analysis, request, result.plan, result.loopAudio,
-                              result.warnings, &renderError, progress, &result.variations))
+                              result.warnings, &renderError, progress, &result.variations, cancel))
     {
         result.ok = false;
         result.error = renderError;

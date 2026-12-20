@@ -4,6 +4,29 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [Unreleased]
+
+### Fixed
+
+- Exported loop base names made only of dots (or whitespace and dots) now fall
+  back to `Vortex Loop` instead of producing an empty file name; truncating a
+  long name to 96 characters trims any trailing spaces or dots left behind.
+- A rendered loop stays in the `Ready` state and remains auditionable and
+  draggable if its exported WAV is moved or deleted outside the plugin; the
+  missing main/variation file is re-exported on demand from the in-memory
+  render.
+- Cancelling a job now reaches the Rubber Band render and variation stages
+  through an atomic cancel flag, so a superseded render stops promptly instead
+  of running to completion while the next job starts.
+
+### Added
+
+- Lightweight CI baseline benchmark (`VortexBenchmark`) measuring analysis,
+  planning, Rubber Band render and six-variation generation time plus estimated
+  audio-buffer memory on a deterministic 2-bar stereo fixture.
+- Regression tests for dot-only/truncated base names and mid-render/mid-variation
+  cancellation.
+
 ## [1.0.0] - 2026-12-20
 
 Phase 4 - polish, performance, packaging and release.

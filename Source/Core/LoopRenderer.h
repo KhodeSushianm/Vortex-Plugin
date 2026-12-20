@@ -3,6 +3,7 @@
 #include "Core/Stretcher.h"
 #include "Core/TimeMap.h"
 
+#include <atomic>
 #include <string>
 
 namespace vortex::loop
@@ -37,7 +38,8 @@ bool renderLoop (const AudioClip& source,
                  IStretcher& stretcher,
                  const RenderSettings& settings,
                  RenderedLoop& output,
-                 std::string* error);
+                 std::string* error,
+                 const std::atomic<bool>* cancel = nullptr);
 
 /** Extracts one slice of an already-rendered loop (for per-slice export/preview). */
 AudioClip extractSlice (const AudioClip& renderedLoop, const LoopPlan& plan, int sliceIndex);
