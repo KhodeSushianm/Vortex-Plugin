@@ -835,9 +835,27 @@ bool VortexKnob::keyPressed (const juce::KeyPress& key)
     if (! interactive) return false;
     if (key == juce::KeyPress::leftKey || key == juce::KeyPress::downKey) { step (-1); return true; }
     if (key == juce::KeyPress::rightKey || key == juce::KeyPress::upKey) { step (1); return true; }
-    if (key == juce::KeyPress::homeKey) { const int old = getValue(); setValue (getMinimumValue()); if (old != getValue() && onChange != nullptr) onChange (getValue()); return true; }
-    if (key == juce::KeyPress::endKey) { const int old = getValue(); setValue (getMaximumValue()); if (old != getValue() && onChange != nullptr) onChange (getValue()); return true; }
-    if (key.getTextCharacter() == 'r' || key.getTextCharacter() == 'R') { if (onReset != nullptr) onReset(); return true; }
+    if (key == juce::KeyPress::homeKey || key == juce::KeyPress::endKey)
+    {
+        const int old = getValue();
+        setValue (key == juce::KeyPress::homeKey ? getMinimumValue() : getMaximumValue());
+        if (old != getValue())
+        {
+            if (onChange != nullptr) onChange (getValue());
+            juce::AccessibilityHandler::postAnnouncement (label + ": " + juce::String (getValue()),
+                juce::AccessibilityHandler::AnnouncementPriority::low);
+        }
+        return true;
+    }
+    if (key.getTextCharacter() == 'r' || key.getTextCharacter() == 'R')
+    {
+        const int old = getValue();
+        if (onReset != nullptr) onReset();
+        if (old != getValue())
+            juce::AccessibilityHandler::postAnnouncement (label + ": " + juce::String (getValue()),
+                juce::AccessibilityHandler::AnnouncementPriority::low);
+        return true;
+    }
     return false;
 }
 
