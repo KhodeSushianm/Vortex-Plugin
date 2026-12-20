@@ -353,6 +353,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 
     mainRow.onDragStart = [this] { startExportDrag(); };
     mainRow.onClick = [this] { onTileClicked (-1); };
+    mainRow.onKeyboardExport = [this] { revealExportedLoop(); };
     mainRow.setAppearance (0.35f, true, false);
     mainRow.setExplicitFocusOrder (9);
     addAndMakeVisible (mainRow);
@@ -1918,6 +1919,65 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     setStatus (text, false);
 }
 
+void VortexAudioProcessorEditor::revealExportedLoop()
+{
+    if (! lastExportedFile.existsAsFile())
+    {
+        if (! rendered.ok)
+        {
+            setStatus ("Render a loop before opening its WAV file.", true);
+            return;
+        }
+
+        exportRenderedLoop();
+    }
+
+    if (lastExportedFile.existsAsFile())
+    {
+        lastExportedFile.revealToUser();
+        setStatus ("Showing the main loop WAV in the Renders folder.", false);
+    }
+    else
+    {
+        setStatus ("The main loop WAV is unavailable. Re-slice to render it again.", true);
+    }
+}
+
+void VortexAudioProcessorEditor::revealExportedVariation (int index)
+{
+    if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
+        return;
+
+    const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
+
+    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile())
+    {
+        if (! rendered.ok)
+        {
+            setStatus ("This variation is no longer available. Re-slice to create it again.", true);
+            return;
+        }
+
+        exportRenderedLoop();
+    }
+
+    const auto found = std::find_if (exportedVariations.begin(), exportedVariations.end(),
+                                     [&targetTitle] (const ExportedVariation& item)
+                                     {
+                                         return item.title == targetTitle;
+                                     });
+
+    if (found != exportedVariations.end() && found->file.existsAsFile())
+    {
+        found->file.revealToUser();
+        setStatus ("Showing " + found->title + " WAV in the Renders folder.", false);
+    }
+    else
+    {
+        setStatus ("This variation WAV could not be created. Check Renders folder permissions and free space.", true);
+    }
+}
+
 void VortexAudioProcessorEditor::clearExportedVariations()
 {
     exportedVariations.clear();
@@ -1934,6 +1994,7 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
         tile->setContent (exportedVariations[i].title, exportedVariations[i].subtitle, exportedVariations[i].peaks);
         tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
         tile->onClick = [this, i] { onTileClicked (static_cast<int> (i)); };
+        tile->onKeyboardExport = [this, i] { revealExportedVariation (static_cast<int> (i)); };
         tile->setExplicitFocusOrder (10 + static_cast<int> (i));
         addAndMakeVisible (*tile);
         variationTiles.push_back (std::move (tile));
@@ -1988,6 +2049,8 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
 
     // The exported WAVs may have been moved or deleted outside the plugin.
     // The rendered audio is still in memory, so regenerate the files on demand.
+    const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
+
     if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile())
     {
         if (! rendered.ok)
@@ -1995,8 +2058,14 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
 
         exportRenderedLoop();
 
-        if (static_cast<size_t> (index) >= exportedVariations.size())
+        const auto found = std::find_if (exportedVariations.begin(), exportedVariations.end(),
+                                         [&targetTitle] (const ExportedVariation& item)
+                                         {
+                                             return item.title == targetTitle;
+                                         });
+        if (found == exportedVariations.end())
             return;
+        index = static_cast<int> (std::distance (exportedVariations.begin(), found));
     }
 
     const auto& file = exportedVariations[static_cast<size_t> (index)].file;
