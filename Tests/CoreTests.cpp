@@ -17,6 +17,7 @@
 #include "Core/WavIo.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -776,6 +777,14 @@ void testStretcher()
                && error.find ("pitch") != std::string::npos,
            "linear fallback rejects independent pitch shifts");
     check (rejected.isEmpty(), "failed pitch shift leaves no partial output");
+
+    // Cancellation must not return partial audio.
+    std::atomic<bool> cancel { true };
+    vortex::AudioClip cancelled;
+    settings.timeRatio = 1.5;
+    check (! stretcher.stretch (source, settings, cancelled, &error, &cancel) && error == "cancelled"
+               && cancelled.isEmpty(),
+           "linear fallback honours cancellation");
 }
 
 //==============================================================================
@@ -851,7 +860,8 @@ void testRenderer()
     // A failing stretcher must surface its error instead of silently returning audio.
     struct FailingStretcher final : vortex::IStretcher
     {
-        bool stretch (const vortex::AudioClip&, const vortex::StretchSettings&, vortex::AudioClip&, std::string* error) override
+        bool stretch (const vortex::AudioClip&, const vortex::StretchSettings&, vortex::AudioClip&,
+                      std::string* error, const std::atomic<bool>*) override
         {
             if (error != nullptr)
                 *error = "backend exploded";
@@ -864,6 +874,44 @@ void testRenderer()
     RenderedLoop unused;
     check (! renderLoop (material, plan, failing, renderSettings, unused, &error) && error == "backend exploded",
            "stretcher errors are propagated");
+
+    // Cancellation before the stretch starts.
+    std::atomic<bool> alreadyCancelled { true };
+    RenderedLoop cancelled;
+    error.clear();
+    check (! renderLoop (material, plan, stretcher, renderSettings, cancelled, &error, &alreadyCancelled)
+               && error == "cancelled" && cancelled.audio.isEmpty(),
+           "renderLoop reports cancellation instead of a partial loop");
+
+    // Cancellation raised while the stretcher runs is caught before cleanup.
+    std::atomic<bool> cancelFlag { false };
+    struct CancellingStretcher final : vortex::IStretcher
+    {
+        std::atomic<bool>* flag = nullptr;
+        bool sawCancel = false;
+
+        bool stretch (const vortex::AudioClip& input, const vortex::StretchSettings& settings,
+                      vortex::AudioClip& output, std::string* stretchError,
+                      const std::atomic<bool>* cancel) override
+        {
+            sawCancel = cancel != nullptr;
+            vortex::LinearResampleStretcher linear;
+            const bool ok = linear.stretch (input, settings, output, stretchError, cancel);
+
+            if (flag != nullptr)
+                flag->store (true);
+
+            return ok;
+        }
+    };
+
+    CancellingStretcher midCancel;
+    midCancel.flag = &cancelFlag;
+    RenderedLoop cancelledMid;
+    error.clear();
+    check (! renderLoop (material, plan, midCancel, renderSettings, cancelledMid, &error, &cancelFlag)
+               && error == "cancelled" && cancelledMid.audio.isEmpty() && midCancel.sawCancel,
+           "cancellation raised during stretching aborts the render");
 
     // Invalid plan.
     LoopPlan invalid;
@@ -944,6 +992,18 @@ void testExporter()
     check (second.loopPath != result.loopPath, "duplicate exports get unique names");
 
     check (vortex::io::sanitiseBaseName ("a/b:c?d") == "a_b_c_d", "illegal characters are replaced");
+    check (vortex::io::sanitiseBaseName ("...") == "Vortex Loop", "dots-only names fall back to the default");
+    check (vortex::io::sanitiseBaseName (" . ") == "Vortex Loop", "blank dot-only names fall back to the default");
+    check (vortex::io::sanitiseBaseName ("Take 01... ") == "Take 01",
+           "trailing dots and spaces are trimmed from ordinary names");
+
+    const auto longName = vortex::io::sanitiseBaseName (std::string (94, 'a') + " ..tail");
+    check (longName == std::string (94, 'a'),
+           "truncation does not leave a trailing space or dot");
+
+    const auto dottedLong = vortex::io::sanitiseBaseName (std::string (95, 'b') + ".tail");
+    check (dottedLong.size() <= 96 && ! dottedLong.empty() && dottedLong.back() != '.' && dottedLong.back() != ' ',
+           "long names stay within the 96-character limit without trailing dots");
     check (vortex::io::buildLoopFileName ("X", 128.4, -1, false, 8) == "X_128.4bpm_8bar.wav",
            "unknown key omits the suffix");
     check (vortex::io::buildLoopFileName ("X", 90.0, 0, false, 4) == "X_90bpm_4bar_Cmaj.wav",
@@ -1064,6 +1124,27 @@ void testEngine()
     std::atomic<bool> cancel { true };
     const auto cancelled = engine.run (request, {}, &cancel);
     check (! cancelled.ok && cancelled.error == "cancelled", "cancellation stops the run");
+
+    // Cancellation during a long render is polled inside the renderer.
+    std::atomic<bool> cancelDuringRender { false };
+    const auto cancelledRender = engine.run (request, [&] (vortex::engine::EngineStage stage, float, const std::string&)
+    {
+        if (stage == vortex::engine::EngineStage::Rendering)
+            cancelDuringRender.store (true);
+    }, &cancelDuringRender);
+    check (! cancelledRender.ok && cancelledRender.error == "cancelled",
+           "cancellation during rendering stops the run");
+
+    // Cancellation during variation generation is polled per style.
+    std::atomic<bool> cancelDuringVariations { false };
+    const auto cancelledVariations = engine.run (request, [&] (vortex::engine::EngineStage stage, float,
+                                                                const std::string& message)
+    {
+        if (stage == vortex::engine::EngineStage::Rendering && message == "building variations")
+            cancelDuringVariations.store (true);
+    }, &cancelDuringVariations);
+    check (! cancelledVariations.ok && cancelledVariations.error == "cancelled",
+           "cancellation during variation generation stops the run");
 
     // Decoder failure is surfaced.
     InMemoryDecoder broken;

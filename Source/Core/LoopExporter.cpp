@@ -77,15 +77,28 @@ std::string sanitiseBaseName (const std::string& name)
         out.push_back (isBad ? '_' : c);
     }
 
-    // Collapse leading/trailing whitespace and dots (Windows dislikes trailing dots).
+    // Collapse leading/trailing whitespace and trailing dots (Windows dislikes trailing dots).
     const auto first = out.find_first_not_of (" \t");
     const auto last = out.find_last_not_of (" \t.");
 
-    if (first == std::string::npos)
+    if (first == std::string::npos || last == std::string::npos || last < first)
         return "Vortex Loop";
 
     out = out.substr (first, last - first + 1);
-    return out.size() > 96 ? out.substr (0, 96) : out;
+
+    // Truncation can expose new trailing spaces or dots; strip them again so
+    // the exported file name stays valid on Windows.
+    constexpr size_t maxLength = 96;
+
+    if (out.size() > maxLength)
+    {
+        out.resize (maxLength);
+
+        while (! out.empty() && (out.back() == ' ' || out.back() == '\t' || out.back() == '.'))
+            out.pop_back();
+    }
+
+    return out.empty() ? "Vortex Loop" : out;
 }
 
 std::string buildLoopFileName (const std::string& baseName,

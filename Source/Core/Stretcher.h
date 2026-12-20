@@ -2,6 +2,7 @@
 
 #include "Core/AudioClip.h"
 
+#include <atomic>
 #include <string>
 
 namespace vortex
@@ -37,7 +38,8 @@ public:
     virtual bool stretch (const AudioClip& input,
                           const StretchSettings& settings,
                           AudioClip& output,
-                          std::string* error) = 0;
+                          std::string* error,
+                          const std::atomic<bool>* cancel = nullptr) = 0;
 };
 
 /**
@@ -51,7 +53,8 @@ public:
     bool stretch (const AudioClip& input,
                   const StretchSettings& settings,
                   AudioClip& output,
-                  std::string* error) override;
+                  std::string* error,
+                  const std::atomic<bool>* cancel = nullptr) override;
 };
 
 } // namespace vortex

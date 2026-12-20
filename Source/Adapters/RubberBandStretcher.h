@@ -21,7 +21,8 @@ public:
     bool stretch (const AudioClip& input,
                   const StretchSettings& settings,
                   AudioClip& output,
-                  std::string* error) override;
+                  std::string* error,
+                  const std::atomic<bool>* cancel = nullptr) override;
 };
 
 } // namespace vortex::adapters

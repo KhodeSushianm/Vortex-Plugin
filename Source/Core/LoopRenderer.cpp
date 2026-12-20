@@ -12,7 +12,8 @@ bool renderLoop (const AudioClip& source,
                  IStretcher& stretcher,
                  const RenderSettings& settings,
                  RenderedLoop& output,
-                 std::string* error)
+                 std::string* error,
+                 const std::atomic<bool>* cancel)
 {
     auto fail = [error] (const std::string& message)
     {
@@ -21,6 +22,14 @@ bool renderLoop (const AudioClip& source,
 
         return false;
     };
+
+    auto cancelled = [cancel]
+    {
+        return cancel != nullptr && cancel->load();
+    };
+
+    if (cancelled())
+        return fail ("cancelled");
 
     if (source.isEmpty())
         return fail ("source is empty");
@@ -44,6 +53,9 @@ bool renderLoop (const AudioClip& source,
         material = extractRange (source, 0, plan.sourceFramesNeeded);
     }
 
+    if (cancelled())
+        return fail ("cancelled");
+
     if (material.isEmpty())
         return fail ("could not build source material");
 
@@ -57,8 +69,16 @@ bool renderLoop (const AudioClip& source,
     std::string stretchError;
     AudioClip stretched;
 
-    if (! stretcher.stretch (material, stretchSettings, stretched, &stretchError))
+    if (! stretcher.stretch (material, stretchSettings, stretched, &stretchError, cancel))
+    {
+        if (cancelled())
+            return fail ("cancelled");
+
         return fail (stretchError.empty() ? "time stretch failed" : stretchError);
+    }
+
+    if (cancelled())
+        return fail ("cancelled");
 
     if (stretched.isEmpty())
         return fail ("time stretch produced no audio");
@@ -89,6 +109,9 @@ bool renderLoop (const AudioClip& source,
 
     if (settings.normalize)
         normalizePeak (stretched, settings.targetPeak);
+
+    if (cancelled())
+        return fail ("cancelled");
 
     if (! std::isfinite (clipPeak (stretched)))
         return fail ("render produced invalid samples");

@@ -9,13 +9,23 @@ namespace vortex
 bool LinearResampleStretcher::stretch (const AudioClip& input,
                                        const StretchSettings& settings,
                                        AudioClip& output,
-                                       std::string* error)
+                                       std::string* error,
+                                       const std::atomic<bool>* cancel)
 {
     if (input.isEmpty() || input.sampleRate <= 0.0)
     {
         if (error != nullptr)
             *error = "input is empty";
 
+        return false;
+    }
+
+    if (cancel != nullptr && cancel->load())
+    {
+        if (error != nullptr)
+            *error = "cancelled";
+
+        output = {};
         return false;
     }
 
@@ -42,6 +52,15 @@ bool LinearResampleStretcher::stretch (const AudioClip& input,
 
     for (int64_t i = 0; i < dstFrames; ++i)
     {
+        if ((i & 4095) == 0 && cancel != nullptr && cancel->load())
+        {
+            if (error != nullptr)
+                *error = "cancelled";
+
+            output = {};
+            return false;
+        }
+
         const auto position = static_cast<double> (i) * step;
         const auto index = static_cast<int64_t> (position);
         const auto frac = static_cast<float> (position - static_cast<double> (index));

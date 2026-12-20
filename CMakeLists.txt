@@ -158,9 +158,25 @@ if(MSVC)
     target_compile_options(VortexCoreTests PRIVATE /W4 /permissive- /utf-8)
 endif()
 
-# CI builds named targets only, so the core tests ride along with the JUCE test
-# binary: that keeps them in the ctest run without touching the workflow file.
-add_dependencies(VortexTests VortexCoreTests)
+# Lightweight benchmark target for the baseline and optimisation items. It runs
+# the real Rubber Band adapter on a deterministic synthetic sample and prints
+# timings + estimated memory for the CI job summary.
+add_executable(VortexBenchmark
+    Tests/Benchmark.cpp
+    Source/Adapters/RubberBandStretcher.cpp)
+
+target_include_directories(VortexBenchmark PRIVATE Source)
+target_link_libraries(VortexBenchmark PRIVATE VortexCore rubberband_single)
+target_compile_features(VortexBenchmark PRIVATE cxx_std_23)
+
+if(MSVC)
+    target_compile_options(VortexBenchmark PRIVATE /W4 /permissive- /utf-8)
+endif()
+
+# CI builds named targets only, so the core tests and benchmark ride along with
+# the JUCE test binary: that keeps them in the build/ctest run without touching
+# the workflow file's target list.
+add_dependencies(VortexTests VortexCoreTests VortexBenchmark)
 
 enable_testing()
 add_test(NAME VortexCoreTests COMMAND VortexCoreTests)

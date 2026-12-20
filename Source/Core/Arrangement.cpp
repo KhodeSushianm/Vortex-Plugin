@@ -526,7 +526,8 @@ bool generateVariations (const AudioClip& loop,
                          const analysis::KeyResult& key,
                          const VariationRequest& request,
                          std::vector<LoopVariation>& output,
-                         std::string* error)
+                         std::string* error,
+                         const std::atomic<bool>* cancel)
 {
     auto fail = [error] (const std::string& message)
     {
@@ -536,7 +537,15 @@ bool generateVariations (const AudioClip& loop,
         return false;
     };
 
+    auto cancelled = [cancel]
+    {
+        return cancel != nullptr && cancel->load();
+    };
+
     output.clear();
+
+    if (cancelled())
+        return fail ("cancelled");
 
     if (! validateLoopAndPlan (loop, plan, error))
         return false;
@@ -571,6 +580,9 @@ bool generateVariations (const AudioClip& loop,
 
     for (const auto style : styles)
     {
+        if (cancelled())
+            return fail ("cancelled");
+
         LoopVariation variation;
         variation.spec.style = style;
         variation.spec.seed = seedForStyle (request.baseSeed, style);
@@ -629,6 +641,9 @@ bool generateVariations (const AudioClip& loop,
         variation.audio = std::move (built.audio);
         output.push_back (std::move (variation));
     }
+
+    if (cancelled())
+        return fail ("cancelled");
 
     return true;
 }

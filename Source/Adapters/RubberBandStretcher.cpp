@@ -12,7 +12,8 @@ namespace vortex::adapters
 bool RubberBandClipStretcher::stretch (const AudioClip& input,
                                        const StretchSettings& settings,
                                        AudioClip& output,
-                                       std::string* error)
+                                       std::string* error,
+                                       const std::atomic<bool>* cancel)
 {
     auto fail = [error] (const std::string& message)
     {
@@ -21,6 +22,14 @@ bool RubberBandClipStretcher::stretch (const AudioClip& input,
 
         return false;
     };
+
+    auto cancelled = [cancel]
+    {
+        return cancel != nullptr && cancel->load();
+    };
+
+    if (cancelled())
+        return fail ("cancelled");
 
     if (input.isEmpty() || input.sampleRate <= 0.0)
         return fail ("input is empty");
@@ -72,6 +81,9 @@ bool RubberBandClipStretcher::stretch (const AudioClip& input,
         // Pass 1: study the whole input (offline mode wants to see it all first).
         for (int64_t pos = 0; pos < totalIn; pos += blockSize)
         {
+            if (cancelled())
+                return fail ("cancelled");
+
             const auto n = std::min<int64_t> (blockSize, totalIn - pos);
             bindInput (pos);
             stretcher.study (inputPointers.data(), static_cast<size_t> (n), pos + n >= totalIn);
@@ -83,12 +95,18 @@ bool RubberBandClipStretcher::stretch (const AudioClip& input,
         // Pass 2: process and drain into the output buffer at the write cursor.
         for (int64_t pos = 0; pos < totalIn && written < totalOut; pos += blockSize)
         {
+            if (cancelled())
+                return fail ("cancelled");
+
             const auto n = std::min<int64_t> (blockSize, totalIn - pos);
             bindInput (pos);
             stretcher.process (inputPointers.data(), static_cast<size_t> (n), pos + n >= totalIn);
 
             for (int guard = 0; guard < 100000 && written < totalOut; ++guard)
             {
+                if (cancelled())
+                    return fail ("cancelled");
+
                 const auto available = static_cast<int64_t> (stretcher.available());
 
                 if (available <= 0)
@@ -111,6 +129,9 @@ bool RubberBandClipStretcher::stretch (const AudioClip& input,
         // Drain whatever offline mode is still holding back.
         for (int guard = 0; guard < 100000 && written < totalOut; ++guard)
         {
+            if (cancelled())
+                return fail ("cancelled");
+
             const auto available = static_cast<int64_t> (stretcher.available());
 
             if (available <= 0)

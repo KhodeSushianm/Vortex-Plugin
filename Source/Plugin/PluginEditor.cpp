@@ -223,9 +223,10 @@ public:
     {
     }
 
-    /** Asks the worker to stop; polled between engine stages. */
+    /** Asks the worker to stop; polled inside decode/render stages too. */
     void requestCancel()
     {
+        cancelRequested.store (true);
         signalThreadShouldExit();
     }
 
@@ -252,7 +253,7 @@ public:
             std::string error;
             result.ok = engine.renderFromAnalysis (source, analysis, request, result.plan,
                                                    result.loopAudio, result.warnings, &error,
-                                                   reportProgress, &result.variations);
+                                                   reportProgress, &result.variations, &cancelRequested);
 
             if (! result.ok)
                 result.error = error;
@@ -262,7 +263,7 @@ public:
             result = engine.loadAndAnalyze (request, reportProgress);
         }
 
-        if (threadShouldExit())
+        if (threadShouldExit() || cancelRequested.load())
             return;
 
         auto callback = onFinished;
@@ -282,6 +283,7 @@ private:
     vortex::analysis::AnalysisResult analysis;
     bool isRender = false;
     std::atomic<float>& progress;
+    std::atomic<bool> cancelRequested { false };
     StatusCallback onStatus;
     Callback onFinished;
 };
@@ -366,7 +368,7 @@ VortexAudioProcessorEditor::~VortexAudioProcessorEditor()
     {
         if (retired != nullptr)
         {
-            retired->signalThreadShouldExit();
+            retired->requestCancel();
             retired->stopThread (-1);
         }
     }
@@ -983,7 +985,7 @@ VortexAudioProcessorEditor::ViewState VortexAudioProcessorEditor::viewState() co
     if (renderStale)
         return ViewState::Stale;
 
-    if (rendered.ok && lastExportedFile.existsAsFile())
+    if (rendered.ok)
         return ViewState::Ready;
 
     return ViewState::Analysed;
@@ -1901,6 +1903,19 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
     if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
         return;
 
+    // The exported WAVs may have been moved or deleted outside the plugin.
+    // The rendered audio is still in memory, so regenerate the files on demand.
+    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile())
+    {
+        if (! rendered.ok)
+            return;
+
+        exportRenderedLoop();
+
+        if (static_cast<size_t> (index) >= exportedVariations.size())
+            return;
+    }
+
     const auto& file = exportedVariations[static_cast<size_t> (index)].file;
 
     if (! file.existsAsFile())
@@ -1920,7 +1935,7 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
 
 void VortexAudioProcessorEditor::startExportDrag()
 {
-    if (viewState() != ViewState::Ready && ! lastExportedFile.existsAsFile())
+    if (viewState() != ViewState::Ready)
         return;
 
     if (! lastExportedFile.existsAsFile())
