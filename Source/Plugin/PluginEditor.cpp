@@ -307,11 +307,13 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     setSize (900, 620);
     setLookAndFeel (&lookAndFeel);
     setWantsKeyboardFocus (true);
+    setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
 
     addAndMakeVisible (waveView);
     waveView.setInterceptsMouseClicks (false, false);
 
     inputButton.onClick = [this] { onInputClicked(); };
+    inputButton.setExplicitFocusOrder (3);
     addAndMakeVisible (inputButton);
 
     loadButton.onClick = [this]
@@ -321,12 +323,15 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         else
             chooseSample();
     };
+    loadButton.setExplicitFocusOrder (1);
     addAndMakeVisible (loadButton);
 
     previewButton.onClick = [this] { togglePreview(); };
+    previewButton.setExplicitFocusOrder (2);
     addAndMakeVisible (previewButton);
 
     heroButton.onClick = [this] { beginSlice(); };
+    heroButton.setExplicitFocusOrder (4);
     addAndMakeVisible (heroButton);
 
     barsKnob.onChange = [this] (int bars) { applyBars (bars); };
@@ -335,16 +340,21 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     gridKnob.onReset = [this] { applyGrid (8); };
     transposeKnob.onChange = [this] (int semitones) { applyTranspose (semitones); };
     transposeKnob.onReset = [this] { applyTranspose (0); };
+    barsKnob.setExplicitFocusOrder (5);
     addAndMakeVisible (barsKnob);
+    gridKnob.setExplicitFocusOrder (6);
     addAndMakeVisible (gridKnob);
+    transposeKnob.setExplicitFocusOrder (7);
     addAndMakeVisible (transposeKnob);
 
     seedButton.onClick = [this] { shuffleSeed(); };
+    seedButton.setExplicitFocusOrder (8);
     addAndMakeVisible (seedButton);
 
     mainRow.onDragStart = [this] { startExportDrag(); };
     mainRow.onClick = [this] { onTileClicked (-1); };
     mainRow.setAppearance (0.35f, true, false);
+    mainRow.setExplicitFocusOrder (9);
     addAndMakeVisible (mainRow);
 
     // Restore the session (sample path, bars, grid, transpose, seed).
@@ -1914,6 +1924,7 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
         tile->setContent (exportedVariations[i].title, exportedVariations[i].subtitle, exportedVariations[i].peaks);
         tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
         tile->onClick = [this, i] { onTileClicked (static_cast<int> (i)); };
+        tile->setExplicitFocusOrder (10 + static_cast<int> (i));
         addAndMakeVisible (*tile);
         variationTiles.push_back (std::move (tile));
     }
