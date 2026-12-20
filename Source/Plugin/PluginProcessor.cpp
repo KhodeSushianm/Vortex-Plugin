@@ -1,6 +1,7 @@
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/PluginEditor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -12,11 +13,17 @@ VortexAudioProcessor::VortexAudioProcessor()
 void VortexAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
     hostSampleRate.store (sampleRate, std::memory_order_relaxed);
+    previewPlayer.prepare (sampleRate);
+    previewPhase.store (-1.0f, std::memory_order_relaxed);
+    previewAudible.store (false, std::memory_order_relaxed);
 }
 
 void VortexAudioProcessor::releaseResources()
 {
     hostPlaying.store (false, std::memory_order_relaxed);
+    previewPlayer.reset();
+    previewPhase.store (-1.0f, std::memory_order_relaxed);
+    previewAudible.store (false, std::memory_order_relaxed);
 }
 
 bool VortexAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -25,15 +32,29 @@ bool VortexAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
         && layouts.getMainInputChannelSet().isDisabled();
 }
 
+void VortexAudioProcessor::installPreviewClip (const vortex::AudioClip* clip, std::uint64_t generation) noexcept
+{
+    // Publish the pointer before the generation: the audio thread reads the
+    // generation with acquire ordering and only then loads the clip pointer.
+    previewIncomingClip.store (clip, std::memory_order_relaxed);
+    previewIncomingGeneration.store (generation, std::memory_order_release);
+}
+
 void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
     midiMessages.clear();
-    buffer.clear(); // silent until the Phase 3 synced preview exists
+
+    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+        buffer.clear (channel, 0, buffer.getNumSamples());
 
     bool playing = false;
     bool haveBpm = false;
+    bool hasPpq = false;
+    bool hasTimeSamples = false;
     double bpm = 120.0;
+    double ppq = 0.0;
+    double timeSamples = 0.0;
 
     if (auto* playHeadPtr = getPlayHead())
     {
@@ -49,6 +70,21 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                     haveBpm = true;
                 }
             }
+
+            if (const auto ppqOpt = pos->getPpqPosition())
+            {
+                if (std::isfinite (*ppqOpt))
+                {
+                    ppq = *ppqOpt;
+                    hasPpq = true;
+                }
+            }
+
+            if (const auto samplesOpt = pos->getTimeInSamples())
+            {
+                timeSamples = static_cast<double> (*samplesOpt);
+                hasTimeSamples = true;
+            }
         }
     }
 
@@ -57,6 +93,48 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (haveBpm)
         hostBpm.store (bpm, std::memory_order_relaxed);
+
+    // Lock-free pick-up of a clip published by the editor.
+    const auto incomingGeneration = previewIncomingGeneration.load (std::memory_order_acquire);
+
+    if (incomingGeneration != previewActiveGeneration)
+    {
+        previewActiveClip = previewIncomingClip.load (std::memory_order_relaxed);
+        previewActiveGeneration = incomingGeneration;
+    }
+
+    vortex::preview::HostTransport transport;
+    transport.playing = playing;
+    transport.hasBpm = haveBpm;
+    transport.bpm = bpm;
+    transport.hasPpq = hasPpq;
+    transport.ppq = ppq;
+    transport.hasTimeSamples = hasTimeSamples;
+    transport.timeSamples = timeSamples;
+
+    const auto numSamples = buffer.getNumSamples();
+    const auto numChannels = std::min (2, buffer.getNumChannels());
+
+    float* outputs[2] = { nullptr, nullptr };
+
+    if (numChannels > 0)
+        outputs[0] = buffer.getWritePointer (0);
+
+    if (numChannels > 1)
+        outputs[1] = buffer.getWritePointer (1);
+
+    const auto renderInfo = previewPlayer.render (previewActiveClip,
+                                                  transport,
+                                                  previewEnabled.load (std::memory_order_relaxed),
+                                                  outputs,
+                                                  numChannels,
+                                                  numSamples);
+
+    previewPhase.store (renderInfo.audible ? renderInfo.phase : -1.0f, std::memory_order_relaxed);
+    previewAudible.store (renderInfo.audible, std::memory_order_relaxed);
+
+    // Tell the editor this generation is no longer referenced by the audio thread.
+    previewAckedGeneration.store (previewActiveGeneration, std::memory_order_release);
 }
 
 juce::AudioProcessorEditor* VortexAudioProcessor::createEditor()
