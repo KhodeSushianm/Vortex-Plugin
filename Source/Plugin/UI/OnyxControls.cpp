@@ -1624,7 +1624,7 @@ VortexMainRow::VortexMainRow()
 {
     setWantsKeyboardFocus (true);
     setTitle ("Main loop");
-    setDescription ("Audition the rendered main loop with Enter or Space. Press E to export the WAV.");
+    setDescription ("Audition the rendered main loop with Enter or Space. Press E to reveal the rendered WAV in your file manager.");
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
@@ -1790,7 +1790,7 @@ bool VortexMainRow::keyPressed (const juce::KeyPress& key)
     }
     if (key.getTextCharacter() == 'e' || key.getTextCharacter() == 'E')
     {
-        if (onDragStart != nullptr) onDragStart();
+        if (onKeyboardExport != nullptr) onKeyboardExport();
         return true;
     }
     return false;
@@ -1945,7 +1945,7 @@ VortexResultTile::VortexResultTile()
 {
     setWantsKeyboardFocus (true);
     setTitle ("Loop variation");
-    setDescription ("Audition this variation with Enter or Space. Press E to export the WAV.");
+    setDescription ("Audition this variation with Enter or Space. Press E to reveal this variation WAV in your file manager.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -2104,7 +2104,7 @@ bool VortexResultTile::keyPressed (const juce::KeyPress& key)
     }
     if (key.getTextCharacter() == 'e' || key.getTextCharacter() == 'E')
     {
-        if (onDragStart != nullptr) onDragStart();
+        if (onKeyboardExport != nullptr) onKeyboardExport();
         return true;
     }
     return false;
