@@ -2,9 +2,11 @@
 
 > A melodic sampler and loop generator plugin for FL Studio (VST3, Windows).
 
-Vortex turns melodic / instrumental samples into ready-to-use 4- or 8-bar loops:
+Vortex turns melodic / instrumental samples into ready-to-use 2-, 4- or 8-bar loops:
 drop a sample in, set the chop grid, hit **Slice**, and drag the result straight
-onto FL Studio's Playlist.
+onto FL Studio's Playlist. Phase 2 adds in-key transposition and a family of
+seeded arrangement variations (Straight, Drop, Stutter, Roll, Reverse, Half Time)
+on the same sample-accurate grid.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -15,9 +17,37 @@ onto FL Studio's Playlist.
 |---|---|---|
 | 0 | Spike: toolchain, CI, host tempo, playback, WAV export, external drag-and-drop, Rubber Band | ✅ done |
 | 1 | Offline engine: import → analyze → time-map → slice → export | ✅ done |
-| 2 | Arrangement engine (in-key transposition, styles, variations) | ⏳ |
+| 2 | Arrangement engine: in-key transposition, styles, seeded variations | ✅ done |
 | 3 | UI (minimal 3D, neutral palette, soft animations) + synced preview | ⏳ |
 | 4 | Polish, optimise, package, release | ⏳ |
+
+## What Phase 2 does
+
+Phase 2 builds a variation family on top of one rendered loop, **without a second
+tempo pass**:
+
+* **In-key transposition** — `LoopPlan::pitchSemitones` is baked into the single
+  Rubber Band stretch (`pitchScale = 2^(semitones/12)`, `timeRatio` unchanged).
+  `Arrangement.h` maps musical intervals and scale degrees to semitones for the
+  detected major/minor key; when key confidence is below 0.2 it falls back to
+  chromatic semitones and adds a warning.
+* **ACID metadata follows the audio** — the exported root note moves by the
+  transposition (clamped to 0–127) and the file name carries the transposed key.
+* **Six styles** over the rendered slice grid: `Straight` (identity), `Drop`
+  (silences the last slice of bar 2 or bar 4), `Stutter` (repeats a non-first
+  slice 2–4× within its own span), `Roll` (last slice repeated 4×), `Reverse`
+  (final bar reversed), `Half Time` (each slice played twice, two bars collapse
+  into one).
+* **Deterministic** — a base seed picks choices such as the Drop/Stutter slice
+  with a small xorshift RNG; the same request produces byte-identical audio.
+* **Loop-safe edits** — every variation is exactly `loopFrames` long, removes DC,
+  fades artificial splices with ~3 ms equal-power fades and re-normalises to
+  −1 dBFS. Variations rearrange rendered regions; they never re-stretch slices.
+* **Drag each variation** — the editor exports the main loop plus every
+  generated variation (`<name>_<bpm>bpm_<bars>bar_<key>_<style>.wav`) and shows
+  one draggable tile per variation. Style picker, transpose selector (−12…+12
+  semitones), SHUFFLE (next seed) and GENERATE (rebuild) live in the new
+  arrangement panel; the style and seed are saved with the project state.
 
 ## What Phase 1 does
 
@@ -69,9 +99,10 @@ Source/
     Analysis/           OnsetDetector, TempoEstimator, KeyDetector, AudioAnalyzer
     TimeMap.*           LoopPlan: ratio, loop length, slice grid, snapping
     Stretcher.*         IStretcher interface + deterministic linear fallback
-    LoopRenderer.*      tile → stretch → clean → normalise
+    LoopRenderer.*      tile → stretch (tempo + pitch) → clean → normalise
+    Arrangement.*       key-aware intervals, seeded variations (6 styles)
     LoopExporter.*      file naming, folders, 24-bit + ACID, per-slice export
-    OfflineEngine.*     import → analyse → time-map → slice pipeline
+    OfflineEngine.*     import → analyse → time-map → slice → variations pipeline
     OfflineStretch.*    Phase 0 wrapper, kept only for the legacy test binary
     TestTone.*          Phase 0 click fixture, used by the tests only
     WavExport.*         Phase 0 JUCE writer, used by the tests only
@@ -81,6 +112,7 @@ Tests/
   CoreTests.cpp         engine tests, no JUCE required
   TestMain.cpp          JUCE/Rubber Band integration + Phase 0 tests
 docs/phase-1.md         design notes, test matrix, measurements
+docs/phase-2.md         arrangement engine design and shipped behaviour
 ```
 
 ## Build & test (CI)
@@ -104,9 +136,9 @@ tested anywhere with a C++23 compiler:
 ```
 g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
     Source/Core/AudioClip.cpp Source/Core/WavIo.cpp Source/Core/TimeMap.cpp \
-    Source/Core/Stretcher.cpp Source/Core/LoopRenderer.cpp Source/Core/LoopExporter.cpp \
-    Source/Core/OfflineEngine.cpp Source/Core/Dsp/Fft.cpp Source/Core/Analysis/*.cpp \
-    -o core_tests && ./core_tests
+    Source/Core/Stretcher.cpp Source/Core/LoopRenderer.cpp Source/Core/Arrangement.cpp \
+    Source/Core/LoopExporter.cpp Source/Core/OfflineEngine.cpp Source/Core/Dsp/Fft.cpp \
+    Source/Core/Analysis/*.cpp -o core_tests && ./core_tests
 ```
 
 ## Using it in FL Studio
@@ -114,16 +146,25 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 1. Load **Vortex** as a VST3 instrument.
 2. Drop a melodic sample on the window (or press **LOAD SAMPLE**).
 3. Check the detected tempo/key; adjust **bars** and **slices/bar**.
-4. Press **SLICE** — the loop is rendered at the host tempo.
-5. Drag the tile onto the Playlist or Channel Rack. The WAV carries ACID tempo
-   metadata, so FL Studio imports it in time.
+4. Optionally set **transpose** and pick an arrangement style (or **All styles**).
+5. Press **SLICE** (or **GENERATE**) — the loop is rendered at the host tempo and
+   the selected variations are built and exported. **SHUFFLE** advances the seed
+   for Drop/Stutter; any setting change asks for a rebuild.
+6. Drag the main tile or any variation tile onto the Playlist or Channel Rack.
+   The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
+   imports it in time and in key.
 
 Renders land in `Documents/Vortex/Renders/`.
 
 ## Known limitations
 
 * Windows VST3 only (Phase 4 adds other formats/platforms if needed).
-* 4/4 is assumed for bar length and accenting; odd meters arrive with Phase 2.
+* 4/4 is assumed for bar length and accenting; odd meters are not detected yet.
+* Transposition uses the detected key; if detection confidence is low the engine
+  falls back to chromatic semitones and shows a warning. The editor's transpose
+  picker covers ±12 semitones (the engine accepts ±24).
+* Changing transpose, style, seed or grid invalidates the current export; press
+  SLICE/GENERATE again to rebuild (there is no live re-render).
 * Tempo detection is octave-ambiguous on material whose pulse is genuinely
   ambiguous (e.g. 8th-note-only patterns); the analyser reports its confidence
   and the half/double alternative so a manual override can follow.

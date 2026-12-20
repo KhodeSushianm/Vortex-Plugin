@@ -80,12 +80,19 @@ LoopPlan makeLoopPlan (const AudioClip& source,
         return plan;
     }
 
+    if (settings.transposeSemitones < -24 || settings.transposeSemitones > 24)
+    {
+        plan.error = "transposition must be between -24 and +24 semitones";
+        return plan;
+    }
+
     plan.sourceBpm = sourceBpm;
     plan.targetBpm = settings.targetBpm;
     plan.bars = settings.bars;
     plan.beatsPerBar = settings.beatsPerBar;
     plan.slicesPerBar = settings.slicesPerBar;
     plan.sliceCount = settings.bars * settings.slicesPerBar;
+    plan.pitchSemitones = settings.transposeSemitones;
     plan.sourceFrames = source.numFrames();
     plan.sourceSeconds = source.durationSeconds();
 

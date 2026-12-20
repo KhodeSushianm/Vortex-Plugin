@@ -1,4 +1,5 @@
 #include "Core/LoopRenderer.h"
+#include "Core/TempoMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,9 +50,9 @@ bool renderLoop (const AudioClip& source,
     // 2. One single stretch pass for the whole loop.
     StretchSettings stretchSettings;
     stretchSettings.timeRatio = plan.timeRatio;
-    stretchSettings.pitchScale = 1.0;
+    stretchSettings.pitchScale = tempo::pitchScaleForSemitones (static_cast<double> (plan.pitchSemitones));
     stretchSettings.quality = StretchQuality::Finer;
-    stretchSettings.preserveFormants = true;
+    stretchSettings.preserveFormants = settings.preserveFormants;
 
     std::string stretchError;
     AudioClip stretched;

@@ -1,4 +1,5 @@
 #include "Core/LoopExporter.h"
+#include "Core/Arrangement.h"
 #include "Core/LoopRenderer.h"
 #include "Core/WavIo.h"
 
@@ -87,12 +88,21 @@ std::string sanitiseBaseName (const std::string& name)
     return out.size() > 96 ? out.substr (0, 96) : out;
 }
 
-std::string buildLoopFileName (const std::string& baseName, double bpm, int keyRoot, bool minor, int bars)
+std::string buildLoopFileName (const std::string& baseName,
+                               double bpm,
+                               int keyRoot,
+                               bool minor,
+                               int bars,
+                               const std::string& variantSuffix)
 {
     auto name = sanitiseBaseName (baseName);
     name += "_" + formatBpm (bpm) + "bpm";
     name += "_" + std::to_string (bars) + "bar";
     name += keySuffix (keyRoot, minor, 1.0);
+
+    if (! variantSuffix.empty())
+        name += "_" + sanitiseBaseName (variantSuffix);
+
     name += ".wav";
     return name;
 }
@@ -130,15 +140,22 @@ bool exportLoop (const AudioClip& loop,
     const auto root = std::filesystem::path (settings.directory);
     const auto base = sanitiseBaseName (settings.baseName);
 
+    const auto targetRoot = key.valid && key.root >= 0 && key.root <= 11
+                                ? arrangement::transposedKeyRoot (key.root, plan.pitchSemitones)
+                                : -1;
+
     WavMetadata metadata;
     metadata.hasLoopInfo = true;
     metadata.tempoBpm = plan.targetBpm;
     metadata.numBeats = plan.bars * plan.beatsPerBar;
     metadata.meterNumerator = plan.beatsPerBar;
     metadata.meterDenominator = 4;
-    metadata.rootNote = analysis::rootNoteToMidi (key.root);
+    metadata.rootNote = targetRoot >= 0
+                            ? arrangement::transposedRootMidiNote (key.root, plan.pitchSemitones)
+                            : -1;
 
-    const auto fileName = buildLoopFileName (base, plan.targetBpm, key.root, key.minor, plan.bars);
+    const auto fileName = buildLoopFileName (base, plan.targetBpm, targetRoot, key.minor, plan.bars,
+                                             settings.variantSuffix);
     const auto loopPath = uniquePath (root / fileName);
 
     std::string writeError;

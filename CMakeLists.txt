@@ -47,6 +47,7 @@ add_library(VortexCore STATIC
     Source/Core/TimeMap.cpp
     Source/Core/Stretcher.cpp
     Source/Core/LoopRenderer.cpp
+    Source/Core/Arrangement.cpp
     Source/Core/LoopExporter.cpp
     Source/Core/OfflineEngine.cpp
     Source/Core/Dsp/Fft.cpp

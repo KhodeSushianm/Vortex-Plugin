@@ -2,6 +2,7 @@
 #include "Plugin/PluginEditor.h"
 
 #include <cmath>
+#include <cstdint>
 
 VortexAudioProcessor::VortexAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
@@ -80,11 +81,14 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 2);
+    xml.setAttribute ("version", 3);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
     xml.setAttribute ("manualSourceBpm", state.manualSourceBpm);
+    xml.setAttribute ("transposeSemitones", state.transposeSemitones);
+    xml.setAttribute ("variationStyle", state.variationStyle);
+    xml.setAttribute ("variationSeed", static_cast<int> (state.variationSeed));
     copyXmlToBinary (xml, destData);
 }
 
@@ -111,6 +115,11 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                              : 8;
 
     state.manualSourceBpm = juce::jlimit (0.0, 300.0, xml->getDoubleAttribute ("manualSourceBpm", 0.0));
+    state.transposeSemitones = juce::jlimit (-24, 24, xml->getIntAttribute ("transposeSemitones", 0));
+    state.variationStyle = juce::jlimit (0, 6, xml->getIntAttribute ("variationStyle", 0));
+
+    const int savedSeed = xml->getIntAttribute ("variationSeed", 1);
+    state.variationSeed = savedSeed <= 0 ? 1u : static_cast<std::uint32_t> (savedSeed);
 
     setSessionState (state);
 }
