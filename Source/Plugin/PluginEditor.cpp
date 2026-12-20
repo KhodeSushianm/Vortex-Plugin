@@ -978,6 +978,11 @@ juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
     return { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 440, 26, 26 };
 }
 
+std::unique_ptr<juce::AccessibilityHandler> VortexAudioProcessorEditor::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::group);
+}
+
 void VortexAudioProcessorEditor::resized()
 {
     waveView.setBounds (38, 120, 504, 145);
