@@ -1617,6 +1617,12 @@ void VortexWaveView::paint (juce::Graphics& g)
     }
 }
 
+std::unique_ptr<juce::AccessibilityHandler> VortexWaveView::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::image);
+}
+
+
 //==============================================================================
 // Main loop row
 //==============================================================================
