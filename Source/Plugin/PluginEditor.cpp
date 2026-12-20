@@ -306,10 +306,14 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     setResizable (false, false);
     setSize (900, 620);
     setLookAndFeel (&lookAndFeel);
+    setTitle ("Vortex audio loop slicer");
+    setDescription ("Import a melodic sample, adjust loop settings, render a tempo-matched loop and variations, audition results, and access exported WAV files.");
     setWantsKeyboardFocus (true);
     setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
 
     addAndMakeVisible (waveView);
+    waveView.setTitle ("Sample waveform");
+    waveView.setDescription ("Visual overview of the imported audio. Use the Input audition control to play the original sample.");
     waveView.setInterceptsMouseClicks (false, false);
 
     inputButton.onClick = [this] { onInputClicked(); };
