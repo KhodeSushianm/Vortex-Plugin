@@ -856,6 +856,8 @@ bool VortexKnob::keyPressed (const juce::KeyPress& key)
                 juce::AccessibilityHandler::AnnouncementPriority::low);
         return true;
     }
+    if (key == juce::KeyPress::spaceKey || key == juce::KeyPress::returnKey)
+        return true;
     return false;
 }
 
