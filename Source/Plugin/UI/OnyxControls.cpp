@@ -49,6 +49,13 @@ std::unique_ptr<juce::AccessibilityHandler> makePressHandler (juce::Component& c
     actions.addAction (juce::AccessibilityActionType::press, std::move (callback));
     return std::make_unique<juce::AccessibilityHandler> (component, role, std::move (actions));
 }
+
+void notifyAccessibleTitleChanged (juce::Component& component)
+{
+    if (auto* handler = component.getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::titleChanged);
+}
+
 }
 
 //==============================================================================
@@ -96,7 +103,8 @@ void VortexIconButton::setPlaying (bool shouldShowPause)
 
     playing = shouldShowPause;
     setDescription (playing ? "Stop the selected audio preview." : "Play the selected audio preview.");
-    invalidateAccessibilityHandler();
+    juce::AccessibilityHandler::postAnnouncement (playing ? "Preview playing" : "Preview stopped",
+        juce::AccessibilityHandler::AnnouncementPriority::low);
     startAnimating();
     repaint();
 }
@@ -431,7 +439,8 @@ void VortexInputButton::setPlaying (bool shouldShowPause)
 
     playing = shouldShowPause;
     setDescription (playing ? "Stop the original imported sample." : "Play the original imported sample.");
-    invalidateAccessibilityHandler();
+    juce::AccessibilityHandler::postAnnouncement (playing ? "Input sample playing" : "Input sample stopped",
+        juce::AccessibilityHandler::AnnouncementPriority::low);
     startAnimating();
     repaint();
 }
@@ -1118,7 +1127,7 @@ void VortexHeroButton::setContent (const juce::String& labelText, const juce::St
     sub = subText;
     setTitle (labelText);
     setDescription (subText + ". Press Enter or Space to render when enabled.");
-    invalidateAccessibilityHandler();
+    notifyAccessibleTitleChanged (*this);
     repaint();
 }
 
@@ -1675,7 +1684,7 @@ void VortexMainRow::setTexts (const juce::String& newTitle, const juce::String& 
     subtitle = upperSub;
     setTitle (newTitle);
     setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
-    invalidateAccessibilityHandler();
+    notifyAccessibleTitleChanged (*this);
     repaint();
 }
 
