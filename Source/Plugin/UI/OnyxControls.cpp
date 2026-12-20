@@ -1994,8 +1994,8 @@ void VortexResultTile::setContent (const juce::String& newTitle,
     peaks = std::move (newPeaks);
     playhead = -1.0f;
     setTitle (newTitle);
-    setDescription (newSubtitle + ". Enter or Space auditions; E exports the WAV.");
-    invalidateAccessibilityHandler();
+    setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
+    notifyAccessibleTitleChanged (*this);
     repaint();
 }
 
