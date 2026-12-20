@@ -1081,6 +1081,10 @@ void testEngine()
     });
 
     check (result.ok, "engine run succeeds", result.error);
+    check (result.source != nullptr, "decoded source is returned as a shared clip");
+    check (result.source != nullptr && result.source.use_count() == 1,
+           "decoded source is owned once (no duplicate full-length copies)",
+           "use_count " + std::to_string (result.source != nullptr ? result.source.use_count() : 0));
     check (result.sourceName == "fixture.wav", "source name is reported");
     check (result.sourceFormat.find ("synthetic") != std::string::npos, "format description is reported");
 

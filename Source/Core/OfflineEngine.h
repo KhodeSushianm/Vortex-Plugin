@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -66,7 +67,12 @@ struct EngineResult
 
     std::string sourceName;
     std::string sourceFormat;
-    AudioClip source;
+
+    /**
+        Shared, immutable decoded clip: one allocation serves the analysis pass,
+        the render pass and the editor's audition instead of a copy per consumer.
+    */
+    std::shared_ptr<const AudioClip> source;
 
     analysis::AnalysisResult analysis;
     loop::LoopPlan plan;

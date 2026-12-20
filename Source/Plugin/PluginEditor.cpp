@@ -206,7 +206,7 @@ public:
     VortexEngineJob (vortex::engine::OfflineEngine& engineToUse,
                      vortex::engine::EngineRequest requestToRun,
                      bool renderOnly,
-                     vortex::AudioClip cachedSource,
+                     std::shared_ptr<const vortex::AudioClip> cachedSource,
                      vortex::analysis::AnalysisResult cachedAnalysis,
                      std::atomic<float>& progressRef,
                      StatusCallback statusCallback,
@@ -251,9 +251,17 @@ public:
             result.analysisMs = 0.0;
 
             std::string error;
-            result.ok = engine.renderFromAnalysis (source, analysis, request, result.plan,
-                                                   result.loopAudio, result.warnings, &error,
-                                                   reportProgress, &result.variations, &cancelRequested);
+            if (source == nullptr)
+            {
+                result.ok = false;
+                result.error = "no analysed source to render";
+            }
+            else
+            {
+                result.ok = engine.renderFromAnalysis (*source, analysis, request, result.plan,
+                                                       result.loopAudio, result.warnings, &error,
+                                                       reportProgress, &result.variations, &cancelRequested);
+            }
 
             if (! result.ok)
                 result.error = error;
@@ -279,7 +287,7 @@ public:
 private:
     vortex::engine::OfflineEngine& engine;
     vortex::engine::EngineRequest request;
-    vortex::AudioClip source;
+    std::shared_ptr<const vortex::AudioClip> source;
     vortex::analysis::AnalysisResult analysis;
     bool isRender = false;
     std::atomic<float>& progress;
@@ -719,7 +727,8 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
             drawSeg (dot, regular, onyx::faint);
             drawSeg (juce::String (analysed.analysis.sampleRate / 1000.0, 1) + " kHz", regular, onyx::muted);
             drawSeg (dot, regular, onyx::faint);
-            drawSeg (analysed.source.numChannels() > 1 ? "Stereo" : "Mono", regular, onyx::muted);
+            drawSeg (analysed.source != nullptr && analysed.source->numChannels() > 1 ? "Stereo" : "Mono",
+                     regular, onyx::muted);
 
             juce::String keyPhrase;
             bool haveKey = false;
@@ -1461,7 +1470,7 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
     job = std::make_unique<VortexEngineJob> (engine,
                                              makeRequest(),
                                              false,
-                                             vortex::AudioClip {},
+                                             nullptr,
                                              vortex::analysis::AnalysisResult {},
                                              jobProgress,
                                              std::move (statusCallback),
@@ -1577,10 +1586,11 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
         pendingLoadName.clear();
         renderNotice.clear();
 
-        if (! analysed.source.isEmpty())
+        if (analysed.source != nullptr && ! analysed.source->isEmpty())
         {
-            sourcePreviewClip = std::make_shared<vortex::AudioClip> (analysed.source);
-            sourceWavePeaks = computePeaks (analysed.source, 220);
+            // Share the decoded clip instead of duplicating it for audition.
+            sourcePreviewClip = analysed.source;
+            sourceWavePeaks = computePeaks (*analysed.source, 220);
         }
         else
         {
