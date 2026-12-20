@@ -159,10 +159,13 @@ void VortexIconButton::enablementChanged()
 
 std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilityHandler()
 {
-    return makePressHandler (*this, kind == Kind::Preview ? juce::AccessibilityRole::toggleButton
-                                                          : juce::AccessibilityRole::button,
+    return makePressHandler (*this, juce::AccessibilityRole::button,
                              [this] { triggerClick(); });
 }
+
+void VortexIconButton::focusGained (juce::FocusChangeType) { repaint(); }
+void VortexIconButton::focusLost (juce::FocusChangeType) { repaint(); }
+
 
 
 void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
@@ -347,6 +350,10 @@ std::unique_ptr<juce::AccessibilityHandler> VortexGhostButton::createAccessibili
 {
     return makePressHandler (*this, juce::AccessibilityRole::button, [this] { triggerClick(); });
 }
+
+void VortexGhostButton::focusGained (juce::FocusChangeType) { repaint(); }
+void VortexGhostButton::focusLost (juce::FocusChangeType) { repaint(); }
+
 
 
 void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
