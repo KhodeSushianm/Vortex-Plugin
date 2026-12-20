@@ -173,6 +173,7 @@ void VortexIconButton::mouseUp (const juce::MouseEvent& e)
 
 void VortexIconButton::enablementChanged()
 {
+    juce::Button::enablementChanged();
     repaint();
     startAnimating();
 }
@@ -362,6 +363,7 @@ void VortexGhostButton::mouseUp (const juce::MouseEvent& e)
 
 void VortexGhostButton::enablementChanged()
 {
+    juce::Button::enablementChanged();
     repaint();
     startAnimating();
 }
