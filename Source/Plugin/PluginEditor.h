@@ -95,6 +95,10 @@ public:
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -119,6 +123,8 @@ public:
 
     void setValue (int newValue);
     int getValue() const noexcept;
+    int getMinimumValue() const noexcept { return values.empty() ? 0 : values.front(); }
+    int getMaximumValue() const noexcept { return values.empty() ? 0 : values.back(); }
     void setInteractive (bool shouldBeInteractive);
     bool isInteractive() const noexcept { return interactive; }
 
@@ -133,6 +139,10 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -174,6 +184,10 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     bool hitTest (int x, int y) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -240,6 +254,10 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -284,6 +302,10 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::FocusChangeType) override;
+    void focusLost (juce::FocusChangeType) override;
 
 private:
     void timerCallback() override;
