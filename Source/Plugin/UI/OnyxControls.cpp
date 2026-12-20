@@ -4,6 +4,60 @@
 #include <cmath>
 #include <utility>
 
+namespace
+{
+class VortexKnobValueInterface final : public juce::AccessibilityRangedNumericValueInterface
+{
+public:
+    explicit VortexKnobValueInterface (VortexKnob& control) : knob (control) {}
+    bool isReadOnly() const override { return ! knob.isInteractive(); }
+    double getCurrentValue() const override { return static_cast<double> (knob.getValue()); }
+    void setValue (double value) override
+    {
+        if (! knob.isInteractive()) return;
+        const int previous = knob.getValue();
+        const int requested = juce::roundToInt (value);
+        if (requested != previous && std::abs (requested - previous) <= 1)
+        {
+            knob.stepForAccessibility (requested > previous ? 1 : -1);
+            return;
+        }
+
+        knob.setValue (requested);
+        if (previous != knob.getValue())
+        {
+            if (knob.onChange != nullptr) knob.onChange (knob.getValue());
+            juce::AccessibilityHandler::postAnnouncement (knob.getTitle() + ": " + juce::String (knob.getValue()),
+                juce::AccessibilityHandler::AnnouncementPriority::low);
+        }
+    }
+    AccessibleValueRange getRange() const override
+    {
+        const auto minimum = static_cast<double> (knob.getMinimumValue());
+        const auto maximum = static_cast<double> (knob.getMaximumValue());
+        return minimum < maximum ? AccessibleValueRange ({ minimum, maximum }, 1.0) : AccessibleValueRange();
+    }
+private:
+    VortexKnob& knob;
+};
+
+std::unique_ptr<juce::AccessibilityHandler> makePressHandler (juce::Component& component,
+                                                               juce::AccessibilityRole role,
+                                                               std::function<void()> callback)
+{
+    juce::AccessibilityActions actions;
+    actions.addAction (juce::AccessibilityActionType::press, std::move (callback));
+    return std::make_unique<juce::AccessibilityHandler> (component, role, std::move (actions));
+}
+
+void notifyAccessibleTitleChanged (juce::Component& component)
+{
+    if (auto* handler = component.getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::titleChanged);
+}
+
+}
+
 //==============================================================================
 // Look and feel
 //==============================================================================
@@ -36,7 +90,9 @@ juce::Font VortexLookAndFeel::getPopupMenuFont()
 VortexIconButton::VortexIconButton (const juce::String& name, Kind buttonKind)
     : juce::Button (name), kind (buttonKind)
 {
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle (name);
+    setDescription (buttonKind == Kind::Preview ? "Play or stop the selected audio preview." : "Create the next variation seed.");
     setClickingTogglesState (false);
 }
 
@@ -46,6 +102,9 @@ void VortexIconButton::setPlaying (bool shouldShowPause)
         return;
 
     playing = shouldShowPause;
+    setDescription (playing ? "Stop the selected audio preview." : "Play the selected audio preview.");
+    juce::AccessibilityHandler::postAnnouncement (playing ? "Preview playing" : "Preview stopped",
+        juce::AccessibilityHandler::AnnouncementPriority::low);
     startAnimating();
     repaint();
 }
@@ -114,9 +173,21 @@ void VortexIconButton::mouseUp (const juce::MouseEvent& e)
 
 void VortexIconButton::enablementChanged()
 {
+    juce::Button::enablementChanged();
     repaint();
     startAnimating();
 }
+
+std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button,
+                             [this] { triggerClick(); });
+}
+
+void VortexIconButton::focusGained (juce::Component::FocusChangeType cause) { juce::Button::focusGained (cause); repaint(); }
+void VortexIconButton::focusLost (juce::Component::FocusChangeType cause) { juce::Button::focusLost (cause); repaint(); }
+
+
 
 void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 {
@@ -219,6 +290,12 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -227,7 +304,9 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 VortexGhostButton::VortexGhostButton (const juce::String& text)
     : juce::Button (text)
 {
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle (text);
+    setDescription ("Choose an audio sample, or cancel the current operation while it is running.");
     setClickingTogglesState (false);
 }
 
@@ -284,9 +363,20 @@ void VortexGhostButton::mouseUp (const juce::MouseEvent& e)
 
 void VortexGhostButton::enablementChanged()
 {
+    juce::Button::enablementChanged();
     repaint();
     startAnimating();
 }
+
+std::unique_ptr<juce::AccessibilityHandler> VortexGhostButton::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this] { triggerClick(); });
+}
+
+void VortexGhostButton::focusGained (juce::Component::FocusChangeType cause) { juce::Button::focusGained (cause); repaint(); }
+void VortexGhostButton::focusLost (juce::Component::FocusChangeType cause) { juce::Button::focusLost (cause); repaint(); }
+
+
 
 void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 {
@@ -325,6 +415,12 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -332,7 +428,9 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 //==============================================================================
 VortexInputButton::VortexInputButton()
 {
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle ("Audition input sample");
+    setDescription ("Play or stop the original imported sample.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -342,6 +440,9 @@ void VortexInputButton::setPlaying (bool shouldShowPause)
         return;
 
     playing = shouldShowPause;
+    setDescription (playing ? "Stop the original imported sample." : "Play the original imported sample.");
+    juce::AccessibilityHandler::postAnnouncement (playing ? "Input sample playing" : "Input sample stopped",
+        juce::AccessibilityHandler::AnnouncementPriority::low);
     startAnimating();
     repaint();
 }
@@ -405,6 +506,25 @@ void VortexInputButton::mouseUp (const juce::MouseEvent& e)
         onClick();
 }
 
+bool VortexInputButton::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::spaceKey || key == juce::KeyPress::returnKey)
+    {
+        if (onClick != nullptr) onClick();
+        return true;
+    }
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> VortexInputButton::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this] { if (onClick != nullptr) onClick(); });
+}
+
+void VortexInputButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexInputButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
+
+
 void VortexInputButton::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -462,6 +582,12 @@ void VortexInputButton::paint (juce::Graphics& g)
     g.drawText (playing ? "PLAYING" : "INPUT",
                 juce::Rectangle<float> (body.getX() + 27.0f, body.getY(), body.getWidth() - 31.0f, body.getHeight()),
                 juce::Justification::centredLeft, false);
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -486,7 +612,9 @@ VortexKnob::VortexKnob (juce::String labelText, juce::String suffixText, std::ve
       values (std::move (valuesToUse))
 {
     jassert (! values.empty());
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle (label);
+    setDescription ("Adjust " + label + ". Use arrow keys to change the value, Home and End for limits, and R to reset.");
 }
 
 void VortexKnob::setValue (int newValue)
@@ -512,6 +640,8 @@ void VortexKnob::setValue (int newValue)
         return;
 
     index = bestIndex;
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
 
     if (! isShowing())
     {
@@ -530,6 +660,7 @@ int VortexKnob::getValue() const noexcept
 
 void VortexKnob::setInteractive (bool shouldBeInteractive)
 {
+    setEnabled (shouldBeInteractive);
     if (interactive == shouldBeInteractive)
         return;
 
@@ -687,12 +818,65 @@ void VortexKnob::step (int direction)
         return;
 
     index = next;
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
     startAnimating();
     repaint();
 
     if (onChange != nullptr)
         onChange (values[static_cast<size_t> (index)]);
+
+    juce::AccessibilityHandler::postAnnouncement (label + ": " + juce::String (getValue()),
+        juce::AccessibilityHandler::AnnouncementPriority::low);
 }
+
+void VortexKnob::stepForAccessibility (int direction)
+{
+    if (interactive)
+        step (direction);
+}
+
+bool VortexKnob::keyPressed (const juce::KeyPress& key)
+{
+    if (! interactive) return false;
+    if (key == juce::KeyPress::leftKey || key == juce::KeyPress::downKey) { step (-1); return true; }
+    if (key == juce::KeyPress::rightKey || key == juce::KeyPress::upKey) { step (1); return true; }
+    if (key == juce::KeyPress::homeKey || key == juce::KeyPress::endKey)
+    {
+        const int old = getValue();
+        setValue (key == juce::KeyPress::homeKey ? getMinimumValue() : getMaximumValue());
+        if (old != getValue())
+        {
+            if (onChange != nullptr) onChange (getValue());
+            juce::AccessibilityHandler::postAnnouncement (label + ": " + juce::String (getValue()),
+                juce::AccessibilityHandler::AnnouncementPriority::low);
+        }
+        return true;
+    }
+    if (key.getTextCharacter() == 'r' || key.getTextCharacter() == 'R')
+    {
+        const int old = getValue();
+        if (onReset != nullptr) onReset();
+        if (old != getValue())
+            juce::AccessibilityHandler::postAnnouncement (label + ": " + juce::String (getValue()),
+                juce::AccessibilityHandler::AnnouncementPriority::low);
+        return true;
+    }
+    if (key == juce::KeyPress::spaceKey || key == juce::KeyPress::returnKey)
+        return true;
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> VortexKnob::createAccessibilityHandler()
+{
+    juce::AccessibilityHandler::Interfaces interfaces (std::make_unique<VortexKnobValueInterface> (*this));
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::slider,
+                                                         juce::AccessibilityActions(), std::move (interfaces));
+}
+
+void VortexKnob::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexKnob::focusLost (juce::Component::FocusChangeType) { repaint(); }
+
 
 void VortexKnob::paint (juce::Graphics& g)
 {
@@ -942,6 +1126,12 @@ void VortexKnob::paint (juce::Graphics& g)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -949,7 +1139,9 @@ void VortexKnob::paint (juce::Graphics& g)
 //==============================================================================
 VortexHeroButton::VortexHeroButton()
 {
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle ("Slice");
+    setDescription ("Render the loop after a sample has been analysed.");
 }
 
 void VortexHeroButton::setContent (const juce::String& labelText, const juce::String& subText)
@@ -959,11 +1151,15 @@ void VortexHeroButton::setContent (const juce::String& labelText, const juce::St
 
     label = labelText;
     sub = subText;
+    setTitle (labelText);
+    setDescription (subText + ". Press Enter or Space to render when enabled.");
+    notifyAccessibleTitleChanged (*this);
     repaint();
 }
 
 void VortexHeroButton::setLook (Look newLook)
 {
+    setEnabled (newLook == Look::Active || newLook == Look::Pulse);
     if (look == newLook)
         return;
 
@@ -1091,6 +1287,25 @@ bool VortexHeroButton::hitTest (int x, int y)
     const float dy = static_cast<float> (y) - centre.y;
     return dx * dx + dy * dy <= 85.0f * 85.0f;
 }
+
+bool VortexHeroButton::keyPressed (const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress::spaceKey && key != juce::KeyPress::returnKey) return false;
+    if ((look == Look::Active || look == Look::Pulse) && onClick != nullptr) onClick();
+    return true;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> VortexHeroButton::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this]
+    {
+        if ((look == Look::Active || look == Look::Pulse) && onClick != nullptr) onClick();
+    });
+}
+
+void VortexHeroButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexHeroButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
+
 
 void VortexHeroButton::paint (juce::Graphics& g)
 {
@@ -1278,6 +1493,12 @@ void VortexHeroButton::paint (juce::Graphics& g)
 
     if (disabled)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -1452,12 +1673,20 @@ void VortexWaveView::paint (juce::Graphics& g)
     }
 }
 
+std::unique_ptr<juce::AccessibilityHandler> VortexWaveView::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::image);
+}
+
+
 //==============================================================================
 // Main loop row
 //==============================================================================
 VortexMainRow::VortexMainRow()
 {
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle ("Main loop");
+    setDescription ("Audition the rendered main loop with Enter or Space. Press E to reveal the rendered WAV in your file manager.");
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
@@ -1479,6 +1708,9 @@ void VortexMainRow::setTexts (const juce::String& newTitle, const juce::String& 
 
     title = newTitle;
     subtitle = upperSub;
+    setTitle (newTitle);
+    setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
+    notifyAccessibleTitleChanged (*this);
     repaint();
 }
 
@@ -1505,6 +1737,7 @@ void VortexMainRow::setSelected (bool shouldBeSelected)
 
 void VortexMainRow::setAppearance (float newOpacity, bool dashedBorder, bool shouldBeInteractive)
 {
+    setEnabled (shouldBeInteractive);
     newOpacity = juce::jlimit (0.0f, 1.0f, newOpacity);
 
     if (std::abs (rowOpacity - newOpacity) < 0.001f && dashed == dashedBorder && interactive == shouldBeInteractive)
@@ -1608,6 +1841,34 @@ void VortexMainRow::mouseUp (const juce::MouseEvent& e)
     if (fire && onClick != nullptr)
         onClick();
 }
+
+bool VortexMainRow::keyPressed (const juce::KeyPress& key)
+{
+    if (! interactive) return false;
+    if (key == juce::KeyPress::spaceKey || key == juce::KeyPress::returnKey)
+    {
+        if (onClick != nullptr) onClick();
+        return true;
+    }
+    if (key.getTextCharacter() == 'e' || key.getTextCharacter() == 'E')
+    {
+        if (onKeyboardExport != nullptr) onKeyboardExport();
+        return true;
+    }
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> VortexMainRow::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this]
+    {
+        if (interactive && onClick != nullptr) onClick();
+    });
+}
+
+void VortexMainRow::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexMainRow::focusLost (juce::Component::FocusChangeType) { repaint(); }
+
 
 void VortexMainRow::paint (juce::Graphics& g)
 {
@@ -1731,6 +1992,12 @@ void VortexMainRow::paint (juce::Graphics& g)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 
 //==============================================================================
@@ -1738,7 +2005,9 @@ void VortexMainRow::paint (juce::Graphics& g)
 //==============================================================================
 VortexResultTile::VortexResultTile()
 {
-    setWantsKeyboardFocus (false);
+    setWantsKeyboardFocus (true);
+    setTitle ("Loop variation");
+    setDescription ("Audition this variation with Enter or Space. Press E to reveal this variation WAV in your file manager.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -1750,6 +2019,9 @@ void VortexResultTile::setContent (const juce::String& newTitle,
     subtitle = newSubtitle;
     peaks = std::move (newPeaks);
     playhead = -1.0f;
+    setTitle (newTitle);
+    setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
+    notifyAccessibleTitleChanged (*this);
     repaint();
 }
 
@@ -1786,6 +2058,7 @@ void VortexResultTile::setDimmed (bool shouldDim)
 
 void VortexResultTile::setInteractive (bool shouldBeInteractive)
 {
+    setEnabled (shouldBeInteractive);
     if (interactive == shouldBeInteractive)
         return;
 
@@ -1883,6 +2156,34 @@ void VortexResultTile::mouseUp (const juce::MouseEvent& e)
         onClick();
 }
 
+bool VortexResultTile::keyPressed (const juce::KeyPress& key)
+{
+    if (! interactive) return false;
+    if (key == juce::KeyPress::spaceKey || key == juce::KeyPress::returnKey)
+    {
+        if (onClick != nullptr) onClick();
+        return true;
+    }
+    if (key.getTextCharacter() == 'e' || key.getTextCharacter() == 'E')
+    {
+        if (onKeyboardExport != nullptr) onKeyboardExport();
+        return true;
+    }
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> VortexResultTile::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this]
+    {
+        if (interactive && onClick != nullptr) onClick();
+    });
+}
+
+void VortexResultTile::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexResultTile::focusLost (juce::Component::FocusChangeType) { repaint(); }
+
+
 void VortexResultTile::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -1972,5 +2273,11 @@ void VortexResultTile::paint (juce::Graphics& g)
 
     if (fade)
         g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
 }
 

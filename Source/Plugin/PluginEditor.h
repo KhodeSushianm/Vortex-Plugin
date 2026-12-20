@@ -43,6 +43,9 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void enablementChanged() override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -69,6 +72,9 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void enablementChanged() override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -95,6 +101,10 @@ public:
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -119,8 +129,11 @@ public:
 
     void setValue (int newValue);
     int getValue() const noexcept;
+    int getMinimumValue() const noexcept { return values.empty() ? 0 : values.front(); }
+    int getMaximumValue() const noexcept { return values.empty() ? 0 : values.back(); }
     void setInteractive (bool shouldBeInteractive);
     bool isInteractive() const noexcept { return interactive; }
+    void stepForAccessibility (int direction);
 
     std::function<void (int)> onChange;
     std::function<void()> onReset;
@@ -133,6 +146,10 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -174,6 +191,10 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     bool hitTest (int x, int y) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -204,6 +225,7 @@ public:
     void setDropHighlight (bool shouldHighlight);
 
     void paint (juce::Graphics&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     std::vector<float> peaks;
@@ -233,6 +255,7 @@ public:
 
     std::function<void()> onDragStart;
     std::function<void()> onClick;
+    std::function<void()> onKeyboardExport;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -240,6 +263,10 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -277,6 +304,7 @@ public:
 
     std::function<void()> onDragStart;
     std::function<void()> onClick;
+    std::function<void()> onKeyboardExport;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -284,6 +312,10 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
 
 private:
     void timerCallback() override;
@@ -323,6 +355,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     bool keyPressed (const juce::KeyPress&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
@@ -341,6 +374,7 @@ private:
     void beginSlice();
     void onJobFinished (vortex::engine::EngineResult result, bool wasRender, std::uint64_t jobId);
     void cancelJob();
+    void cancelJobFromUi();
     void reapRetiredJobs();
     void invalidateRender (const juce::String& reason);
     double effectiveTargetBpm() const;
@@ -359,6 +393,9 @@ private:
     juce::String seedHex() const;
     juce::String heroCaptionText() const;
     void exportRenderedLoop();
+    bool exportVariationFile (int index);
+    void revealExportedLoop();
+    void revealExportedVariation (int index);
     void startExportDrag();
     void clearExportedVariations();
     void rebuildVariationTiles();

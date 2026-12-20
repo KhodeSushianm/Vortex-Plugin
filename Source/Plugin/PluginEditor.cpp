@@ -306,21 +306,36 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     setResizable (false, false);
     setSize (900, 620);
     setLookAndFeel (&lookAndFeel);
+    setTitle ("Vortex audio loop slicer");
+    setDescription ("Import a melodic sample, adjust loop settings, render a tempo-matched loop and variations, audition results, and access exported WAV files.");
     setWantsKeyboardFocus (true);
+    setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
 
     addAndMakeVisible (waveView);
+    waveView.setTitle ("Sample waveform");
+    waveView.setDescription ("Visual overview of the imported audio. Use the Input audition control to play the original sample.");
     waveView.setInterceptsMouseClicks (false, false);
 
     inputButton.onClick = [this] { onInputClicked(); };
+    inputButton.setExplicitFocusOrder (3);
     addAndMakeVisible (inputButton);
 
-    loadButton.onClick = [this] { chooseSample(); };
+    loadButton.onClick = [this]
+    {
+        if (job != nullptr)
+            cancelJobFromUi();
+        else
+            chooseSample();
+    };
+    loadButton.setExplicitFocusOrder (1);
     addAndMakeVisible (loadButton);
 
     previewButton.onClick = [this] { togglePreview(); };
+    previewButton.setExplicitFocusOrder (2);
     addAndMakeVisible (previewButton);
 
     heroButton.onClick = [this] { beginSlice(); };
+    heroButton.setExplicitFocusOrder (4);
     addAndMakeVisible (heroButton);
 
     barsKnob.onChange = [this] (int bars) { applyBars (bars); };
@@ -329,16 +344,22 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     gridKnob.onReset = [this] { applyGrid (8); };
     transposeKnob.onChange = [this] (int semitones) { applyTranspose (semitones); };
     transposeKnob.onReset = [this] { applyTranspose (0); };
+    barsKnob.setExplicitFocusOrder (5);
     addAndMakeVisible (barsKnob);
+    gridKnob.setExplicitFocusOrder (6);
     addAndMakeVisible (gridKnob);
+    transposeKnob.setExplicitFocusOrder (7);
     addAndMakeVisible (transposeKnob);
 
     seedButton.onClick = [this] { shuffleSeed(); };
+    seedButton.setExplicitFocusOrder (8);
     addAndMakeVisible (seedButton);
 
     mainRow.onDragStart = [this] { startExportDrag(); };
     mainRow.onClick = [this] { onTileClicked (-1); };
+    mainRow.onKeyboardExport = [this] { revealExportedLoop(); };
     mainRow.setAppearance (0.35f, true, false);
+    mainRow.setExplicitFocusOrder (9);
     addAndMakeVisible (mainRow);
 
     // Restore the session (sample path, bars, grid, transpose, seed).
@@ -957,6 +978,11 @@ juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
     return { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 440, 26, 26 };
 }
 
+std::unique_ptr<juce::AccessibilityHandler> VortexAudioProcessorEditor::createAccessibilityHandler()
+{
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::group);
+}
+
 void VortexAudioProcessorEditor::resized()
 {
     waveView.setBounds (38, 120, 504, 145);
@@ -1162,7 +1188,16 @@ void VortexAudioProcessorEditor::applyStateToUi()
     gridKnob.setInteractive (! busy);
     transposeKnob.setInteractive (! busy);
     seedButton.setEnabled (! busy);
-    loadButton.setEnabled (! busy);
+    loadButton.setButtonText (busy ? "Cancel" : "Load sample");
+    const auto loadTitle = busy ? juce::String ("Cancel operation") : juce::String ("Load sample");
+    if (loadButton.getTitle() != loadTitle)
+    {
+        loadButton.setTitle (loadTitle);
+        loadButton.setDescription (busy ? "Stop the current analysis or render operation." : "Choose an audio sample to analyse.");
+        if (auto* handler = loadButton.getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (juce::AccessibilityEvent::titleChanged);
+    }
+    loadButton.setEnabled (true);
     previewButton.setEnabled (hasAnyPreviewClip() && ! busy);
     previewButton.setPlaying (previewOn);
 
@@ -1216,7 +1251,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
         float rowOpacity = 1.0f;
         bool dashed = false;
         bool interactive = false;
-        juce::String rowSub = "CLICK TO AUDITION " + onyx::midDot() + " DRAG TO FL STUDIO";
+        juce::String rowSub = "CLICK / ENTER TO AUDITION " + onyx::midDot() + " DRAG TO FL STUDIO " + onyx::midDot() + " E: SHOW WAV";
 
         switch (state)
         {
@@ -1394,13 +1429,19 @@ void VortexAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 
 bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::spaceKey)
+    if (key == juce::KeyPress::escapeKey && job != nullptr)
+    {
+        cancelJobFromUi();
+        return true;
+    }
+
+    if (job == nullptr && key == juce::KeyPress::spaceKey)
     {
         togglePreview();
         return true;
     }
 
-    if (key == juce::KeyPress::returnKey)
+    if (job == nullptr && key == juce::KeyPress::returnKey)
     {
         beginSlice();
         return true;
@@ -1654,6 +1695,18 @@ void VortexAudioProcessorEditor::cancelJob()
     heroPercent = -1;
 }
 
+void VortexAudioProcessorEditor::cancelJobFromUi()
+{
+    if (job == nullptr)
+        return;
+
+    cancelJob();
+    pendingLoadName.clear();
+    setStatus ("Operation cancelled. You can load another sample or slice again.", false);
+    updateReadouts();
+    updateControls();
+}
+
 void VortexAudioProcessorEditor::reapRetiredJobs()
 {
     for (auto it = retiredJobs.begin(); it != retiredJobs.end();)
@@ -1725,6 +1778,9 @@ void VortexAudioProcessorEditor::setStatus (const juce::String& text, bool isWar
 
     statusText = line;
     statusWarning = isWarning;
+    juce::AccessibilityHandler::postAnnouncement (line, isWarning
+        ? juce::AccessibilityHandler::AnnouncementPriority::high
+        : juce::AccessibilityHandler::AnnouncementPriority::medium);
     repaint (0, 0, getWidth(), 48);
     repaint (22, 64, 536, 236);
 }
@@ -1808,6 +1864,7 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     mainRow.setPeaks (computePeaks (rendered.loopAudio, 80));
 
     const auto& plan = rendered.plan;
+    int failedVariationExports = 0;
 
     for (const auto& variation : rendered.variations)
     {
@@ -1819,7 +1876,10 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
 
         if (! vortex::io::exportLoop (variation.audio, plan, rendered.analysis.key,
                                       variationSettings, variationResult, &variationError))
+        {
+            ++failedVariationExports;
             continue;
+        }
 
         ExportedVariation exported;
         exported.file = juce::File (juce::String (variationResult.loopPath));
@@ -1837,7 +1897,9 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
 
     renderNotice.clear();
 
-    if (plan.tiled)
+    if (failedVariationExports > 0)
+        renderNotice = juce::String (failedVariationExports) + " variation export(s) failed - check Renders folder permissions and free space";
+    else if (plan.tiled)
         renderNotice = "Source tiled";
     else if (! rendered.warnings.empty())
         renderNotice = juce::String (rendered.warnings.front());
@@ -1867,6 +1929,94 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     setStatus (text, false);
 }
 
+bool VortexAudioProcessorEditor::exportVariationFile (int index)
+{
+    if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
+        return false;
+
+    if (! rendered.ok)
+    {
+        setStatus ("The rendered variation is no longer available. Re-slice to create it again.", true);
+        return false;
+    }
+
+    const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
+    const auto variation = std::find_if (rendered.variations.begin(), rendered.variations.end(),
+                                         [&targetTitle] (const vortex::arrangement::LoopVariation& item)
+                                         {
+                                             return juce::String (vortex::arrangement::variationStyleName (item.spec.style)) == targetTitle;
+                                         });
+
+    if (variation == rendered.variations.end())
+    {
+        setStatus ("The selected variation could not be matched to the current render. Re-slice to rebuild it.", true);
+        return false;
+    }
+
+    vortex::io::ExportSettings settings;
+    settings.directory = renderFolder().getFullPathName().toStdString();
+    settings.baseName = baseNameForFile().toStdString();
+    settings.writeSlices = false;
+    settings.variantSuffix = vortex::arrangement::variationStyleKey (variation->spec.style);
+
+    vortex::io::ExportResult result;
+    std::string error;
+    if (! vortex::io::exportLoop (variation->audio, rendered.plan, rendered.analysis.key,
+                                  settings, result, &error))
+    {
+        setStatus ("Could not recover " + targetTitle + " WAV: " + juce::String (error), true);
+        return false;
+    }
+
+    exportedVariations[static_cast<size_t> (index)].file = juce::File (juce::String (result.loopPath));
+    setStatus (targetTitle + " WAV recovered in the Renders folder.", false);
+    return true;
+}
+
+void VortexAudioProcessorEditor::revealExportedLoop()
+{
+    if (! lastExportedFile.existsAsFile())
+    {
+        if (! rendered.ok)
+        {
+            setStatus ("Render a loop before opening its WAV file.", true);
+            return;
+        }
+
+        exportRenderedLoop();
+    }
+
+    if (lastExportedFile.existsAsFile())
+    {
+        lastExportedFile.revealToUser();
+        setStatus ("Showing the main loop WAV in the Renders folder.", false);
+    }
+    else
+    {
+        setStatus ("The main loop WAV is unavailable. Re-slice to render it again.", true);
+    }
+}
+
+void VortexAudioProcessorEditor::revealExportedVariation (int index)
+{
+    if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
+        return;
+
+    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile()
+        && ! exportVariationFile (index))
+        return;
+
+    const auto& file = exportedVariations[static_cast<size_t> (index)].file;
+    if (! file.existsAsFile())
+    {
+        setStatus ("This variation WAV is unavailable. Check Renders folder permissions and free space.", true);
+        return;
+    }
+
+    file.revealToUser();
+    setStatus ("Showing " + exportedVariations[static_cast<size_t> (index)].title + " WAV in the Renders folder.", false);
+}
+
 void VortexAudioProcessorEditor::clearExportedVariations()
 {
     exportedVariations.clear();
@@ -1883,6 +2033,8 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
         tile->setContent (exportedVariations[i].title, exportedVariations[i].subtitle, exportedVariations[i].peaks);
         tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
         tile->onClick = [this, i] { onTileClicked (static_cast<int> (i)); };
+        tile->onKeyboardExport = [this, i] { revealExportedVariation (static_cast<int> (i)); };
+        tile->setExplicitFocusOrder (10 + static_cast<int> (i));
         addAndMakeVisible (*tile);
         variationTiles.push_back (std::move (tile));
     }
@@ -1934,18 +2086,11 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
     if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
         return;
 
-    // The exported WAVs may have been moved or deleted outside the plugin.
-    // The rendered audio is still in memory, so regenerate the files on demand.
-    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile())
-    {
-        if (! rendered.ok)
-            return;
-
-        exportRenderedLoop();
-
-        if (static_cast<size_t> (index) >= exportedVariations.size())
-            return;
-    }
+    // Recover only this variation. Rebuilding the tile collection from
+    // inside its mouse callback would destroy the component mid-event.
+    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile()
+        && ! exportVariationFile (index))
+        return;
 
     const auto& file = exportedVariations[static_cast<size_t> (index)].file;
 
