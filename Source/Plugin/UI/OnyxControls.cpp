@@ -24,7 +24,12 @@ public:
         }
 
         knob.setValue (requested);
-        if (previous != knob.getValue() && knob.onChange != nullptr) knob.onChange (knob.getValue());
+        if (previous != knob.getValue())
+        {
+            if (knob.onChange != nullptr) knob.onChange (knob.getValue());
+            juce::AccessibilityHandler::postAnnouncement (knob.getTitle() + ": " + juce::String (knob.getValue()),
+                juce::AccessibilityHandler::AnnouncementPriority::low);
+        }
     }
     AccessibleValueRange getRange() const override
     {
