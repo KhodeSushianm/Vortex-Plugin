@@ -1429,21 +1429,21 @@ void VortexAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 
 bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::spaceKey)
+    if (key == juce::KeyPress::escapeKey && job != nullptr)
+    {
+        cancelJobFromUi();
+        return true;
+    }
+
+    if (job == nullptr && key == juce::KeyPress::spaceKey)
     {
         togglePreview();
         return true;
     }
 
-    if (key == juce::KeyPress::returnKey)
+    if (job == nullptr && key == juce::KeyPress::returnKey)
     {
         beginSlice();
-        return true;
-    }
-
-    if (key == juce::KeyPress::escapeKey && job != nullptr)
-    {
-        cancelJobFromUi();
         return true;
     }
 
