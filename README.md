@@ -6,7 +6,8 @@ Vortex turns melodic / instrumental samples into ready-to-use 2-, 4- or 8-bar lo
 drop a sample in, set the chop grid, hit **Slice**, and drag the result straight
 onto FL Studio's Playlist. Phase 2 adds in-key transposition and a family of
 seeded arrangement variations (Straight, Drop, Stutter, Roll, Reverse, Half Time)
-on the same sample-accurate grid.
+on the same sample-accurate grid. Phase 3 introduces the **Obsidian** 3D UI and
+an in-plugin preview that locks to the host transport.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -18,8 +19,42 @@ on the same sample-accurate grid.
 | 0 | Spike: toolchain, CI, host tempo, playback, WAV export, external drag-and-drop, Rubber Band | ✅ done |
 | 1 | Offline engine: import → analyze → time-map → slice → export | ✅ done |
 | 2 | Arrangement engine: in-key transposition, styles, seeded variations | ✅ done |
-| 3 | UI (minimal 3D, neutral palette, soft animations) + synced preview | ⏳ |
+| 3 | UI (minimal 3D, neutral palette, soft animations) + synced preview | ✅ done |
 | 4 | Polish, optimise, package, release | ⏳ |
+
+## What Phase 3 does
+
+Phase 3 replaces the Phase 1/2 panel UI with the **Obsidian** design — a matte
+graphite window with raised neumorphic cards, a restrained warm amber accent and
+soft hover/press motion — and adds an audition path that keeps you inside FL
+Studio:
+
+* **Obsidian layout** (720 × 768 fixed): header with mark, title and live status
+  pill; sample card with file info, loaded waveform and bar regions; four readout
+  cards (Tempo, Key, Bars, Grid); the amber **SLICE** button alongside the
+  transpose dial, **SHUFFLE** and **GENERATE**; seven style chips; the main
+  drag-to-FL tile and a 2 × 3 grid of variation tiles with real mini-waveforms;
+  a slim progress/status strip and a footer echoing the seed.
+* **Real-time preview** (`Core/PreviewPlayback.*`) — rendered loops and
+  variations are published to the processor through a lock-free, allocation-free
+  handshake. The audio thread reads the clip directly, resamples with cubic
+  Hermite interpolation (44.1 kHz sources on 48 kHz hosts included), wraps
+  seamlessly at the loop boundary, mirrors mono to stereo and applies an 8 ms
+  fade in/out with 0.85 master gain.
+* **Host sync** — while FL Studio is rolling, the loop phase is derived from
+  the host PPQ position (or `timeInSamples` when PPQ is unavailable) at the host
+  tempo, so the preview restarts on bar lines in time with the Playlist. With
+  the transport stopped it free-runs at the host BPM so a tile click auditions
+  immediately.
+* **Click to audition, drag to use** — click any variation tile or the main
+  tile (or the round header play/pause button) to preview it; selected tiles
+  glow amber and show a moving playhead on the waveform. Dragging a tile still
+  exports/drops the 24-bit WAV to FL Studio. Switching clips while playing
+  fades the old one out before publishing the new one.
+* **Ownership safety** — the editor keeps published clips alive until the audio
+  thread acknowledges a newer generation; clips never acknowledged (host not
+  processing at teardown) are intentionally kept alive rather than freed under
+  a running callback.
 
 ## What Phase 2 does
 
@@ -100,6 +135,7 @@ Source/
     TimeMap.*           LoopPlan: ratio, loop length, slice grid, snapping
     Stretcher.*         IStretcher interface + deterministic linear fallback
     LoopRenderer.*      tile → stretch (tempo + pitch) → clean → normalise
+    PreviewPlayback.*   JUCE-free real-time preview transport (interpolation, wrap, fades)
     Arrangement.*       key-aware intervals, seeded variations (6 styles)
     LoopExporter.*      file naming, folders, 24-bit + ACID, per-slice export
     OfflineEngine.*     import → analyse → time-map → slice → variations pipeline
@@ -107,12 +143,13 @@ Source/
     TestTone.*          Phase 0 click fixture, used by the tests only
     WavExport.*         Phase 0 JUCE writer, used by the tests only
   Adapters/             JUCE file decoder, Rubber Band stretcher
-  Plugin/               processor (host state; silent until Phase 3 preview) and editor
+  Plugin/               processor (host state + synced preview hosting) and Obsidian editor
 Tests/
-  CoreTests.cpp         engine tests, no JUCE required
+  CoreTests.cpp         engine + preview playback tests, no JUCE required
   TestMain.cpp          JUCE/Rubber Band integration + Phase 0 tests
 docs/phase-1.md         design notes, test matrix, measurements
 docs/phase-2.md         arrangement engine design and shipped behaviour
+docs/phase-3.md         Obsidian UI + synced preview design and playback protocol
 ```
 
 ## Build & test (CI)
@@ -136,9 +173,9 @@ tested anywhere with a C++23 compiler:
 ```
 g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
     Source/Core/AudioClip.cpp Source/Core/WavIo.cpp Source/Core/TimeMap.cpp \
-    Source/Core/Stretcher.cpp Source/Core/LoopRenderer.cpp Source/Core/Arrangement.cpp \
-    Source/Core/LoopExporter.cpp Source/Core/OfflineEngine.cpp Source/Core/Dsp/Fft.cpp \
-    Source/Core/Analysis/*.cpp -o core_tests && ./core_tests
+    Source/Core/Stretcher.cpp Source/Core/LoopRenderer.cpp Source/Core/PreviewPlayback.cpp \
+    Source/Core/Arrangement.cpp Source/Core/LoopExporter.cpp Source/Core/OfflineEngine.cpp \
+    Source/Core/Dsp/Fft.cpp Source/Core/Analysis/*.cpp -o core_tests && ./core_tests
 ```
 
 ## Using it in FL Studio
@@ -150,7 +187,11 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 5. Press **SLICE** (or **GENERATE**) — the loop is rendered at the host tempo and
    the selected variations are built and exported. **SHUFFLE** advances the seed
    for Drop/Stutter; any setting change asks for a rebuild.
-6. Drag the main tile or any variation tile onto the Playlist or Channel Rack.
+6. Click a rendered tile (or the round play button) to audition it. While FL
+   Studio is playing the preview locks to the Playlist bar lines; with the
+   transport stopped it free-runs so you can still hear the loop. Click again
+   to stop.
+7. Drag the main tile or any variation tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
 
@@ -168,8 +209,10 @@ Renders land in `Documents/Vortex/Renders/`.
 * Tempo detection is octave-ambiguous on material whose pulse is genuinely
   ambiguous (e.g. 8th-note-only patterns); the analyser reports its confidence
   and the half/double alternative so a manual override can follow.
-* No in-plugin synced preview yet — the drag-to-Playlist path is the audition
-  route until Phase 3.
+* The preview is a dry, host-synced audition bus (loops at the rendered tempo,
+  0.85 gain); it is not yet a mastered monitor path or MIDI-triggered sampler.
+* Changing the host tempo after a render invalidates both the exported tiles and
+  the preview until SLICE/GENERATE is pressed again.
 * The analyser is not a stem separator: polyphonic mixes work, but onsets in
   dense material are less precise than in single-instrument loops.
 

@@ -10,6 +10,7 @@
 #include "Core/LoopExporter.h"
 #include "Core/LoopRenderer.h"
 #include "Core/OfflineEngine.h"
+#include "Core/PreviewPlayback.h"
 #include "Core/Stretcher.h"
 #include "Core/TempoMath.h"
 #include "Core/TimeMap.h"
@@ -1852,6 +1853,168 @@ void testArrangementDimensions()
     check (allFinite, "every variation contains finite samples across the matrix");
 }
 
+void testPreviewPlayback()
+{
+    section ("PreviewPlayback");
+
+    constexpr int kBlock = 480;
+
+    auto makeConstant = [] (double sampleRate, int64_t frames, int channels, float value)
+    {
+        auto clip = vortex::AudioClip::silent (channels, frames, sampleRate);
+
+        for (int c = 0; c < channels; ++c)
+            for (int64_t i = 0; i < frames; ++i)
+                clip.getWrite (c)[i] = value;
+
+        return clip;
+    };
+
+    std::vector<float> left (kBlock, 0.0f);
+    std::vector<float> right (kBlock, 0.0f);
+    float* outs[2] { left.data(), right.data() };
+
+    auto clearBlock = [&] { std::fill (left.begin(), left.end(), 0.0f); std::fill (right.begin(), right.end(), 0.0f); };
+
+    vortex::preview::HostTransport freeRun;
+    freeRun.bpm = 120.0;
+    freeRun.hasBpm = true;
+
+    {
+        vortex::preview::PreviewPlayer player;
+        player.prepare (48000.0);
+
+        const auto mono = makeConstant (48000.0, 4800, 1, 0.5f);
+
+        for (int i = 0; i < kBlock; ++i)
+        {
+            left[static_cast<size_t> (i)] = 7.0f;
+            right[static_cast<size_t> (i)] = 7.0f;
+        }
+
+        auto info = player.render (&mono, freeRun, false, outs, 2, kBlock);
+        check (! info.audible && info.phase == -1.0f && left[0] == 0.0f && right[kBlock - 1] == 0.0f,
+               "disabled preview is silent and reports phase -1");
+
+        clearBlock();
+        info = player.render (nullptr, freeRun, true, outs, 2, kBlock);
+        check (! info.audible && left[100] == 0.0f && right[100] == 0.0f,
+               "missing clip renders silence");
+    }
+
+    {
+        vortex::preview::PreviewPlayer player;
+        player.prepare (48000.0);
+
+        const auto mono = makeConstant (48000.0, 4800, 1, 0.5f);
+        clearBlock();
+
+        auto info = player.render (&mono, freeRun, true, outs, 2, kBlock);
+        check (info.audible, "free-run preview renders even when the host transport is stopped");
+        checkNear (info.phase, 0.1, 1.0e-4, "free-run phase advances at the clip's loop rate");
+
+        check (left[0] == 0.0f, "fade-in starts from silence");
+        checkNear (left[kBlock - 1], 0.425, 1.0e-4, "mono clip plays on the left output after fade-in");
+        checkNear (right[kBlock - 1], 0.425, 1.0e-4, "mono clip is mirrored to the right output");
+
+        for (int block = 2; block <= 10; ++block)
+        {
+            clearBlock();
+            info = player.render (&mono, freeRun, true, outs, 2, kBlock);
+        }
+
+        check (info.audible, "free-run keeps playing across the loop boundary");
+        checkNear (info.phase, 0.0, 1.0e-4, "free-run phase wraps after ten blocks of a 4800-frame loop");
+        checkNear (left[kBlock - 1], 0.425, 1.0e-4, "loop wrap keeps the signal continuous for a constant clip");
+    }
+
+    const auto oneBar = makeConstant (48000.0, 96000, 1, 0.25f);
+
+    {
+        vortex::preview::PreviewPlayer player;
+        player.prepare (48000.0);
+
+        vortex::preview::HostTransport synced;
+        synced.playing = true;
+        synced.hasBpm = true;
+        synced.bpm = 120.0;
+        synced.hasPpq = true;
+        synced.ppq = 1.0;
+        synced.hasTimeSamples = true;
+        synced.timeSamples = 99999.0; // must be ignored while PPQ is available
+
+        clearBlock();
+        auto info = player.render (&oneBar, synced, true, outs, 2, kBlock);
+        check (info.hostSynced, "PPQ transport is used for sync when available");
+        checkNear (info.phase, 0.255, 1.0e-4, "PPQ 1.0 at 120 BPM lands one beat into the bar");
+
+        synced.ppq = 4.0;
+        clearBlock();
+        info = player.render (&oneBar, synced, true, outs, 2, kBlock);
+        check (info.hostSynced, "bar-line PPQ is host-synced");
+        checkNear (info.phase, 0.005, 1.0e-4, "PPQ 4.0 wraps to the bar start");
+
+        synced.ppq = -1.0;
+        clearBlock();
+        info = player.render (&oneBar, synced, true, outs, 2, kBlock);
+        checkNear (info.phase, 0.755, 1.0e-4, "negative PPQ wraps forward into the loop");
+
+        synced.ppq = 1.0;
+        synced.bpm = 60.0;
+        clearBlock();
+        info = player.render (&oneBar, synced, true, outs, 2, kBlock);
+        checkNear (info.phase, 0.505, 1.0e-4, "the same PPQ at half tempo lands twice as far into the loop");
+    }
+
+    {
+        vortex::preview::PreviewPlayer player;
+        player.prepare (48000.0);
+
+        auto bySamples = freeRun;
+        bySamples.playing = true;
+        bySamples.hasPpq = false;
+        bySamples.hasTimeSamples = true;
+        bySamples.timeSamples = 12000.0;
+
+        clearBlock();
+        const auto info = player.render (&oneBar, bySamples, true, outs, 2, kBlock);
+        check (info.hostSynced, "sample-position transport is used when PPQ is missing");
+        checkNear (info.phase, 0.13, 1.0e-4, "timeInSamples positions the loop");
+    }
+
+    {
+        vortex::preview::PreviewPlayer player;
+        player.prepare (48000.0);
+
+        const auto clip441 = makeConstant (44100.0, 4410, 1, 0.4f);
+
+        vortex::preview::HostTransport atBar;
+        atBar.playing = true;
+        atBar.hasBpm = true;
+        atBar.bpm = 120.0;
+        atBar.hasPpq = true;
+        atBar.ppq = 0.0;
+
+        clearBlock();
+        auto info = player.render (&clip441, atBar, true, outs, 2, kBlock);
+        check (info.hostSynced, "host-synced 44.1 kHz clip is positioned from the transport");
+        checkNear (info.phase, 0.1, 1.0e-4, "44.1 kHz clip on a 48 kHz host advances by host frames");
+        checkNear (left[kBlock - 1], 0.34, 1.0e-4, "44.1 kHz clip is resampled to the host rate");
+        checkNear (right[kBlock - 1], 0.34, 1.0e-4, "resampled mono clip is mirrored");
+
+        clearBlock();
+        info = player.render (&clip441, atBar, false, outs, 2, kBlock);
+        check (info.audible && info.phase == -1.0f, "stopping fades out during the block and reports phase -1");
+        checkNear (left[0], 0.34, 1.0e-4, "fade-out starts from the current gain");
+        check (left[kBlock - 1] == 0.0f && right[kBlock - 1] == 0.0f, "fade-out reaches silence inside the block");
+
+        clearBlock();
+        info = player.render (&clip441, atBar, false, outs, 2, kBlock);
+        check (! info.audible && left[0] == 0.0f && right[100] == 0.0f,
+               "stopped preview stays silent on later blocks");
+    }
+}
+
 } // namespace
 
 int main()
@@ -1872,6 +2035,7 @@ int main()
     testArrangementMath();
     testArrangement();
     testArrangementDimensions();
+    testPreviewPlayback();
 
     std::cout << "\n" << gChecks << " checks, " << gFailures << " failed\n";
     return gFailures == 0 ? 0 : 1;

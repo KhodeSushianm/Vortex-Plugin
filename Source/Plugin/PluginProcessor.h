@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Core/AudioClip.h"
+#include "Core/PreviewPlayback.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
@@ -8,12 +11,20 @@
 /**
     Vortex - melodic sampler / loop generator (VST3 instrument).
 
-    The processor owns host-facing state (tempo, transport, session settings).
-    All of the actual import/analyse/slice work lives in the offline engine
-    (Core/OfflineEngine.h), which the editor runs on a worker thread.
+    The processor owns host-facing state (tempo, transport, session settings) and
+    the synced in-plugin preview. All import/analyse/slice work lives in the
+    offline engine (Core/OfflineEngine.h), which the editor runs on a worker
+    thread; the editor publishes immutable rendered clips for auditioning.
 
-    Until the synced in-plugin preview arrives in Phase 3 the processor itself
-    is silent: it only reads the host transport/tempo for the editor.
+    Preview handshake (lock-free, allocation-free on the audio thread):
+      - The editor keeps ownership of every published AudioClip and writes the
+        raw pointer first, then a monotonically increasing generation with
+        release ordering (installPreviewClip).
+      - processBlock() reads the generation with acquire ordering, picks up the
+        new pointer when it changed, renders with Core/PreviewPlayback, and
+        echoes the generation back (acknowledged generation) at the end of the
+        block. The editor only frees retired clips whose generation has been
+        acknowledged, so the audio thread never touches freed memory.
 */
 class VortexAudioProcessor : public juce::AudioProcessor
 {
@@ -65,11 +76,38 @@ public:
     bool isHostPlaying() const noexcept { return hostPlaying.load (std::memory_order_relaxed); }
     bool hasHostTempo() const noexcept { return hostHasTempo.load (std::memory_order_relaxed); }
 
+    // ---- Synced preview hosting ----
+    /** Publishes a rendered clip (may be null) owned by the caller until the generation is acknowledged. */
+    void installPreviewClip (const vortex::AudioClip* clip, std::uint64_t generation) noexcept;
+    std::uint64_t getAcknowledgedPreviewGeneration() const noexcept
+    {
+        return previewAckedGeneration.load (std::memory_order_acquire);
+    }
+
+    /** Arms or stops the preview; stopping fades out over ~8 ms while keeping the clip installed. */
+    void setPreviewEnabled (bool shouldPlay) noexcept { previewEnabled.store (shouldPlay, std::memory_order_relaxed); }
+    bool isPreviewEnabled() const noexcept { return previewEnabled.load (std::memory_order_relaxed); }
+    bool isPreviewAudible() const noexcept { return previewAudible.load (std::memory_order_relaxed); }
+    float getPreviewPhase() const noexcept { return previewPhase.load (std::memory_order_relaxed); }
+
 private:
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<double> hostSampleRate { 48000.0 };
     std::atomic<bool> hostPlaying { false };
     std::atomic<bool> hostHasTempo { false };
+
+    // Preview handshake (see class comment).
+    std::atomic<const vortex::AudioClip*> previewIncomingClip { nullptr };
+    std::atomic<std::uint64_t> previewIncomingGeneration { 0 };
+    std::atomic<std::uint64_t> previewAckedGeneration { 0 };
+    std::atomic<bool> previewEnabled { false };
+    std::atomic<bool> previewAudible { false };
+    std::atomic<float> previewPhase { -1.0f };
+
+    // Audio-thread-only preview state.
+    vortex::preview::PreviewPlayer previewPlayer;
+    const vortex::AudioClip* previewActiveClip = nullptr;
+    std::uint64_t previewActiveGeneration = 0;
 
     mutable juce::CriticalSection stateLock;
     SessionState sessionState;
