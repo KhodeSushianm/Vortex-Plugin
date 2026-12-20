@@ -1930,6 +1930,41 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
     setStatus (text, false);
 }
 
+bool VortexAudioProcessorEditor::exportVariationFile (int index)
+{
+    if (! rendered.ok || index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
+        return false;
+
+    const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
+    const auto variation = std::find_if (rendered.variations.begin(), rendered.variations.end(),
+                                         [&targetTitle] (const vortex::arrangement::LoopVariation& item)
+                                         {
+                                             return juce::String (vortex::arrangement::variationStyleName (item.spec.style)) == targetTitle;
+                                         });
+
+    if (variation == rendered.variations.end())
+        return false;
+
+    vortex::io::ExportSettings settings;
+    settings.directory = renderFolder().getFullPathName().toStdString();
+    settings.baseName = baseNameForFile().toStdString();
+    settings.writeSlices = false;
+    settings.variantSuffix = vortex::arrangement::variationStyleKey (variation->spec.style);
+
+    vortex::io::ExportResult result;
+    std::string error;
+    if (! vortex::io::exportLoop (variation->audio, rendered.plan, rendered.analysis.key,
+                                  settings, result, &error))
+    {
+        setStatus ("Could not recover " + targetTitle + " WAV: " + juce::String (error), true);
+        return false;
+    }
+
+    exportedVariations[static_cast<size_t> (index)].file = juce::File (juce::String (result.loopPath));
+    setStatus (targetTitle + " WAV recovered in the Renders folder.", false);
+    return true;
+}
+
 void VortexAudioProcessorEditor::revealExportedLoop()
 {
     if (! lastExportedFile.existsAsFile())
@@ -1959,34 +1994,19 @@ void VortexAudioProcessorEditor::revealExportedVariation (int index)
     if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
         return;
 
-    const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
+    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile()
+        && ! exportVariationFile (index))
+        return;
 
-    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile())
+    const auto& file = exportedVariations[static_cast<size_t> (index)].file;
+    if (! file.existsAsFile())
     {
-        if (! rendered.ok)
-        {
-            setStatus ("This variation is no longer available. Re-slice to create it again.", true);
-            return;
-        }
-
-        exportRenderedLoop();
+        setStatus ("This variation WAV is unavailable. Check Renders folder permissions and free space.", true);
+        return;
     }
 
-    const auto found = std::find_if (exportedVariations.begin(), exportedVariations.end(),
-                                     [&targetTitle] (const ExportedVariation& item)
-                                     {
-                                         return item.title == targetTitle;
-                                     });
-
-    if (found != exportedVariations.end() && found->file.existsAsFile())
-    {
-        found->file.revealToUser();
-        setStatus ("Showing " + found->title + " WAV in the Renders folder.", false);
-    }
-    else
-    {
-        setStatus ("This variation WAV could not be created. Check Renders folder permissions and free space.", true);
-    }
+    file.revealToUser();
+    setStatus ("Showing " + exportedVariations[static_cast<size_t> (index)].title + " WAV in the Renders folder.", false);
 }
 
 void VortexAudioProcessorEditor::clearExportedVariations()
@@ -2058,26 +2078,11 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
     if (index < 0 || static_cast<size_t> (index) >= exportedVariations.size())
         return;
 
-    // The exported WAVs may have been moved or deleted outside the plugin.
-    // The rendered audio is still in memory, so regenerate the files on demand.
-    const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
-
-    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile())
-    {
-        if (! rendered.ok)
-            return;
-
-        exportRenderedLoop();
-
-        const auto found = std::find_if (exportedVariations.begin(), exportedVariations.end(),
-                                         [&targetTitle] (const ExportedVariation& item)
-                                         {
-                                             return item.title == targetTitle;
-                                         });
-        if (found == exportedVariations.end())
-            return;
-        index = static_cast<int> (std::distance (exportedVariations.begin(), found));
-    }
+    // Recover only this variation. Rebuilding the tile collection from
+    // inside its mouse callback would destroy the component mid-event.
+    if (! exportedVariations[static_cast<size_t> (index)].file.existsAsFile()
+        && ! exportVariationFile (index))
+        return;
 
     const auto& file = exportedVariations[static_cast<size_t> (index)].file;
 
