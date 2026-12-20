@@ -1195,7 +1195,8 @@ void VortexAudioProcessorEditor::applyStateToUi()
     {
         loadButton.setTitle (loadTitle);
         loadButton.setDescription (busy ? "Stop the current analysis or render operation." : "Choose an audio sample to analyse.");
-        loadButton.invalidateAccessibilityHandler();
+        if (auto* handler = loadButton.getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (juce::AccessibilityEvent::titleChanged);
     }
     loadButton.setEnabled (true);
     previewButton.setEnabled (hasAnyPreviewClip() && ! busy);
