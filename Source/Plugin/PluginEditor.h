@@ -253,6 +253,7 @@ public:
 
     std::function<void()> onDragStart;
     std::function<void()> onClick;
+    std::function<void()> onKeyboardExport;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -301,6 +302,7 @@ public:
 
     std::function<void()> onDragStart;
     std::function<void()> onClick;
+    std::function<void()> onKeyboardExport;
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -388,6 +390,8 @@ private:
     juce::String seedHex() const;
     juce::String heroCaptionText() const;
     void exportRenderedLoop();
+    void revealExportedLoop();
+    void revealExportedVariation (int index);
     void startExportDrag();
     void clearExportedVariations();
     void rebuildVariationTiles();
