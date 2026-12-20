@@ -10,6 +10,7 @@
 #include "Core/Arrangement.h"
 #include "Core/AudioClip.h"
 #include "Core/LoopRenderer.h"
+#include "Core/PreviewPlayback.h"
 #include "Core/TimeMap.h"
 
 #include <algorithm>
@@ -185,6 +186,31 @@ int main()
     for (const auto& variation : variations)
         variationsMb += clipMegabytes (variation.audio);
 
+    // Audio-thread hot path: how long the preview player takes to fill a full
+    // host block from the rendered loop (the per-block CPU budget).
+    vortex::preview::PreviewPlayer preview;
+    preview.prepare (48000.0);
+
+    vortex::preview::HostTransport transport;
+    transport.playing = true;
+    transport.hasBpm = true;
+    transport.bpm = 120.0;
+    transport.hasPpq = true;
+    transport.ppq = 0.0;
+
+    constexpr int previewBlocks = 2000;
+    constexpr int previewBlockFrames = 512;
+    std::vector<float> blockLeft (static_cast<size_t> (previewBlockFrames), 0.0f);
+    std::vector<float> blockRight (static_cast<size_t> (previewBlockFrames), 0.0f);
+    float* blockOuts[2] { blockLeft.data(), blockRight.data() };
+
+    const auto previewStart = Clock::now();
+
+    for (int block = 0; block < previewBlocks; ++block)
+        preview.render (&rendered.audio, transport, true, blockOuts, 2, previewBlockFrames);
+
+    const auto previewMs = elapsedMs (previewStart);
+
     const auto sourceMb = clipMegabytes (source);
     const auto materialMb = static_cast<double> (plan.sourceFramesNeeded)
                             * static_cast<double> (source.numChannels())
@@ -204,6 +230,9 @@ int main()
     printMetric ("render_ms", renderMs, "ms");
     printMetric ("variations_ms", variationsMs, "ms");
     printMetric ("total_ms", analysisMs + planMs + renderMs + variationsMs, "ms");
+
+    printMetric ("preview_us_per_block", previewMs * 1000.0 / static_cast<double> (previewBlocks), "us");
+    printMetric ("preview_blocks_total_ms", previewMs, "ms");
 
     printMetric ("source_mb", sourceMb, "MB");
     printMetric ("loop_mb", loopMb, "MB");

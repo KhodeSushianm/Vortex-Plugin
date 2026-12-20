@@ -1981,6 +1981,16 @@ void testPreviewPlayback()
         check (! info.audible && info.phase == -1.0f && left[0] == 0.0f && right[kBlock - 1] == 0.0f,
                "disabled preview is silent and reports phase -1");
 
+        // The processor relies on the player to zero the whole block (it no
+        // longer pre-cleans the stereo pair), so every sample must be written.
+        bool fullyZeroed = true;
+
+        for (int i = 0; fullyZeroed && i < kBlock; ++i)
+            fullyZeroed = left[static_cast<size_t> (i)] == 0.0f
+                          && right[static_cast<size_t> (i)] == 0.0f;
+
+        check (fullyZeroed, "disabled preview clears the entire output block");
+
         clearBlock();
         info = player.render (nullptr, freeRun, true, outs, 2, kBlock);
         check (! info.audible && left[100] == 0.0f && right[100] == 0.0f,

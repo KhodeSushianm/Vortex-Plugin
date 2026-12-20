@@ -18,14 +18,28 @@ separate release line.
 - Cancelling a job now reaches the Rubber Band render and variation stages
   through an atomic cancel flag, so a superseded render stops promptly instead
   of running to completion while the next job starts.
+- The audio thread no longer memset the two preview channels twice per block:
+  the preview player already zeroes every channel it renders, so `processBlock`
+  only clears host channels the preview does not write.
+
+### Changed
+
+- The editor's 30 Hz timer now skips the full component-state sync when none of
+  its inputs changed, rebuilds the top-bar tempo/key strings only when the BPM
+  or analysis revision actually changes, and throttles the busy-state top-strip
+  repaint to 15 Hz. An idle tick is now almost free.
+- `onyx::uiFont`/`bodyFont` cache font instances by (size, weight, tracking)
+  instead of re-running the system typeface lookup on every paint.
 
 ### Added
 
 - Lightweight CI baseline benchmark (`VortexBenchmark`) measuring analysis,
   planning, Rubber Band render and six-variation generation time plus estimated
-  audio-buffer memory on a deterministic 2-bar stereo fixture.
-- Regression tests for dot-only/truncated base names and mid-render/mid-variation
-  cancellation.
+  audio-buffer memory, and a preview-player per-block cost so the audio-thread
+  budget is measurable.
+- Regression tests for dot-only/truncated base names, mid-render/mid-variation
+  cancellation, and for the preview player fully clearing the block it is given
+  (the contract the processor now relies on).
 
 ## [1.0.0] - 2026-12-20
 

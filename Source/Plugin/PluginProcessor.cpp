@@ -45,8 +45,18 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
     midiMessages.clear();
 
-    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-        buffer.clear (channel, 0, buffer.getNumSamples());
+    const auto bufferChannelCount = buffer.getNumChannels();
+    const auto bufferNumSamples = buffer.getNumSamples();
+
+    // The preview player zero-fills every channel it renders (up to two) at
+    // the start of each block, so clearing those here would double the memset
+    // on the audio thread for the common stereo case. Hosts that provide more
+    // channels than the preview writes are cleared explicitly instead.
+    constexpr int previewChannels = 2;
+
+    if (bufferChannelCount > previewChannels)
+        for (int channel = previewChannels; channel < bufferChannelCount; ++channel)
+            buffer.clear (channel, 0, bufferNumSamples);
 
     bool playing = false;
     bool haveBpm = false;

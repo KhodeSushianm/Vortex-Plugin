@@ -485,8 +485,12 @@ private:
     int heroPercent = -1;
     float lastPreviewPhase = -2.0f;
     juce::String lastStatusKey;
-    juce::String lastTopBarTempo;
-    juce::String lastTopBarKey;
+
+    // Cheap change-detection caches for the 30 Hz timer readouts.
+    int lastTopBarBpmTenths = -1;
+    int lastTopBarWaveRevision = -1;
+    std::uint64_t lastUiSig = 0;
+    int timerTick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VortexAudioProcessorEditor)
 };

@@ -1294,8 +1294,8 @@ void VortexAudioProcessorEditor::updateReadouts()
     transposeKnob.setValue (session.transposeSemitones);
 
     const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
-    lastTopBarTempo = juce::String (bpm, 1);
-    lastTopBarKey = keyRootText() + "|" + keyUnitText();
+    lastTopBarBpmTenths = juce::roundToInt (bpm * 10.0);
+    lastTopBarWaveRevision = waveRevision;
 
     repaint();
 }
@@ -1311,21 +1311,39 @@ void VortexAudioProcessorEditor::timerCallback()
     reapRetiredJobs();
     reapRetiredPreviews();
 
-    // Host tempo / key readouts.
+    // Host tempo / key readouts. Key text only ever changes when the analysis
+    // or render does, which always bumps waveRevision, so compare cheap integer
+    // values first and only repaint (and rebuild strings) when they change.
     {
         const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
-        const auto tempoText = juce::String (bpm, 1);
-        const auto keyText = keyRootText() + "|" + keyUnitText();
+        const int bpmTenths = juce::roundToInt (bpm * 10.0);
 
-        if (tempoText != lastTopBarTempo || keyText != lastTopBarKey)
+        if (bpmTenths != lastTopBarBpmTenths || waveRevision != lastTopBarWaveRevision)
         {
-            lastTopBarTempo = tempoText;
-            lastTopBarKey = keyText;
+            lastTopBarBpmTenths = bpmTenths;
+            lastTopBarWaveRevision = waveRevision;
             repaint (0, 0, getWidth(), 48);
         }
     }
 
-    applyStateToUi();
+    // The whole component-state sync (kinds, enabled flags, tile loops, several
+    // juce::String builds) only matters when one of its cheap inputs changed;
+    // otherwise skip it so an idle tick is nearly free.
+    const auto state = viewState();
+    const bool busy = job != nullptr;
+
+    const std::uint64_t uiSig = static_cast<std::uint64_t> (static_cast<int> (state))
+                              | (busy ? std::uint64_t { 1 } << 8 : std::uint64_t { 0 })
+                              | (statusWarning ? std::uint64_t { 1 } << 9 : std::uint64_t { 0 })
+                              | (previewOn ? std::uint64_t { 1 } << 10 : std::uint64_t { 0 })
+                              | (static_cast<std::uint64_t> (previewSelection + 2) << 16)
+                              | (static_cast<std::uint64_t> (waveRevision) << 32);
+
+    if (busy || uiSig != lastUiSig)
+    {
+        lastUiSig = uiSig;
+        applyStateToUi();
+    }
 
     if (job != nullptr)
     {
@@ -1337,8 +1355,11 @@ void VortexAudioProcessorEditor::timerCallback()
             repaint (578, 286, 300, 18);
         }
 
-        // LED pulse + progress caption while the engine works.
-        repaint (0, 0, getWidth(), 48);
+        // LED pulse + progress caption while the engine works. The 30 Hz top
+        // strip repaint is throttled to every other tick: the pulse period is
+        // over a second, so 15 Hz is visually identical and halves the paint.
+        if (((++timerTick) & 1) == 0)
+            repaint (0, 0, getWidth(), 48);
     }
     else if (heroPercent != -1)
     {
