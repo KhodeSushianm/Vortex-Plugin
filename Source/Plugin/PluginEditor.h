@@ -422,7 +422,14 @@ private:
     void updatePreviewVisuals();
     void updatePlayheads (float phase);
 
+    juce::File defaultRenderFolder() const;
     juce::File renderFolder() const;
+    void showRenderFolderMenu();
+    void chooseRenderFolder();
+    void setRenderFolder (const juce::File& folder);
+    void applyManualSourceBpm (double bpm);
+    void refreshSourceBpmEditor (bool force = false);
+    void commitSourceBpmEditor();
     juce::String baseNameForFile() const;
     vortex::engine::EngineRequest makeRequest() const;
 
@@ -514,6 +521,8 @@ private:
     VortexKnob transposeKnob { "Transpose", "st", VortexKnob::range (-12, 12) };
     VortexIconButton seedButton { "Shuffle seed", VortexIconButton::Kind::Seed };
     VortexMainRow mainRow;
+    juce::TextEditor sourceBpmEditor;
+    VortexGhostButton renderFolderButton { "Renders" };
     std::vector<std::unique_ptr<VortexResultTile>> variationTiles;
 
     // View state cache (message thread only).

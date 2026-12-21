@@ -2,6 +2,7 @@
 
 #include "Core/Arrangement.h"
 #include "Core/LoopExporter.h"
+#include "Core/TempoMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -362,6 +363,34 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     mainRow.setExplicitFocusOrder (9);
     addAndMakeVisible (mainRow);
 
+    // Manual source tempo override: AUTO by default, or a 20..300 BPM value.
+    sourceBpmEditor.setMultiLine (false);
+    sourceBpmEditor.setReturnKeyStartsNewLine (false);
+    sourceBpmEditor.setSelectAllWhenFocused (true);
+    sourceBpmEditor.setJustification (juce::Justification::centred);
+    sourceBpmEditor.setInputRestrictions (8, "0123456789.AUTOauto ");
+    sourceBpmEditor.setFont (onyx::uiFont (11.0f, true, 0.04f));
+    sourceBpmEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour::fromRGB (20, 22, 26));
+    sourceBpmEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour::fromRGB (43, 48, 56));
+    sourceBpmEditor.setColour (juce::TextEditor::focusedOutlineColourId, onyx::white.withAlpha (0.65f));
+    sourceBpmEditor.setColour (juce::TextEditor::textColourId, onyx::text);
+    sourceBpmEditor.setColour (juce::TextEditor::highlightColourId, onyx::white.withAlpha (0.18f));
+    sourceBpmEditor.setColour (juce::TextEditor::highlightedTextColourId, onyx::white);
+    sourceBpmEditor.onReturnKey = [this] { commitSourceBpmEditor(); };
+    sourceBpmEditor.onFocusLost = [this] { commitSourceBpmEditor(); };
+    sourceBpmEditor.onEscapeKey = [this]
+    {
+        refreshSourceBpmEditor (true);
+        sourceBpmEditor.giveAwayKeyboardFocus();
+    };
+    sourceBpmEditor.setExplicitFocusOrder (16);
+    addAndMakeVisible (sourceBpmEditor);
+
+    renderFolderButton.setExplicitFocusOrder (17);
+    renderFolderButton.setDescription ("Open, choose or reset the folder where rendered WAV files are saved.");
+    renderFolderButton.onClick = [this] { showRenderFolderMenu(); };
+    addAndMakeVisible (renderFolderButton);
+
     // Restore the session (sample path, bars, grid, transpose, seed).
     const auto state = processorRef.getSessionState();
     barsKnob.setValue (state.bars);
@@ -521,6 +550,18 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
 
     const auto keyRoot = keyRootText();
     drawHudItem (g, hudX, "Key", keyRoot, keyUnitText());
+
+    // Manual source tempo (the editable field is a child component).
+    {
+        g.setColour (onyx::lineSoft);
+        g.fillRect (326.0f, 13.0f, 1.0f, 22.0f);
+
+        const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
+        g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.45f));
+        g.setFont (labelFont);
+        g.drawText ("SOURCE BPM", juce::Rectangle<float> (340.0f, 8.0f, 120.0f, 11.0f),
+                    juce::Justification::centredLeft, false);
+    }
 
     // Top-right: LED + status label (the preview button is a child component).
     const auto state = viewState();
@@ -954,7 +995,7 @@ void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
     g.setColour (juce::Colour::fromRGB (105, 111, 121));
     g.setFont (footerFont);
     g.drawText ("SEED " + seedHex() + "  " + onyx::midDot() + "  48 KHZ / 24-BIT WAV + ACID",
-                juce::Rectangle<float> (22.0f, 598.0f, 560.0f, 22.0f),
+                juce::Rectangle<float> (22.0f, 598.0f, 500.0f, 22.0f),
                 juce::Justification::centredLeft, false);
 
     g.drawText ("V" VORTEX_VERSION "  " + onyx::midDot() + "  ONYX",
@@ -997,6 +1038,8 @@ void VortexAudioProcessorEditor::resized()
 
     seedButton.setBounds (seedButtonBounds());
     mainRow.setBounds (22, 312, 536, 56);
+    sourceBpmEditor.setBounds (340, 19, 62, 18);
+    renderFolderButton.setBounds (544, 598, 102, 21);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
@@ -1332,6 +1375,7 @@ void VortexAudioProcessorEditor::updateReadouts()
     lastTopBarBpmTenths = juce::roundToInt (bpm * 10.0);
     lastTopBarWaveRevision = waveRevision;
 
+    refreshSourceBpmEditor();
     repaint();
 }
 
@@ -2043,11 +2087,201 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
     updatePreviewVisuals();
 }
 
-juce::File VortexAudioProcessorEditor::renderFolder() const
+juce::File VortexAudioProcessorEditor::defaultRenderFolder() const
 {
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
         .getChildFile ("Vortex")
         .getChildFile ("Renders");
+}
+
+juce::File VortexAudioProcessorEditor::renderFolder() const
+{
+    const auto state = processorRef.getSessionState();
+
+    if (state.renderFolderPath.isNotEmpty())
+    {
+        const juce::File custom (state.renderFolderPath);
+
+        if (juce::File::isAbsolutePath (state.renderFolderPath))
+            return custom;
+    }
+
+    return defaultRenderFolder();
+}
+
+void VortexAudioProcessorEditor::setRenderFolder (const juce::File& folder)
+{
+    auto state = processorRef.getSessionState();
+    const auto normalized = folder == juce::File() ? juce::String() : folder.getFullPathName();
+
+    if (state.renderFolderPath == normalized)
+        return;
+
+    state.renderFolderPath = normalized;
+    processorRef.setSessionState (state);
+
+    const auto effective = renderFolder();
+    setStatus ("Renders will be saved to " + effective.getFullPathName() + ".", false);
+}
+
+void VortexAudioProcessorEditor::chooseRenderFolder()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose renders folder", renderFolder(), "*");
+
+    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                          [safe] (const juce::FileChooser& fileChooser)
+                          {
+                              if (safe == nullptr)
+                                  return;
+
+                              const auto folder = fileChooser.getResult();
+
+                              if (folder == juce::File() || ! folder.isDirectory())
+                                  return;
+
+                              safe->setRenderFolder (folder);
+                          });
+}
+
+void VortexAudioProcessorEditor::showRenderFolderMenu()
+{
+    juce::PopupMenu menu;
+    const auto current = renderFolder();
+    const bool custom = processorRef.getSessionState().renderFolderPath.isNotEmpty();
+
+    menu.addItem (1, "Open renders folder");
+    menu.addItem (2, "Choose renders folder" + onyx::ellipsis());
+    menu.addItem (3, "Reset to default folder", custom);
+    menu.addSeparator();
+    menu.addItem (4, current.getFullPathName(), false, false);
+
+    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&renderFolderButton),
+                        [safe] (int result)
+                        {
+                            if (safe == nullptr || result == 0)
+                                return;
+
+                            if (result == 1)
+                            {
+                                const auto folder = safe->renderFolder();
+                                folder.createDirectory();
+                                folder.revealToUser();
+                            }
+                            else if (result == 2)
+                            {
+                                safe->chooseRenderFolder();
+                            }
+                            else if (result == 3)
+                            {
+                                safe->setRenderFolder (juce::File());
+                            }
+                        });
+}
+
+void VortexAudioProcessorEditor::applyManualSourceBpm (double bpm)
+{
+    const double normalized = vortex::tempo::isValidSourceBpm (bpm) ? bpm : 0.0;
+    auto state = processorRef.getSessionState();
+
+    if (std::abs (state.manualSourceBpm - normalized) < 1.0e-9)
+        return;
+
+    state.manualSourceBpm = normalized;
+    processorRef.setSessionState (state);
+
+    if (rendered.ok || lastExportedFile.existsAsFile() || ! exportedVariations.empty())
+    {
+        invalidateRender ("Source BPM changed - press SLICE to render the new loop.");
+        return;
+    }
+
+    if (normalized > 0.0)
+        setStatus ("Source tempo set to " + juce::String (normalized, 2) + " BPM.", false);
+    else
+        setStatus ("Source tempo set to automatic.", false);
+}
+
+void VortexAudioProcessorEditor::refreshSourceBpmEditor (bool force)
+{
+    if (! force && sourceBpmEditor.hasKeyboardFocus (true))
+        return;
+
+    const auto state = processorRef.getSessionState();
+    const bool manual = vortex::tempo::isValidSourceBpm (state.manualSourceBpm);
+    auto text = juce::String ("AUTO");
+
+    if (manual)
+    {
+        text = juce::String (state.manualSourceBpm, 2);
+
+        while (text.endsWith ("0"))
+            text = text.dropLastCharacters (1);
+
+        if (text.endsWith ("."))
+            text = text.dropLastCharacters (1);
+    }
+
+    if (sourceBpmEditor.getText() != text)
+        sourceBpmEditor.setText (text, false);
+
+    juce::String description;
+
+    if (manual)
+        description = "Source BPM " + text + " (manual). Type a value from 20 to 300, or AUTO to use the detected tempo.";
+    else if (analysed.ok && analysed.analysis.valid && analysed.analysis.bpm > 0.0)
+        description = "Source BPM automatic (detected " + juce::String (analysed.analysis.bpm, 1)
+                    + "). Type a value from 20 to 300 to override.";
+    else
+        description = "Source BPM automatic. Type a value from 20 to 300 to override.";
+
+    if (sourceBpmEditor.getDescription() != description)
+    {
+        sourceBpmEditor.setDescription (description);
+        sourceBpmEditor.setTitle (description);
+
+        if (auto* handler = sourceBpmEditor.getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (juce::AccessibilityEvent::titleChanged);
+    }
+}
+
+void VortexAudioProcessorEditor::commitSourceBpmEditor()
+{
+    const auto raw = sourceBpmEditor.getText().trim();
+
+    if (raw.isEmpty() || raw.equalsIgnoreCase ("AUTO"))
+    {
+        applyManualSourceBpm (0.0);
+        refreshSourceBpmEditor (true);
+        return;
+    }
+
+    bool numeric = raw.isNotEmpty();
+    int dotCount = 0;
+
+    for (int i = 0; i < raw.length(); ++i)
+    {
+        const auto ch = raw[i];
+        numeric = numeric && ((ch >= '0' && ch <= '9') || ch == '.');
+
+        if (ch == '.')
+            ++dotCount;
+    }
+
+    numeric = numeric && dotCount <= 1;
+    const double parsed = numeric ? raw.getDoubleValue() : 0.0;
+
+    if (! numeric || ! vortex::tempo::isValidSourceBpm (parsed))
+    {
+        setStatus ("Enter a source BPM from 20 to 300, or AUTO to use the detected tempo.", true);
+        refreshSourceBpmEditor (true);
+        return;
+    }
+
+    applyManualSourceBpm (parsed);
+    refreshSourceBpmEditor (true);
 }
 
 juce::String VortexAudioProcessorEditor::baseNameForFile() const
