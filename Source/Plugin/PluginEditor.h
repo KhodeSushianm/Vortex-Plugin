@@ -10,11 +10,13 @@
 
 #include "Adapters/JuceFileDecoder.h"
 #include "Adapters/RubberBandStretcher.h"
+#include "Core/Chops.h"
 #include "Core/OfflineEngine.h"
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/UI/OnyxTheme.h"
 
 class VortexEngineJob;
+class VortexChopsJob;
 
 /** Dark Onyx popup-menu styling. */
 class VortexLookAndFeel : public juce::LookAndFeel_V4
@@ -66,6 +68,10 @@ class VortexGhostButton : public juce::Button,
 public:
     explicit VortexGhostButton (const juce::String& text);
 
+    /** Draws the button as the active segment in a two-tab switch. */
+    void setSelected (bool shouldBeSelected);
+    bool isSelected() const noexcept { return selected; }
+
     void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -82,6 +88,7 @@ private:
 
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    bool selected = false;
     double lastTickMs = 0.0;
 };
 
@@ -342,6 +349,67 @@ private:
 };
 
 /**
+    One numbered chop tile in the 3x2 Chops grid: left-drag reorders, a right
+    click opens Reverse / Pitch / Repeat / Mute / Reset.
+*/
+class VortexChopTile : public juce::Component,
+                       public juce::SettableTooltipClient,
+                       private juce::Timer
+{
+public:
+    VortexChopTile();
+
+    void setContent (int newNumber,
+                     int newSourceSlice,
+                     const juce::String& newDetail,
+                     std::vector<float> newPeaks,
+                     bool newMuted);
+    void setDragState (bool isDragSource, bool isDropTarget);
+    void setInteractive (bool shouldBeInteractive);
+    void setDimmed (bool shouldDim);
+
+    std::function<void (juce::Point<int>)> onContextMenu;
+    std::function<void()> onDragStart;
+    std::function<void (juce::Point<int>)> onDragMove;
+    std::function<void (juce::Point<int>)> onDragEnd;
+    std::function<void (int)> onScroll;
+
+    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    void focusGained (juce::Component::FocusChangeType) override;
+    void focusLost (juce::Component::FocusChangeType) override;
+
+private:
+    void timerCallback() override;
+    void startAnimating();
+
+    int number = 0;
+    int sourceSlice = 0;
+    juce::String detail;
+    std::vector<float> peaks;
+    bool muted = false;
+    bool interactive = true;
+    bool dimmed = false;
+    bool hovered = false;
+    bool pressed = false;
+    bool dragging = false;
+    bool dragSource = false;
+    bool dropTarget = false;
+    float hoverT = 0.0f;
+    float pressT = 0.0f;
+    float dimT = 0.0f;
+    float dragT = 0.0f;
+    double lastTickMs = 0.0;
+};
+
+/**
     Phase 3b editor - "Onyx" 900x620 redesign + synced in-plugin preview.
 
     Import a melodic sample, read the analysis, slice it into a tempo-matched
@@ -375,12 +443,16 @@ private:
     void timerCallback() override;
 
     void chooseSample();
-    void beginLoad (const juce::File& file);
+    void beginLoad (const juce::File& file, bool preserveChops = false);
     void beginSlice();
+    void beginRenderChops();
     void onJobFinished (vortex::engine::EngineResult result, bool wasRender, std::uint64_t jobId);
+    void onChopsFinished (vortex::AudioClip audio, const juce::String& error, std::uint64_t jobId);
     void cancelJob();
     void cancelJobFromUi();
+    void cancelChopsJob();
     void reapRetiredJobs();
+    void reapRetiredChopsJobs();
     void invalidateRender (const juce::String& reason);
     double effectiveTargetBpm() const;
 
@@ -405,6 +477,26 @@ private:
     void clearExportedVariations();
     void rebuildVariationTiles();
     void startVariationDrag (int index);
+
+    // Chops mode
+    void setChopsMode (bool enabled);
+    void syncChopsFromRender();
+    void rebuildChopPeaks();
+    void resetChopEdits();
+    void clearChopsFinalOutput();
+    bool writeChopsFinalFile (std::string* error = nullptr);
+    bool ensureChopsFinalFile();
+    void updateChopTiles();
+    void paintChopsPager (juce::Graphics&) const;
+    int chopPageCount() const;
+    void setChopPage (int page);
+    void turnChopPage (int delta);
+    int chopSlotAtScreen (juce::Point<int> screenPos) const;
+    void beginChopDrag (int slot);
+    void updateChopDrag (int slot, juce::Point<int> screenPos);
+    void endChopDrag (int slot, juce::Point<int> screenPos);
+    void showChopMenu (int slot, juce::Point<int> screenPos);
+    void commitChopEdit (int slot, const vortex::chops::ChopEdit& edit, const juce::String& status);
 
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
@@ -459,6 +551,10 @@ private:
     std::vector<std::unique_ptr<VortexEngineJob>> retiredJobs; // cancelled, still winding down
     std::uint64_t nextJobId = 0;
     std::uint64_t activeJobId = 0;
+    std::unique_ptr<VortexChopsJob> chopsJob;
+    std::vector<std::unique_ptr<VortexChopsJob>> retiredChopsJobs;
+    std::uint64_t nextChopsJobId = 0;
+    std::uint64_t activeChopsJobId = 0;
     std::unique_ptr<juce::FileChooser> chooser;
 
     vortex::engine::EngineResult analysed;   // source + analysis, no loop yet
@@ -496,9 +592,25 @@ private:
 
     std::vector<ExportedVariation> exportedVariations;
     std::shared_ptr<const vortex::AudioClip> mainPreviewClip;
+    std::shared_ptr<const vortex::AudioClip> chopsFinalClip;
     std::shared_ptr<const vortex::AudioClip> sourcePreviewClip;
     std::vector<float> sourceWavePeaks;
     std::vector<float> renderedWavePeaks;
+    std::vector<float> renderedMainRowPeaks;
+    std::vector<float> chopsFinalPeaks;
+
+    // Chops state (message thread only).
+    bool chopsMode = false;
+    bool chopsRendering = false;
+    bool chopsOutputReady = false;
+    int chopsPage = 0;
+    int chopDragSource = -1;
+    int chopDragTarget = -1;
+    int chopUiRevision = 0;
+    int lastChopUiRevision = -1;
+    std::vector<vortex::chops::ChopEdit> chopEdits;
+    std::vector<std::vector<float>> chopPeaks;
+    juce::File chopsFinalFile;
 
     // Preview ownership: the editor keeps every clip alive until the audio
     // thread has acknowledged a generation that no longer references it.
@@ -530,7 +642,12 @@ private:
     VortexMainRow mainRow;
     juce::TextEditor sourceBpmEditor;
     VortexGhostButton renderFolderButton { "Renders" };
+    VortexGhostButton variationsTab { "Variations" };
+    VortexGhostButton chopsTab { "Chops" };
+    VortexGhostButton chopPrevButton { "Prev" };
+    VortexGhostButton chopNextButton { "Next" };
     std::vector<std::unique_ptr<VortexResultTile>> variationTiles;
+    std::vector<std::unique_ptr<VortexChopTile>> chopTiles;
 
     // View state cache (message thread only).
     ViewState currentState = ViewState::Empty;

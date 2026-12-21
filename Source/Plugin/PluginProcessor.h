@@ -1,12 +1,14 @@
 #pragma once
 
 #include "Core/AudioClip.h"
+#include "Core/Chops.h"
 #include "Core/PreviewPlayback.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
 #include <cstdint>
+#include <vector>
 
 /**
     Vortex - melodic sampler / loop generator (VST3 instrument).
@@ -66,6 +68,16 @@ public:
         int variationStyle = 0;       // 0 = all styles, 1..6 = a specific style
         std::uint32_t variationSeed = 1;
         juce::String renderFolderPath; // empty = Documents/Vortex/Renders
+
+        // Chops mode: the switch state plus the edited chop list. The signature
+        // ties edits to the plan that produced them so a stale list is reset.
+        bool chopsMode = false;
+        std::vector<vortex::chops::ChopEdit> chopEdits;
+        int chopBars = 0;
+        int chopSlicesPerBar = 0;
+        int chopTransposeSemitones = 0;
+        double chopSourceBpm = 0.0;
+        double chopTargetBpm = 0.0;
     };
 
     SessionState getSessionState() const;
