@@ -6,6 +6,7 @@
 #include "Core/Analysis/AudioAnalyzer.h"
 #include "Core/Arrangement.h"
 #include "Core/AudioClip.h"
+#include "Core/Chops.h"
 #include "Core/Dsp/Fft.h"
 #include "Core/LoopExporter.h"
 #include "Core/LoopRenderer.h"
@@ -1954,6 +1955,271 @@ void testArrangementDimensions()
     check (allFinite, "every variation contains finite samples across the matrix");
 }
 
+void testChops()
+{
+    section ("Chops");
+
+    using namespace vortex;
+
+    loop::LoopSettings settings;
+    settings.bars = 4;
+    settings.slicesPerBar = 8;
+    settings.targetBpm = 120.0;
+    settings.quantizeSlices = false;
+
+    constexpr double sr = 48000.0;
+    constexpr int64_t sliceFrames = 12000;
+    constexpr int sliceCount = 32;
+    const auto material = makeSliceTones (sr, sliceCount, sliceFrames);
+    const auto plan = loop::makeLoopPlan (material, 120.0, settings);
+    check (plan.valid && plan.loopFrames == 384000, "chops fixture plan is valid", plan.error);
+
+    LinearResampleStretcher linearStretcher;
+    loop::RenderedLoop rendered;
+    std::string error;
+    check (loop::renderLoop (material, plan, linearStretcher, {}, rendered, &error), "chops fixture renders", error);
+    const auto& base = rendered.audio;
+
+    const auto defaults = chops::defaultChops (plan);
+    check (static_cast<int> (defaults.size()) == plan.sliceCount, "default chops contain every slice once");
+    check (chops::validateChops (plan, defaults), "default chops validate");
+
+    chops::ChopsRequest clean;
+    clean.spliceFadeMs = 0.0;
+    clean.removeDc = false;
+    clean.normalize = false;
+
+    AudioClip output;
+    check (chops::renderChops (base, plan, clean, linearStretcher, output, &error), "default chops render", error);
+    check (sameSamples (output, base), "unedited chops reproduce the rendered loop exactly");
+    check (output.numFrames() == plan.loopFrames && output.numChannels() == base.numChannels(),
+           "chop render keeps exact loop length and channel count");
+
+    // Reorder: slot 0 takes the slice originally at 3, slot 1 takes slice 1.
+    {
+        auto edits = defaults;
+        std::swap (edits[0], edits[3]);
+        clean.edits = edits;
+        AudioClip reordered;
+        check (chops::renderChops (base, plan, clean, linearStretcher, reordered, &error),
+               "reordered chops render", error);
+        const auto slice0 = loop::extractSlice (base, plan, 3);
+        const auto slice3 = loop::extractSlice (base, plan, 0);
+        const auto out0 = loop::extractSlice (reordered, plan, 0);
+        const auto out3 = loop::extractSlice (reordered, plan, 3);
+        check (sameSamples (out0, slice0) && sameSamples (out3, slice3),
+               "reordering swaps the rendered material between slots");
+        check (reordered.numFrames() == plan.loopFrames, "reordered chops keep the exact loop length");
+    }
+
+    // Reverse.
+    {
+        auto edits = defaults;
+        edits[2].reverse = true;
+        clean.edits = edits;
+        AudioClip reversedLoop;
+        check (chops::renderChops (base, plan, clean, linearStretcher, reversedLoop, &error),
+               "reversed chop renders", error);
+        auto expected = loop::extractSlice (base, plan, 2);
+        for (auto& channel : expected.chans)
+            std::reverse (channel.begin(), channel.end());
+        check (sameSamples (loop::extractSlice (reversedLoop, plan, 2), expected),
+               "reverse plays the selected slice backwards inside its slot");
+        check (sameSamples (loop::extractSlice (reversedLoop, plan, 1), loop::extractSlice (base, plan, 1)),
+               "reverse leaves neighbouring chops untouched");
+    }
+
+    // Mute.
+    {
+        auto edits = defaults;
+        edits[1].muted = true;
+        clean.edits = edits;
+        AudioClip mutedLoop;
+        check (chops::renderChops (base, plan, clean, linearStretcher, mutedLoop, &error),
+               "muted chop renders", error);
+        check (isSilent (loop::extractSlice (mutedLoop, plan, 1), 0.0f), "muted chop is exactly silent");
+        check (sameSamples (loop::extractSlice (mutedLoop, plan, 0), loop::extractSlice (base, plan, 0)),
+               "muting one chop leaves others intact");
+    }
+
+    // Repeat x2, x3, x4 all keep the slot length and reuse the chopped prefix.
+    {
+        bool repeatsOk = true;
+
+        for (const int repeat : { 2, 3, 4 })
+        {
+            auto edits = defaults;
+            edits[4].repeat = repeat;
+            clean.edits = edits;
+            AudioClip repeated;
+            std::string repeatError;
+
+            if (! chops::renderChops (base, plan, clean, linearStretcher, repeated, &repeatError))
+            {
+                repeatsOk = false;
+                break;
+            }
+
+            const auto start = plan.sliceMarkers[4];
+            const auto length = plan.sliceMarkers[5] - start;
+            const auto source = loop::extractSlice (base, plan, 4);
+
+            for (int r = 0; r < repeat && repeatsOk; ++r)
+            {
+                const auto segStart = start + (length * r) / repeat;
+                const auto segEnd = start + (length * (r + 1)) / repeat;
+
+                for (auto f = segStart; f < segEnd && repeatsOk; f += 97)
+                    repeatsOk = std::abs (repeated.sample (0, f) - source.sample (0, f - segStart)) < 1.0e-7f;
+            }
+        }
+
+        check (repeatsOk, "repeat x2/x3/x4 copies the chop prefix into the same slot length");
+    }
+
+    // Pitch + cache: the fake stretcher records calls and keeps the slot length.
+    {
+        struct RecordingPitchStretcher final : IStretcher
+        {
+            int calls = 0;
+            std::vector<StretchSettings> seen;
+
+            bool stretch (const AudioClip& input, const StretchSettings& stretchSettings,
+                          AudioClip& stretched, std::string* stretchError,
+                          const std::atomic<bool>* cancel) override
+            {
+                if (cancel != nullptr && cancel->load())
+                {
+                    if (stretchError != nullptr)
+                        *stretchError = "cancelled";
+
+                    return false;
+                }
+
+                ++calls;
+                seen.push_back (stretchSettings);
+                stretched = input;
+                applyGain (stretched, 0.5f);
+                return true;
+            }
+        };
+
+        RecordingPitchStretcher pitchStretcher;
+        auto edits = defaults;
+        edits[5].pitchSemitones = 7;
+        edits[5].repeat = 3;
+        edits[7].pitchSemitones = 7;
+        clean.edits = edits;
+
+        AudioClip pitched;
+        check (chops::renderChops (base, plan, clean, pitchStretcher, pitched, &error),
+               "pitched chops render", error);
+        check (pitchStretcher.calls == 2,
+               "pitch cache stretches once per edited slice, not once per repeat",
+               "calls " + std::to_string (pitchStretcher.calls));
+        check (! pitchStretcher.seen.empty()
+                   && std::abs (pitchStretcher.seen.front().timeRatio - 1.0) < 1.0e-12
+                   && std::abs (pitchStretcher.seen.front().pitchScale - tempo::pitchScaleForSemitones (7.0)) < 1.0e-12,
+               "pitch edits keep timeRatio 1.0 and apply the semitone pitch scale");
+        check (pitched.numFrames() == plan.loopFrames, "pitched chops keep the exact loop length");
+        const auto pitchedStart = plan.sliceMarkers[5];
+        const auto pitchedSource = loop::extractSlice (base, plan, 5);
+        bool pitchedSamplesOk = true;
+        const auto pitchedLength = plan.sliceMarkers[6] - pitchedStart;
+        const auto segmentLength = pitchedLength / edits[5].repeat;
+
+        for (int64_t i = 0; i < segmentLength; i += 37)
+        {
+            const auto expected = 0.5f * pitchedSource.sample (0, i);
+            pitchedSamplesOk = pitchedSamplesOk
+                && std::abs (pitched.sample (0, pitchedStart + i) - expected) < 1.0e-6f;
+
+            for (int r = 1; r < edits[5].repeat; ++r)
+                pitchedSamplesOk = pitchedSamplesOk
+                    && std::abs (pitched.sample (0, pitchedStart + segmentLength * r + i) - expected) < 1.0e-6f;
+        }
+
+        check (pitchedSamplesOk, "pitched chop uses the stretched audio at the original slot length");
+        check (std::abs (pitchStretcher.seen.front().pitchScale - std::pow (2.0, 7.0 / 12.0)) < 1.0e-12,
+               "pitch scale uses 2^(semitones/12)");
+    }
+
+    // Splice fades + normalisation on a flat-step loop so the boundary is clear.
+    {
+        AudioClip steps = AudioClip::silent (1, plan.loopFrames, sr);
+
+        for (int slice = 0; slice < plan.sliceCount; ++slice)
+            std::fill_n (steps.getWrite (0) + plan.sliceMarkers[static_cast<size_t> (slice)],
+                         plan.sliceMarkers[static_cast<size_t> (slice + 1)] - plan.sliceMarkers[static_cast<size_t> (slice)],
+                         static_cast<float> (0.05 + 0.02 * static_cast<double> (slice)));
+
+        chops::ChopsRequest faded;
+        faded.spliceFadeMs = 3.0;
+        faded.normalize = true;
+        faded.targetPeak = 0.891f;
+        AudioClip fadedOutput;
+        check (chops::renderChops (steps, plan, faded, linearStretcher, fadedOutput, &error),
+               "normalised chops with splice fades render", error);
+        check (std::abs (clipPeak (fadedOutput) - faded.targetPeak) <= 0.001f,
+               "chop render is normalised to -1 dBFS");
+        const auto marker = plan.sliceMarkers[4];
+
+        chops::ChopsRequest noFade = faded;
+        noFade.spliceFadeMs = 0.0;
+        noFade.normalize = false;
+        AudioClip plainSteps;
+        check (chops::renderChops (steps, plan, noFade, linearStretcher, plainSteps, &error),
+               "unfaded step chops render", error);
+        check (std::abs (fadedOutput.sample (0, marker - 1)) < std::abs (plainSteps.sample (0, marker - 1)) * 0.25f
+                   && std::abs (fadedOutput.sample (0, marker)) < std::abs (plainSteps.sample (0, marker)) * 0.25f,
+               "splice fade attenuates samples on both sides of a slot join");
+        check (std::abs (fadedOutput.sample (0, 0)) < 0.01f
+                   && std::abs (fadedOutput.sample (0, plan.loopFrames - 1)) < 0.01f,
+               "chop loop edges fade to silence");
+    }
+
+    // Validation and cancellation.
+    {
+        auto bad = defaults;
+        bad.pop_back();
+        std::string validationError;
+        check (! chops::validateChops (plan, bad, &validationError)
+                   && validationError.find ("exactly once") != std::string::npos,
+               "incomplete chop list is rejected");
+        bad = defaults;
+        bad[1].sliceIndex = bad[0].sliceIndex;
+        check (! chops::validateChops (plan, bad), "duplicate chop slice is rejected");
+        bad = defaults;
+        bad[0].pitchSemitones = 13;
+        check (! chops::validateChops (plan, bad), "pitch above +12 is rejected");
+        bad = defaults;
+        bad[0].pitchSemitones = -13;
+        check (! chops::validateChops (plan, bad), "pitch below -12 is rejected");
+        bad = defaults;
+        bad[0].repeat = 5;
+        check (! chops::validateChops (plan, bad), "repeat above x4 is rejected");
+        bad = defaults;
+        bad[0].repeat = 0;
+        check (! chops::validateChops (plan, bad), "repeat below 1 is rejected");
+
+        bad = defaults;
+        bad[0].pitchSemitones = 99;
+        clean.edits = bad;
+        AudioClip rejected;
+        check (! chops::renderChops (base, plan, clean, linearStretcher, rejected, &error),
+               "render rejects invalid chop edits");
+        check (rejected.isEmpty(), "failed chop validation leaves output empty");
+
+        clean.edits = defaults;
+        std::atomic<bool> cancelFlag { true };
+        AudioClip cancelled;
+        error.clear();
+        check (! chops::renderChops (base, plan, clean, linearStretcher, cancelled, &error, &cancelFlag)
+                   && error == "cancelled" && cancelled.isEmpty(),
+               "cancelled chop render returns no partial audio");
+    }
+}
+
 void testPreviewPlayback()
 {
     section ("PreviewPlayback");
@@ -2178,6 +2444,7 @@ int main()
     testArrangementMath();
     testArrangement();
     testArrangementDimensions();
+    testChops();
     testPreviewPlayback();
 
     std::cout << "\n" << gChecks << " checks, " << gFailures << " failed\n";

@@ -49,6 +49,7 @@ add_library(VortexCore STATIC
     Source/Core/LoopRenderer.cpp
     Source/Core/PreviewPlayback.cpp
     Source/Core/Arrangement.cpp
+    Source/Core/Chops.cpp
     Source/Core/LoopExporter.cpp
     Source/Core/OfflineEngine.cpp
     Source/Core/Dsp/Fft.cpp
