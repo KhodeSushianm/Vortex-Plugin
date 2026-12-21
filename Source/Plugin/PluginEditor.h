@@ -87,6 +87,7 @@ private:
 
 /** Floating pill inside the waveform well: auditions the raw input sample. */
 class VortexInputButton : public juce::Component,
+                          public juce::SettableTooltipClient,
                           private juce::Timer
 {
 public:
@@ -120,6 +121,7 @@ private:
 
 /** Onyx rotary knob: drag to rotate, wheel = step, double-click = reset. */
 class VortexKnob : public juce::Component,
+                   public juce::SettableTooltipClient,
                    private juce::Timer
 {
 public:
@@ -172,6 +174,7 @@ private:
 
 /** The 208x208 hero block: progress ring + 166px silver SLICE / RE-SLICE disc. */
 class VortexHeroButton : public juce::Component,
+                         public juce::SettableTooltipClient,
                          private juce::Timer
 {
 public:
@@ -242,6 +245,7 @@ private:
 
 /** Main loop row: click to preview/stop, drag (>3px) to export into FL Studio. */
 class VortexMainRow : public juce::Component,
+                      public juce::SettableTooltipClient,
                       private juce::Timer
 {
 public:
@@ -291,6 +295,7 @@ private:
 
 /** Variation tile: click to preview/stop, drag (>3px) to export into FL Studio. */
 class VortexResultTile : public juce::Component,
+                         public juce::SettableTooltipClient,
                          private juce::Timer
 {
 public:
@@ -409,6 +414,7 @@ private:
     void onInputClicked();
 
     // Synced preview
+    static constexpr int noSelection = -3;
     static constexpr int sourceSelection = -2;
     std::shared_ptr<const vortex::AudioClip> previewClipForSelection (int selection) const;
     bool hasAnyPreviewClip() const;
@@ -505,11 +511,12 @@ private:
         std::shared_ptr<const vortex::AudioClip> clip;
     };
     std::vector<RetiredPreview> retiredPreviews;
-    int previewSelection = -1;   // -2 = input source, -1 = main loop, >= 0 = variation index
+    int previewSelection = noSelection; // -3 = none, -2 = input source, -1 = main loop, >= 0 = variation index
     bool previewOn = false;
     int previewSwitchToken = 0;
 
     VortexLookAndFeel lookAndFeel;
+    std::unique_ptr<juce::TooltipWindow> tooltipWindow;
 
     VortexWaveView waveView;
     VortexInputButton inputButton;

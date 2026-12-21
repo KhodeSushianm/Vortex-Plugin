@@ -431,6 +431,7 @@ VortexInputButton::VortexInputButton()
     setWantsKeyboardFocus (true);
     setTitle ("Audition input sample");
     setDescription ("Play or stop the original imported sample.");
+    setTooltip ("Audition the original input sample (click or press Enter/Space).");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -615,6 +616,7 @@ VortexKnob::VortexKnob (juce::String labelText, juce::String suffixText, std::ve
     setWantsKeyboardFocus (true);
     setTitle (label);
     setDescription ("Adjust " + label + ". Use arrow keys to change the value, Home and End for limits, and R to reset.");
+    setTooltip (label + ": drag or scroll to adjust, double-click to reset.");
 }
 
 void VortexKnob::setValue (int newValue)
@@ -1142,6 +1144,7 @@ VortexHeroButton::VortexHeroButton()
     setWantsKeyboardFocus (true);
     setTitle ("Slice");
     setDescription ("Render the loop after a sample has been analysed.");
+    setTooltip ("Slice the analysed sample into a loop and six variations.");
 }
 
 void VortexHeroButton::setContent (const juce::String& labelText, const juce::String& subText)
@@ -1174,6 +1177,14 @@ void VortexHeroButton::setLook (Look newLook)
 
     setMouseCursor ((look == Look::Active || look == Look::Pulse) ? juce::MouseCursor::PointingHandCursor
                                                                   : juce::MouseCursor::NormalCursor);
+
+    switch (look)
+    {
+        case Look::Disabled:  setTooltip ("Load a melodic sample to enable slicing."); break;
+        case Look::Rendering: setTooltip ("Rendering the loop and six variations..."); break;
+        case Look::Pulse:     setTooltip ("Settings changed - press to re-slice."); break;
+        case Look::Active:    setTooltip ("Slice the analysed sample into a loop and six variations."); break;
+    }
 
     if (! isShowing())
         progressShown = progress;
@@ -1687,6 +1698,7 @@ VortexMainRow::VortexMainRow()
     setWantsKeyboardFocus (true);
     setTitle ("Main loop");
     setDescription ("Audition the rendered main loop with Enter or Space. Press E to reveal the rendered WAV in your file manager.");
+    setTooltip ("Main loop: click to audition or pause, drag into FL Studio, press E to reveal the WAV.");
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
@@ -1710,6 +1722,7 @@ void VortexMainRow::setTexts (const juce::String& newTitle, const juce::String& 
     subtitle = upperSub;
     setTitle (newTitle);
     setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
+    setTooltip (newTitle + ": click to audition or pause, drag into FL Studio, press E to reveal the WAV.");
     notifyAccessibleTitleChanged (*this);
     repaint();
 }
@@ -1829,7 +1842,13 @@ void VortexMainRow::mouseDrag (const juce::MouseEvent& e)
     if (onDragStart != nullptr)
         onDragStart();
 
+    // An external drag can swallow mouse exit/up events; reconcile the hover
+    // and pressed visuals with the real pointer position when it returns.
     dragStarted = false;
+    pressed = false;
+    hovered = interactive && isMouseOver (true);
+    startAnimating();
+    repaint();
 }
 
 void VortexMainRow::mouseUp (const juce::MouseEvent& e)
@@ -1936,27 +1955,29 @@ void VortexMainRow::paint (juce::Graphics& g)
                                             juce::PathStrokeType::rounded));
     }
 
-    // Title + sub-label.
-    const float textX = iconCircle.getRight() + 12.0f;
-    const auto titleFont = onyx::uiFont (12.5f, true, 0.10f);
-    const auto subFont = onyx::uiFont (9.5f, false, 0.08f);
-    const float textW = std::max (onyx::textWidth (titleFont, title), onyx::textWidth (subFont, subtitle));
-
-    g.setColour (onyx::text);
-    g.setFont (titleFont);
-    g.drawText (title, juce::Rectangle<float> (textX, cy - 16.0f, textW + 10.0f, 16.0f),
-                juce::Justification::centredLeft, false);
-
-    g.setColour (onyx::muted);
-    g.setFont (subFont);
-    g.drawText (subtitle, juce::Rectangle<float> (textX, cy + 2.0f, textW + 10.0f, 13.0f),
-                juce::Justification::centredLeft, false);
-
-    // Tag on the right.
+    // Tag on the right (measured first so long titles can never run under it).
     const auto tagFont = onyx::uiFont (9.0f, true, 0.10f);
     const juce::String tagText = "WAV 24-BIT";
     const float tagTextW = onyx::textWidth (tagFont, tagText);
     const juce::Rectangle<float> tag (body.getRight() - 13.0f - (tagTextW + 18.0f), cy - 10.0f, tagTextW + 18.0f, 20.0f);
+
+    // Title + sub-label, fitted to the space left of the tag.
+    const float textX = iconCircle.getRight() + 12.0f;
+    const auto titleFont = onyx::uiFont (12.5f, true, 0.10f);
+    const auto subFont = onyx::uiFont (9.5f, false, 0.08f);
+    const float maxTextW = std::max (0.0f, tag.getX() - 12.0f - textX);
+    const float textW = std::min (maxTextW,
+                                  std::max (onyx::textWidth (titleFont, title), onyx::textWidth (subFont, subtitle)));
+
+    g.setColour (onyx::text);
+    g.setFont (titleFont);
+    g.drawText (title, juce::Rectangle<float> (textX, cy - 16.0f, textW, 16.0f),
+                juce::Justification::centredLeft, true);
+
+    g.setColour (onyx::muted);
+    g.setFont (subFont);
+    g.drawText (subtitle, juce::Rectangle<float> (textX, cy + 2.0f, textW, 13.0f),
+                juce::Justification::centredLeft, true);
 
     g.setColour (juce::Colour::fromRGB (42, 46, 53));
     g.drawRoundedRectangle (tag.reduced (0.5f), 9.0f, 1.0f);
@@ -2008,6 +2029,7 @@ VortexResultTile::VortexResultTile()
     setWantsKeyboardFocus (true);
     setTitle ("Loop variation");
     setDescription ("Audition this variation with Enter or Space. Press E to reveal this variation WAV in your file manager.");
+    setTooltip ("Variation: click to audition or pause, drag into FL Studio, press E to reveal the WAV.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -2021,6 +2043,7 @@ void VortexResultTile::setContent (const juce::String& newTitle,
     playhead = -1.0f;
     setTitle (newTitle);
     setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
+    setTooltip (newTitle + ": click to audition or pause, drag into FL Studio, press E to reveal the WAV.");
     notifyAccessibleTitleChanged (*this);
     repaint();
 }
@@ -2143,7 +2166,13 @@ void VortexResultTile::mouseDrag (const juce::MouseEvent& e)
     if (onDragStart != nullptr)
         onDragStart();
 
+    // An external drag can swallow mouse exit/up events; reconcile the hover
+    // and pressed visuals with the real pointer position when it returns.
     dragStarted = false;
+    pressed = false;
+    hovered = interactive && isMouseOver (true);
+    startAnimating();
+    repaint();
 }
 
 void VortexResultTile::mouseUp (const juce::MouseEvent& e)
