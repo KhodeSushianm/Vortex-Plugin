@@ -1,5 +1,6 @@
 #include "Core/OfflineEngine.h"
 #include "Core/LoopRenderer.h"
+#include "Core/TempoMath.h"
 
 #include <algorithm>
 #include <chrono>
@@ -55,7 +56,7 @@ OfflineEngine::OfflineEngine (IAudioDecoder& decoder, IStretcher& stretcher)
 
 double OfflineEngine::resolveSourceBpm (const analysis::AnalysisResult& analysis, double manualBpm)
 {
-    if (manualBpm > 0.0 && std::isfinite (manualBpm))
+    if (tempo::isValidSourceBpm (manualBpm))
         return manualBpm;
 
     if (analysis.valid && analysis.bpm > 0.0)

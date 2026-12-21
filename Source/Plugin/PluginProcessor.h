@@ -65,6 +65,7 @@ public:
         int transposeSemitones = 0;   // -24..+24
         int variationStyle = 0;       // 0 = all styles, 1..6 = a specific style
         std::uint32_t variationSeed = 1;
+        juce::String renderFolderPath; // empty = Documents/Vortex/Renders
     };
 
     SessionState getSessionState() const;

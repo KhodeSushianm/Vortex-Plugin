@@ -26,6 +26,7 @@
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1123,6 +1124,21 @@ void testEngine()
 
     if (overridden.ok)
         checkNear (overridden.plan.sourceBpm, 100.0, 1.0e-9, "manual BPM overrides detection");
+
+    // Out-of-range manual tempos are rejected by the shared BPM guard and the
+    // detected tempo wins; the UI and session loader use the same predicate.
+    check (vortex::tempo::isValidSourceBpm (20.0) && vortex::tempo::isValidSourceBpm (300.0)
+               && ! vortex::tempo::isValidSourceBpm (19.99) && ! vortex::tempo::isValidSourceBpm (300.01)
+               && ! vortex::tempo::isValidSourceBpm (0.0) && ! vortex::tempo::isValidSourceBpm (-120.0)
+               && ! vortex::tempo::isValidSourceBpm (std::numeric_limits<double>::quiet_NaN())
+               && ! vortex::tempo::isValidSourceBpm (std::numeric_limits<double>::infinity()),
+           "manual source BPM range guard accepts only 20..300");
+    checkNear (vortex::engine::OfflineEngine::resolveSourceBpm (overridden.analysis, 400.0),
+               overridden.analysis.bpm, 1.0e-9,
+               "out-of-range manual BPM falls back to the detected tempo");
+    checkNear (vortex::engine::OfflineEngine::resolveSourceBpm (overridden.analysis, 0.0),
+               overridden.analysis.bpm, 1.0e-9,
+               "zero manual BPM keeps automatic detection");
 
     // Cancellation is observed between stages.
     std::atomic<bool> cancel { true };

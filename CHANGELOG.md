@@ -33,6 +33,18 @@ separate release line.
 
 ### Added
 
+- Manual source-tempo override in the top bar (`SOURCE BPM`): type any value
+  from 20 to 300 BPM, or `AUTO`/empty to use the detected tempo. The value is
+  persisted in the session and invalidates a rendered loop so it is re-sliced
+  at the corrected stretch ratio. Out-of-range or malformed entries are
+  rejected with an explanatory notice instead of being stored.
+- Configurable renders folder: the new `RENDERS` button in the footer can open
+  the folder, choose a custom location, or reset to the default
+  `Documents/Vortex/Renders`. The chosen absolute path is persisted in the
+  session (backward-compatible `VortexState` attribute; existing projects
+  without it keep the default folder) and is used for all subsequent exports.
+- Regression checks for the 20–300 BPM source-tempo guard and automatic
+  fallback when a stored manual tempo is out of range.
 - Lightweight CI baseline benchmark (`VortexBenchmark`) measuring analysis,
   planning, Rubber Band render and six-variation generation time plus estimated
   audio-buffer memory, and a preview-player per-block cost so the audio-thread

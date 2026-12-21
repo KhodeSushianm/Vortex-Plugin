@@ -42,6 +42,12 @@ inline double stretchRatioForTempos (double sourceBpm, double targetBpm) noexcep
     return sourceBpm / targetBpm;
 }
 
+/** Manual source-tempo overrides live in the same 20..300 BPM window as the host. */
+inline bool isValidSourceBpm (double bpm) noexcept
+{
+    return std::isfinite (bpm) && bpm >= 20.0 && bpm <= 300.0;
+}
+
 /** Pitch scale factor for a transposition in semitones. */
 inline double pitchScaleForSemitones (double semitones) noexcept
 {

@@ -1,5 +1,6 @@
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/PluginEditor.h"
+#include "Core/TempoMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -177,6 +178,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("transposeSemitones", state.transposeSemitones);
     xml.setAttribute ("variationStyle", state.variationStyle);
     xml.setAttribute ("variationSeed", static_cast<int> (state.variationSeed));
+    xml.setAttribute ("renderFolderPath", state.renderFolderPath);
     copyXmlToBinary (xml, destData);
 }
 
@@ -202,12 +204,16 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                              ? savedSlices
                              : 8;
 
-    state.manualSourceBpm = juce::jlimit (0.0, 300.0, xml->getDoubleAttribute ("manualSourceBpm", 0.0));
+    const double savedManualBpm = xml->getDoubleAttribute ("manualSourceBpm", 0.0);
+    state.manualSourceBpm = vortex::tempo::isValidSourceBpm (savedManualBpm) ? savedManualBpm : 0.0;
     state.transposeSemitones = juce::jlimit (-24, 24, xml->getIntAttribute ("transposeSemitones", 0));
     state.variationStyle = juce::jlimit (0, 6, xml->getIntAttribute ("variationStyle", 0));
 
     const int savedSeed = xml->getIntAttribute ("variationSeed", 1);
     state.variationSeed = savedSeed <= 0 ? 1u : static_cast<std::uint32_t> (savedSeed);
+
+    const juce::File savedFolder (xml->getStringAttribute ("renderFolderPath"));
+    state.renderFolderPath = savedFolder.isAbsolutePath() ? savedFolder.getFullPathName() : juce::String();
 
     setSessionState (state);
 }
