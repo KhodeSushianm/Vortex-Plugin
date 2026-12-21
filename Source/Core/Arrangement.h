@@ -123,6 +123,12 @@ bool generateVariations (const AudioClip& loop,
                          std::string* error = nullptr,
                          const std::atomic<bool>* cancel = nullptr);
 
+/**
+    Applies equal-power fades around `splices` and over both loop edges.
+    Shared by chop assembly and the variation engine.
+*/
+void applySpliceFades (AudioClip& clip, const std::vector<int64_t>& splices, int64_t fadeFrames);
+
 std::vector<LoopVariation> generateVariations (const AudioClip& loop,
                                                const loop::LoopPlan& plan,
                                                const analysis::KeyResult& key,

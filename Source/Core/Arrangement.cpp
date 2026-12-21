@@ -648,6 +648,11 @@ bool generateVariations (const AudioClip& loop,
     return true;
 }
 
+void applySpliceFades (AudioClip& clip, const std::vector<int64_t>& splices, int64_t fadeFrames)
+{
+    applySplices (clip, splices, fadeFrames);
+}
+
 std::vector<LoopVariation> generateVariations (const AudioClip& loop,
                                                const loop::LoopPlan& plan,
                                                const analysis::KeyResult& key,
