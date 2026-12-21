@@ -212,8 +212,10 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
     const int savedSeed = xml->getIntAttribute ("variationSeed", 1);
     state.variationSeed = savedSeed <= 0 ? 1u : static_cast<std::uint32_t> (savedSeed);
 
-    const juce::File savedFolder (xml->getStringAttribute ("renderFolderPath"));
-    state.renderFolderPath = savedFolder.isAbsolutePath() ? savedFolder.getFullPathName() : juce::String();
+    const auto savedFolderPath = xml->getStringAttribute ("renderFolderPath");
+    state.renderFolderPath = (savedFolderPath.isNotEmpty() && juce::File::isAbsolutePath (savedFolderPath))
+                                 ? juce::File (savedFolderPath).getFullPathName()
+                                 : juce::String();
 
     setSessionState (state);
 }

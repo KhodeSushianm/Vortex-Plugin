@@ -2102,7 +2102,7 @@ juce::File VortexAudioProcessorEditor::renderFolder() const
     {
         const juce::File custom (state.renderFolderPath);
 
-        if (custom.isAbsolutePath())
+        if (juce::File::isAbsolutePath (state.renderFolderPath))
             return custom;
     }
 
