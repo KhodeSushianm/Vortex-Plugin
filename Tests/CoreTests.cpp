@@ -2125,10 +2125,19 @@ void testChops()
         const auto pitchedStart = plan.sliceMarkers[5];
         const auto pitchedSource = loop::extractSlice (base, plan, 5);
         bool pitchedSamplesOk = true;
+        const auto pitchedLength = plan.sliceMarkers[6] - pitchedStart;
+        const auto segmentLength = pitchedLength / edits[5].repeat;
 
-        for (int64_t i = 0; i < pitchedSource.numFrames(); i += 97)
+        for (int64_t i = 0; i < segmentLength; i += 37)
+        {
+            const auto expected = 0.5f * pitchedSource.sample (0, i);
             pitchedSamplesOk = pitchedSamplesOk
-                && std::abs (pitched.sample (0, pitchedStart + i) - 0.5f * pitchedSource.sample (0, i)) < 1.0e-6f;
+                && std::abs (pitched.sample (0, pitchedStart + i) - expected) < 1.0e-6f;
+
+            for (int r = 1; r < edits[5].repeat; ++r)
+                pitchedSamplesOk = pitchedSamplesOk
+                    && std::abs (pitched.sample (0, pitchedStart + segmentLength * r + i) - expected) < 1.0e-6f;
+        }
 
         check (pitchedSamplesOk, "pitched chop uses the stretched audio at the original slot length");
         check (std::abs (pitchStretcher.seen.front().pitchScale - std::pow (2.0, 7.0 / 12.0)) < 1.0e-12,
