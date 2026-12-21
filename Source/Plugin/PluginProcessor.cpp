@@ -170,7 +170,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 3);
+    xml.setAttribute ("version", 4);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -179,6 +179,28 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("variationStyle", state.variationStyle);
     xml.setAttribute ("variationSeed", static_cast<int> (state.variationSeed));
     xml.setAttribute ("renderFolderPath", state.renderFolderPath);
+    xml.setAttribute ("chopsMode", state.chopsMode);
+    xml.setAttribute ("chopBars", state.chopBars);
+    xml.setAttribute ("chopSlicesPerBar", state.chopSlicesPerBar);
+    xml.setAttribute ("chopTransposeSemitones", state.chopTransposeSemitones);
+    xml.setAttribute ("chopSourceBpm", state.chopSourceBpm);
+    xml.setAttribute ("chopTargetBpm", state.chopTargetBpm);
+
+    if (! state.chopEdits.empty())
+    {
+        auto* chopsXml = xml.createNewChildElement ("Chops");
+
+        for (const auto& edit : state.chopEdits)
+        {
+            auto* chopXml = chopsXml->createNewChildElement ("Chop");
+            chopXml->setAttribute ("slice", edit.sliceIndex);
+            chopXml->setAttribute ("pitch", edit.pitchSemitones);
+            chopXml->setAttribute ("repeat", edit.repeat);
+            chopXml->setAttribute ("reverse", edit.reverse ? 1 : 0);
+            chopXml->setAttribute ("muted", edit.muted ? 1 : 0);
+        }
+    }
+
     copyXmlToBinary (xml, destData);
 }
 
@@ -216,6 +238,59 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
     state.renderFolderPath = (savedFolderPath.isNotEmpty() && juce::File::isAbsolutePath (savedFolderPath))
                                  ? juce::File (savedFolderPath).getFullPathName()
                                  : juce::String();
+
+    // Chops state (version 4+). Older sessions simply have no chops data and
+    // load with Chops mode off and default chops once the loop is rendered.
+    state.chopsMode = xml->getBoolAttribute ("chopsMode", false);
+
+    const int savedChopBars = xml->getIntAttribute ("chopBars", 0);
+    state.chopBars = (savedChopBars == 1 || savedChopBars == 2 || savedChopBars == 4
+                      || savedChopBars == 8 || savedChopBars == 16)
+                         ? savedChopBars
+                         : 0;
+
+    const int savedChopSlices = xml->getIntAttribute ("chopSlicesPerBar", 0);
+    state.chopSlicesPerBar = (savedChopSlices == 2 || savedChopSlices == 4
+                              || savedChopSlices == 8 || savedChopSlices == 16)
+                                 ? savedChopSlices
+                                 : 0;
+
+    state.chopTransposeSemitones = juce::jlimit (-24, 24, xml->getIntAttribute ("chopTransposeSemitones", 0));
+
+    const double savedChopSourceBpm = xml->getDoubleAttribute ("chopSourceBpm", 0.0);
+    const double savedChopTargetBpm = xml->getDoubleAttribute ("chopTargetBpm", 0.0);
+    state.chopSourceBpm = (std::isfinite (savedChopSourceBpm) && savedChopSourceBpm >= 0.0 && savedChopSourceBpm <= 1000.0)
+                              ? savedChopSourceBpm
+                              : 0.0;
+    state.chopTargetBpm = (std::isfinite (savedChopTargetBpm) && savedChopTargetBpm >= 0.0 && savedChopTargetBpm <= 1000.0)
+                              ? savedChopTargetBpm
+                              : 0.0;
+
+    if (const auto* chopsXml = xml->getChildByName ("Chops"))
+    {
+        for (int i = 0; i < chopsXml->getNumChildElements() && state.chopEdits.size() < 256; ++i)
+        {
+            const auto* chopXml = chopsXml->getChildElement (i);
+
+            if (chopXml == nullptr || ! chopXml->hasTagName ("Chop") || ! chopXml->hasAttribute ("slice"))
+                continue;
+
+            vortex::chops::ChopEdit edit;
+            edit.sliceIndex = chopXml->getIntAttribute ("slice", -1);
+
+            if (edit.sliceIndex < 0)
+                continue;
+
+            edit.pitchSemitones = juce::jlimit (vortex::chops::kMinPitchSemitones,
+                                                vortex::chops::kMaxPitchSemitones,
+                                                chopXml->getIntAttribute ("pitch", 0));
+            edit.repeat = juce::jlimit (1, vortex::chops::kMaxRepeat,
+                                        chopXml->getIntAttribute ("repeat", 1));
+            edit.reverse = chopXml->getIntAttribute ("reverse", 0) != 0;
+            edit.muted = chopXml->getIntAttribute ("muted", 0) != 0;
+            state.chopEdits.push_back (edit);
+        }
+    }
 
     setSessionState (state);
 }

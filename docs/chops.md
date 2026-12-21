@@ -1,0 +1,64 @@
+# Chops mode
+
+Chops mode turns the rendered loop into a grid of editable slices without
+changing the main loop renderer or the six seeded variations.
+
+## Editing model
+
+A chop list is a permutation of every slice in the rendered loop. Each entry
+stores:
+
+- `sliceIndex` — source slice in the rendered loop.
+- `pitchSemitones` — `-12..+12`, rendered at `timeRatio 1.0` with Rubber Band
+  formant preservation so the destination slot keeps its length.
+- `repeat` — `1..4`; the slice prefix is repeated inside the same slot length
+  for x2/x3/x4.
+- `reverse` — plays the slice backwards.
+- `muted` — leaves the destination slot silent.
+
+`VortexCore::Chops` (`Source/Core/Chops.h/.cpp`) provides `defaultChops`,
+`validateChops` and `renderChops`. Pitch-shifted slices are cached per
+`(sliceIndex, pitchSemitones)` so repeats, reverses and reordered slots reuse the
+same stretched audio. The renderer applies splice fades at slot joins and loop
+edges, removes DC, normalises to -1 dBFS and returns exactly `plan.loopFrames`
+frames.
+
+## UI behaviour
+
+- The `VARIATIONS | CHOPS` switch sits in the 3 x 2 grid header.
+- Chops are numbered in output order and shown six per page with a mini
+  waveform and pager controls. Mouse wheel over a tile turns pages.
+- Left-click drag moves a chop to the target slot; the list is reordered in
+  place.
+- Right-click opens Reverse, Pitch (`-12..+12`), Repeat (x2/x3/x4), Mute and
+  Reset. There are no Move Left/Right entries.
+- The hero button becomes `RENDER CHOPS`. Rendering runs on a worker thread and
+  can be cancelled with Escape or the load/cancel button.
+- When rendering finishes, a final-output tile appears. Click it (or press
+  Space) to audition the final loop, or drag it to the host.
+- Copying/exporting in Chops mode writes only the final loop as a 24-bit WAV
+  with an ACID chunk, named with the normal loop metadata plus `_Chops`. No
+  per-chop WAV files or slice folders are written.
+- Final-output files are re-created on demand if deleted outside the plugin.
+
+## Invalidation
+
+Chop edits and final output reset when bars, grid, transpose, manual source
+tempo or host tempo change, or when a new sample is loaded. Re-slicing with
+unchanged settings preserves edits if the persisted plan signature still matches
+the new render.
+
+## Session state
+
+`VortexState` XML version 4 stores:
+
+- `chopsMode`
+- plan signature: `chopBars`, `chopSlicesPerBar`, `chopTransposeSemitones`,
+  `chopSourceBpm`, `chopTargetBpm`
+- a `Chops` element containing one `Chop` child per slot with `slice`, `pitch`,
+  `repeat`, `reverse` and `muted`
+
+Loading an older (v1-v3) state defaults to Chops off and no saved edits; the
+first render creates default chops. On restore, saved edits are only applied
+when the plan signature matches the newly rendered loop and `validateChops`
+accepts the list; otherwise the editor falls back to default chops.

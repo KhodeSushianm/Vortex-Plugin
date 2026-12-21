@@ -10,7 +10,9 @@ on the same sample-accurate grid. Phase 3b replaces the Obsidian UI with the
 monochrome **Onyx** 900 x 620 interface and keeps the in-plugin preview that
 locks to the host transport. Phase 4 splits the v1.0.0 release: preview and
 variation hot paths are tuned, audition states are polished, and Windows
-packaging is versioned with checksums and tag-driven GitHub releases.
+packaging is versioned with checksums and tag-driven GitHub releases. **Chops
+mode** adds a per-slice editor on the same rendered loop: reorder chops, reverse,
+pitch-shift, repeat, mute or reset them, then render and export one final loop.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -50,6 +52,30 @@ contract, preview protocol, state XML v3 or Onyx layout:
   same build/tests and publishes a GitHub Release with the package attached.
 
 See `docs/phase-4.md` for the Phase 4 spec and install steps.
+
+## What Chops mode does
+
+After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
+
+* **Numbered chop tiles** — every slice of the rendered loop gets a numbered tile
+  with its own mini-waveform, paged six at a time with `PREV`/`NEXT` (mouse wheel
+  over a tile also turns pages).
+* **Reorder and edit** — left-click and drag a tile onto another to move it;
+  right-click opens `Reverse`, `Pitch` (-12..+12 semitones), `Repeat` (x2/x3/x4),
+  `Mute` and `Reset`. Pitch edits preserve each slot's length using Rubber Band
+  and are cached per slice/pitch pair.
+* **Render and audition** — the hero button becomes `RENDER CHOPS`. Rendering
+  builds the final loop in the background, then shows an auditionable and
+  draggable final-output tile (click to preview, drag to FL Studio).
+* **Final-loop export only** — `RENDER CHOPS` writes one 24-bit WAV with an ACID
+  chunk at the exact loop length, with splice fades and normalisation. No
+  per-chop WAV files are written.
+* **Invalidation and persistence** — changing bars, grid, transpose, source
+  tempo or host tempo resets the chop edits and stale final output. Chops mode,
+  edits and the plan signature are stored in session state XML v4; older
+  sessions load with Chops off and default chops.
+
+See `docs/chops.md` for the edit model, render pipeline and state details.
 
 ## What Phase 3b does
 
@@ -203,6 +229,7 @@ Source/
     LoopRenderer.*      tile → stretch (tempo + pitch) → clean → normalise
     PreviewPlayback.*   JUCE-free real-time preview transport (interpolation, wrap, fades)
     Arrangement.*       key-aware intervals, seeded variations (6 styles)
+    Chops.*             chop edits, validation, pitch-cached final-loop render
     LoopExporter.*      file naming, folders, 24-bit + ACID, per-slice export
     OfflineEngine.*     import → analyse → time-map → slice → variations pipeline
     OfflineStretch.*    Phase 0 wrapper, kept only for the legacy test binary
@@ -220,6 +247,7 @@ docs/phase-2.md         arrangement engine design and shipped behaviour
 docs/phase-3.md         Obsidian UI + synced preview design and playback protocol
 docs/phase-3b.md        Onyx 900 x 620 redesign, controls, view states
 docs/phase-4.md         v1.0.0 polish, performance, packaging and release
+docs/chops.md           Chops mode editing, render pipeline, export and state
 ```
 
 ## Build & test (CI)
@@ -274,6 +302,10 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 7. Drag the main row or any variation tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
+8. To edit individual slices, switch the grid to `CHOPS`, drag tiles to reorder
+   them, right-click for Reverse/Pitch/Repeat/Mute/Reset, then press
+   `RENDER CHOPS`. Audition or drag the final-output tile; only that final loop
+   WAV is written. Changing bars, grid, transpose or tempo resets the edits.
 
 Renders land in `Documents/Vortex/Renders/`.
 
@@ -294,7 +326,9 @@ Renders land in `Documents/Vortex/Renders/`.
 * The preview is a dry, host-synced audition bus (loops at the rendered tempo,
   0.85 gain); it is not yet a mastered monitor path or MIDI-triggered sampler.
 * Changing the host tempo after a render invalidates both the exported tiles and
-  the preview until SLICE is pressed again.
+  the preview until SLICE is pressed again. The same applies to Chops edits:
+  bars, grid, transpose or tempo changes reset them, and only the final loop is
+  exported in Chops mode.
 * The analyser is not a stem separator: polyphonic mixes work, but onsets in
   dense material are less precise than in single-instrument loops.
 

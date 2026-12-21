@@ -481,6 +481,7 @@ private:
     // Chops mode
     void setChopsMode (bool enabled);
     void syncChopsFromRender();
+    void persistChopsState();
     void rebuildChopPeaks();
     void resetChopEdits();
     void clearChopsFinalOutput();
