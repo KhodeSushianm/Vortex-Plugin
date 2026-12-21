@@ -21,6 +21,17 @@ separate release line.
 - The audio thread no longer memset the two preview channels twice per block:
   the preview player already zeroes every channel it renders, so `processBlock`
   only clears host channels the preview does not write.
+- Main-loop and variation tiles now reconcile their hover/pressed state after
+  an external drag-to-host returns, so a drag that swallows mouse-exit events
+  no longer leaves a stuck highlight.
+- Pausing a preview now keeps the last selected tile visibly selected (and
+  resuming continues in that selection) instead of dropping the selection ring
+  while the preview selection is still active; stopping via a new load/render
+  clears the selection explicitly.
+- Long main-loop titles are clamped and ellipsized before the WAV tag and
+  mini-waveform instead of drawing underneath them.
+- Added hover tooltips for the main controls, tiles, knobs, hero button and
+  renders-folder menu.
 
 ### Changed
 

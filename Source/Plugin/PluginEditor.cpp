@@ -311,6 +311,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     setDescription ("Import a melodic sample, adjust loop settings, render a tempo-matched loop and variations, audition results, and access exported WAV files.");
     setWantsKeyboardFocus (true);
     setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
+    tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 700);
 
     addAndMakeVisible (waveView);
     waveView.setTitle ("Sample waveform");
@@ -388,8 +389,14 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 
     renderFolderButton.setExplicitFocusOrder (17);
     renderFolderButton.setDescription ("Open, choose or reset the folder where rendered WAV files are saved.");
+    renderFolderButton.setTooltip ("Renders folder: open, choose a custom folder, or reset to the default.");
     renderFolderButton.onClick = [this] { showRenderFolderMenu(); };
     addAndMakeVisible (renderFolderButton);
+
+    loadButton.setTooltip ("Load a melodic sample, or cancel the current operation.");
+    previewButton.setTooltip ("Preview or pause the selected loop/variation (Space).");
+    seedButton.setTooltip ("Shuffle the variation seed.");
+    sourceBpmEditor.setTooltip ("Source BPM (20-300), or AUTO to use the detected tempo.");
 
     // Restore the session (sample path, bars, grid, transpose, seed).
     const auto state = processorRef.getSessionState();
@@ -1321,7 +1328,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
 
         mainRow.setTexts ("Main loop", rowSub);
         mainRow.setAppearance (rowOpacity, dashed, interactive);
-        mainRow.setSelected (previewOn && previewSelection == -1);
+        mainRow.setSelected (previewSelection == -1);
 
         if (state == ViewState::Stale)
             mainRow.setPeaks (lastRenderedMainPeaks);
@@ -1338,7 +1345,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
         variationTiles[i]->setVisible (available);
         variationTiles[i]->setDimmed (state == ViewState::Stale);
         variationTiles[i]->setInteractive (state == ViewState::Ready);
-        variationTiles[i]->setSelected (available && previewOn && previewSelection == static_cast<int> (i));
+        variationTiles[i]->setSelected (available && previewSelection == static_cast<int> (i));
     }
 
     if (waveRevision != lastWaveRevision)
@@ -1415,7 +1422,7 @@ void VortexAudioProcessorEditor::timerCallback()
                               | (busy ? std::uint64_t { 1 } << 8 : std::uint64_t { 0 })
                               | (statusWarning ? std::uint64_t { 1 } << 9 : std::uint64_t { 0 })
                               | (previewOn ? std::uint64_t { 1 } << 10 : std::uint64_t { 0 })
-                              | (static_cast<std::uint64_t> (previewSelection + 2) << 16)
+                              | (static_cast<std::uint64_t> (previewSelection + 4) << 16)
                               | (static_cast<std::uint64_t> (waveRevision) << 32);
 
     if (busy || uiSig != lastUiSig)
@@ -2414,8 +2421,11 @@ std::shared_ptr<const vortex::AudioClip> VortexAudioProcessorEditor::previewClip
     if (selection == sourceSelection)
         return sourcePreviewClip;
 
-    if (selection < 0)
+    if (selection == -1)
         return mainPreviewClip;
+
+    if (selection < 0)
+        return nullptr;
 
     if (static_cast<size_t> (selection) >= exportedVariations.size())
         return nullptr;
@@ -2458,7 +2468,7 @@ void VortexAudioProcessorEditor::applyPreviewClip (int selection)
     if (clip == nullptr)
     {
         previewOn = false;
-        previewSelection = -1;
+        previewSelection = noSelection;
         processorRef.setPreviewEnabled (false);
         updatePreviewVisuals();
         updatePlayheads (-1.0f);
@@ -2529,7 +2539,7 @@ void VortexAudioProcessorEditor::setPreviewOn (bool shouldPlay)
 void VortexAudioProcessorEditor::stopPreviewAndClearClip()
 {
     previewOn = false;
-    previewSelection = -1;
+    previewSelection = noSelection;
     processorRef.setPreviewEnabled (false);
     const int token = ++previewSwitchToken;
 
@@ -2569,10 +2579,10 @@ void VortexAudioProcessorEditor::updatePreviewVisuals()
     previewButton.setEnabled (hasAnyPreviewClip() && job == nullptr);
     inputButton.setVisible (analysed.ok && job == nullptr && viewState() != ViewState::Rendering);
     inputButton.setPlaying (previewOn && previewSelection == sourceSelection);
-    mainRow.setSelected (previewOn && previewSelection == -1);
+    mainRow.setSelected (previewSelection == -1);
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
-        variationTiles[i]->setSelected (previewOn && previewSelection == static_cast<int> (i));
+        variationTiles[i]->setSelected (previewSelection == static_cast<int> (i));
 
     updateWaveDisplay();
 
