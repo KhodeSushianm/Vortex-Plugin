@@ -103,6 +103,78 @@ juce::String describeVariation (const vortex::arrangement::LoopVariation& variat
     return "Variation";
 }
 
+juce::String multiplySign() { return juce::String::charToString (static_cast<juce::juce_wchar> (0x00D7)); }
+
+juce::String describeChopEdit (const vortex::chops::ChopEdit& edit)
+{
+    juce::StringArray parts;
+
+    if (edit.reverse)
+        parts.add ("Reverse");
+
+    if (edit.pitchSemitones != 0)
+        parts.add ("Pitch " + signedInt (edit.pitchSemitones) + " st");
+
+    if (edit.repeat > 1)
+        parts.add ("Repeat " + multiplySign() + juce::String (edit.repeat));
+
+    if (edit.muted)
+        parts.add ("Mute");
+
+    return parts.isEmpty() ? juce::String ("Original") : parts.joinIntoString (" " + onyx::midDot() + " ");
+}
+
+std::vector<float> computeRangePeaks (const vortex::AudioClip& clip, int64_t startFrame, int64_t endFrame, int bins)
+{
+    std::vector<float> result;
+
+    if (bins <= 0 || clip.isEmpty())
+        return result;
+
+    const auto frames = clip.numFrames();
+    startFrame = juce::jlimit<int64_t> (0, frames, startFrame);
+    endFrame = juce::jlimit<int64_t> (0, frames, endFrame);
+
+    if (endFrame <= startFrame)
+        return result;
+
+    const auto span = endFrame - startFrame;
+
+    result.assign (static_cast<size_t> (bins), 0.0f);
+    const auto channels = clip.numChannels();
+    float maxValue = 0.0f;
+
+    for (int b = 0; b < bins; ++b)
+    {
+        const auto start = std::min (endFrame - 1, startFrame + span * static_cast<int64_t> (b) / bins);
+        const auto end = std::min (endFrame, std::max (start + 1, startFrame + span * static_cast<int64_t> (b + 1) / bins));
+        const auto step = std::max<int64_t> (1, (end - start) / 128);
+        float peak = 0.0f;
+
+        for (auto f = start; f < end; f += step)
+        {
+            for (int c = 0; c < channels; ++c)
+            {
+                const auto value = std::abs (clip.chans[static_cast<size_t> (c)][static_cast<size_t> (f)]);
+
+                if (value > peak)
+                    peak = value;
+            }
+        }
+
+        result[static_cast<size_t> (b)] = peak;
+        maxValue = std::max (maxValue, peak);
+    }
+
+    if (maxValue > 0.0f)
+    {
+        for (auto& value : result)
+            value = std::min (1.0f, value / maxValue);
+    }
+
+    return result;
+}
+
 /** Clips whose audio thread ack never arrived during editor teardown (host not processing). */
 std::vector<std::shared_ptr<const vortex::AudioClip>>& zombiePreviews()
 {
@@ -298,6 +370,71 @@ private:
 };
 
 //==============================================================================
+/** Renders the edited chops (including Rubber Band pitch shifts) off the UI thread. */
+class VortexChopsJob final : public juce::Thread
+{
+public:
+    using Callback = std::function<void (vortex::AudioClip, const juce::String&)>;
+
+    VortexChopsJob (vortex::AudioClip loopToUse,
+                    vortex::loop::LoopPlan planToUse,
+                    std::vector<vortex::chops::ChopEdit> editsToUse,
+                    vortex::IStretcher& stretcherToUse,
+                    Callback callback)
+        : juce::Thread ("Vortex chops job"),
+          loop (std::move (loopToUse)),
+          plan (std::move (planToUse)),
+          edits (std::move (editsToUse)),
+          stretcher (stretcherToUse),
+          onFinished (std::move (callback))
+    {
+    }
+
+    ~VortexChopsJob() override
+    {
+        requestCancel();
+        stopThread (-1);
+    }
+
+    void requestCancel()
+    {
+        cancelRequested.store (true);
+        signalThreadShouldExit();
+    }
+
+    void run() override
+    {
+        vortex::chops::ChopsRequest request;
+        request.edits = edits;
+
+        vortex::AudioClip rendered;
+        std::string error;
+        const bool ok = vortex::chops::renderChops (loop, plan, request, stretcher, rendered, &error,
+                                                    &cancelRequested);
+
+        if (threadShouldExit() || cancelRequested.load())
+            return;
+
+        auto callback = onFinished;
+        const auto errorText = ok ? juce::String() : juce::String (error.empty() ? "chop render failed" : error);
+
+        juce::MessageManager::callAsync ([callback, rendered = std::move (rendered), errorText]() mutable
+        {
+            if (callback != nullptr)
+                callback (std::move (rendered), errorText);
+        });
+    }
+
+private:
+    vortex::AudioClip loop;
+    vortex::loop::LoopPlan plan;
+    std::vector<vortex::chops::ChopEdit> edits;
+    vortex::IStretcher& stretcher;
+    std::atomic<bool> cancelRequested { false };
+    Callback onFinished;
+};
+
+//==============================================================================
 VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
@@ -324,7 +461,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 
     loadButton.onClick = [this]
     {
-        if (job != nullptr)
+        if (job != nullptr || chopsRendering)
             cancelJobFromUi();
         else
             chooseSample();
@@ -336,7 +473,13 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     previewButton.setExplicitFocusOrder (2);
     addAndMakeVisible (previewButton);
 
-    heroButton.onClick = [this] { beginSlice(); };
+    heroButton.onClick = [this]
+    {
+        if (chopsMode && viewState() == ViewState::Ready)
+            beginRenderChops();
+        else
+            beginSlice();
+    };
     heroButton.setExplicitFocusOrder (4);
     addAndMakeVisible (heroButton);
 
@@ -398,11 +541,58 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     seedButton.setTooltip ("Shuffle the variation seed.");
     sourceBpmEditor.setTooltip ("Source BPM (20-300), or AUTO to use the detected tempo.");
 
-    // Restore the session (sample path, bars, grid, transpose, seed).
+    // Mode switch + chop pager header in the 3x2 grid area.
+    variationsTab.setExplicitFocusOrder (9);
+    variationsTab.setTitle ("Variations mode");
+    variationsTab.setDescription ("Show the six seeded loop variations.");
+    variationsTab.setTooltip ("Show the six seeded variations.");
+    variationsTab.onClick = [this] { setChopsMode (false); };
+    addAndMakeVisible (variationsTab);
+
+    chopsTab.setExplicitFocusOrder (10);
+    chopsTab.setTitle ("Chops mode");
+    chopsTab.setDescription ("Edit the loop as numbered chops: drag to reorder and right-click for Reverse, Pitch, Repeat, Mute or Reset.");
+    chopsTab.setTooltip ("Open Chops: drag to reorder, right-click a chop for its edit menu.");
+    chopsTab.onClick = [this] { setChopsMode (true); };
+    addAndMakeVisible (chopsTab);
+
+    chopPrevButton.setExplicitFocusOrder (11);
+    chopPrevButton.setTitle ("Previous chop page");
+    chopPrevButton.setDescription ("Show the previous six chops.");
+    chopPrevButton.setTooltip ("Previous page of chops.");
+    chopPrevButton.onClick = [this] { turnChopPage (-1); };
+    addAndMakeVisible (chopPrevButton);
+
+    chopNextButton.setExplicitFocusOrder (12);
+    chopNextButton.setTitle ("Next chop page");
+    chopNextButton.setDescription ("Show the next six chops.");
+    chopNextButton.setTooltip ("Next page of chops.");
+    chopNextButton.onClick = [this] { turnChopPage (1); };
+    addAndMakeVisible (chopNextButton);
+
+    mainRow.setExplicitFocusOrder (13);
+
+    for (int i = 0; i < 6; ++i)
+    {
+        auto tile = std::make_unique<VortexChopTile>();
+        tile->setExplicitFocusOrder (14 + i);
+        const int slot = i;
+        tile->onContextMenu = [this, slot] (juce::Point<int> screenPos) { showChopMenu (slot, screenPos); };
+        tile->onDragStart = [this, slot] { beginChopDrag (slot); };
+        tile->onDragMove = [this, slot] (juce::Point<int> screenPos) { updateChopDrag (slot, screenPos); };
+        tile->onDragEnd = [this, slot] (juce::Point<int> screenPos) { endChopDrag (slot, screenPos); };
+        tile->onScroll = [this] (int direction) { turnChopPage (direction); };
+        tile->setVisible (false);
+        addAndMakeVisible (*tile);
+        chopTiles.push_back (std::move (tile));
+    }
+
+    // Restore the session (sample path, bars, grid, transpose, seed, mode).
     const auto state = processorRef.getSessionState();
     barsKnob.setValue (state.bars);
     gridKnob.setValue (state.slicesPerBar);
     transposeKnob.setValue (state.transposeSemitones);
+    chopsMode = state.chopsMode;
 
     resized();
     waveRevision = 0;
@@ -418,7 +608,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         const juce::File saved (state.samplePath);
 
         if (saved.existsAsFile())
-            beginLoad (saved);
+            beginLoad (saved, true);
         else
             setStatus ("Previous sample not found: " + state.samplePath, true);
     }
@@ -439,6 +629,26 @@ VortexAudioProcessorEditor::~VortexAudioProcessorEditor()
     }
 
     retiredJobs.clear();
+
+    activeChopsJobId = 0;
+
+    if (chopsJob != nullptr)
+    {
+        chopsJob->requestCancel();
+        chopsJob->stopThread (-1);
+        chopsJob.reset();
+    }
+
+    for (auto& retired : retiredChopsJobs)
+    {
+        if (retired != nullptr)
+        {
+            retired->requestCancel();
+            retired->stopThread (-1);
+        }
+    }
+
+    retiredChopsJobs.clear();
 
     // Preview teardown: stop, let the audio thread fade out, drop the clip and
     // wait briefly for the acknowledgement so the retired buffers can be freed
@@ -481,6 +691,7 @@ void VortexAudioProcessorEditor::paint (juce::Graphics& g)
     paintDisplay (g);
     paintRightColumn (g);
     paintGridEmptyNote (g);
+    paintChopsPager (g);
     paintFooter (g);
 }
 
@@ -591,6 +802,12 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
     {
         ledColour = onyx::err;
         glow = true;
+    }
+    else if (chopsRendering)
+    {
+        const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (static_cast<float> (
+            juce::Time::getMillisecondCounterHiRes()) * juce::MathConstants<float>::twoPi / 1100.0f));
+        ledColour = onyx::silver.withAlpha (pulse);
     }
     else switch (state)
     {
@@ -738,6 +955,34 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
                 break;
 
             case ViewState::Ready:
+                if (chopsRendering)
+                {
+                    displayState = "Rendering chops " + onyx::midDot() + " building final loop";
+                    displayStateColour = onyx::faint;
+                    break;
+                }
+
+                if (chopsMode)
+                {
+                    if (chopsOutputReady && chopsFinalClip != nullptr)
+                    {
+                        displayState = "Final chops loop ready " + onyx::midDot() + " "
+                                     + juce::String (rendered.plan.bars) + " bars " + onyx::midDot() + " "
+                                     + juce::String (rendered.plan.sliceCount) + " chops";
+                        displayStateColour = onyx::white;
+                    }
+                    else
+                    {
+                        displayState = "Chops ready " + onyx::midDot() + " press render chops";
+                        displayStateColour = onyx::muted;
+                    }
+
+                    if (renderNotice.isNotEmpty())
+                        displayState << " " << onyx::midDot() << " " << renderNotice;
+
+                    break;
+                }
+
                 displayState = "Ready " + onyx::midDot() + " " + juce::String (rendered.plan.bars) + " bars "
                              + onyx::midDot() + " " + juce::String (rendered.plan.sliceCount) + " slices";
 
@@ -879,43 +1124,85 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
 {
     const auto state = viewState();
 
-    if (state == ViewState::Ready || state == ViewState::Stale)
+    if (! chopsMode && (state == ViewState::Ready || state == ViewState::Stale))
         return;
 
-    const juce::Rectangle<float> area (22.0f, 380.0f, 536.0f, 208.0f);
+    if (chopsMode && state == ViewState::Ready)
+        return;
+
+    const juce::Rectangle<float> area (22.0f, 399.0f, 536.0f, 187.0f);
     onyx::drawDashedRoundedRect (g, area.reduced (0.5f), 12.0f, juce::Colour::fromRGB (32, 36, 42), 1.0f, 4.0f, 3.0f);
 
     juce::String title;
     juce::String body;
 
-    switch (state)
+    if (chopsMode)
     {
-        case ViewState::Empty:
-            title = "Nothing sliced yet";
-            body = "Drop a melodic sample above, choose the grid, then press SLICE.";
-            break;
+        switch (state)
+        {
+            case ViewState::Empty:
+                title = "Nothing to chop yet";
+                body = "Drop a melodic sample above, choose the grid, then press SLICE.";
+                break;
 
-        case ViewState::Analysed:
-            title = "Press slice";
-            body = "Your main loop and six variations will appear here.";
-            break;
+            case ViewState::Analysed:
+                title = "Press slice first";
+                body = "Render the loop, then edit its chops here.";
+                break;
 
-        case ViewState::Rendering:
-            if (analysed.ok)
-            {
-                title = "Rendering";
-                body = "Stretching, chopping and building six variations" + onyx::ellipsis();
-            }
-            else
-            {
-                title = "Reading audio";
-                body = "Decoding and analysing your sample" + onyx::ellipsis();
-            }
-            break;
+            case ViewState::Rendering:
+                if (analysed.ok)
+                {
+                    title = "Rendering";
+                    body = "Stretching, chopping and building six variations" + onyx::ellipsis();
+                }
+                else
+                {
+                    title = "Reading audio";
+                    body = "Decoding and analysing your sample" + onyx::ellipsis();
+                }
+                break;
 
-        case ViewState::Ready:
-        case ViewState::Stale:
-            return;
+            case ViewState::Stale:
+                title = "Chops reset with the new settings";
+                body = "Press RE-SLICE to render a fresh loop, then edit its chops.";
+                break;
+
+            case ViewState::Ready:
+                return;
+        }
+    }
+    else
+    {
+        switch (state)
+        {
+            case ViewState::Empty:
+                title = "Nothing sliced yet";
+                body = "Drop a melodic sample above, choose the grid, then press SLICE.";
+                break;
+
+            case ViewState::Analysed:
+                title = "Press slice";
+                body = "Your main loop and six variations will appear here.";
+                break;
+
+            case ViewState::Rendering:
+                if (analysed.ok)
+                {
+                    title = "Rendering";
+                    body = "Stretching, chopping and building six variations" + onyx::ellipsis();
+                }
+                else
+                {
+                    title = "Reading audio";
+                    body = "Decoding and analysing your sample" + onyx::ellipsis();
+                }
+                break;
+
+            case ViewState::Ready:
+            case ViewState::Stale:
+                return;
+        }
     }
 
     const auto titleFont = onyx::uiFont (12.0f, true, 0.16f);
@@ -1048,11 +1335,23 @@ void VortexAudioProcessorEditor::resized()
     sourceBpmEditor.setBounds (340, 19, 62, 18);
     renderFolderButton.setBounds (544, 598, 102, 21);
 
+    variationsTab.setBounds (22, 378, 112, 19);
+    chopsTab.setBounds (138, 378, 74, 19);
+    chopPrevButton.setBounds (410, 378, 46, 19);
+    chopNextButton.setBounds (512, 378, 46, 19);
+
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
         const int col = static_cast<int> (i % 3);
         const int row = static_cast<int> (i / 3);
-        variationTiles[i]->setBounds (22 + col * 182, 380 + row * 109, 172, 99);
+        variationTiles[i]->setBounds (22 + col * 182, 401 + row * 94, 172, 90);
+    }
+
+    for (size_t i = 0; i < chopTiles.size(); ++i)
+    {
+        const int col = static_cast<int> (i % 3);
+        const int row = static_cast<int> (i / 3);
+        chopTiles[i]->setBounds (22 + col * 182, 401 + row * 94, 172, 90);
     }
 }
 
@@ -1080,6 +1379,9 @@ juce::String VortexAudioProcessorEditor::statusLabel() const
 {
     if (statusWarning)
         return "Error";
+
+    if (chopsRendering)
+        return "Chopping";
 
     switch (viewState())
     {
@@ -1133,6 +1435,12 @@ juce::String VortexAudioProcessorEditor::seedHex() const
 
 juce::String VortexAudioProcessorEditor::heroCaptionText() const
 {
+    if (chopsRendering)
+        return "Rendering chops";
+
+    if (chopsMode && viewState() == ViewState::Ready)
+        return "Render chops";
+
     switch (viewState())
     {
         case ViewState::Empty:
@@ -1188,7 +1496,7 @@ void VortexAudioProcessorEditor::updateWaveDisplay()
     }
     else if (state == ViewState::Ready)
     {
-        waveView.setPeaks (renderedWavePeaks);
+        waveView.setPeaks (chopsMode && chopsOutputReady && ! chopsFinalPeaks.empty() ? chopsFinalPeaks : renderedWavePeaks);
         waveView.setStructure (rendered.plan.bars, rendered.plan.sliceCount, rendered.plan.slicesPerBar, true, true);
         waveView.setShowEmpty (false);
         waveView.setWaveOpacity (1.0f);
@@ -1211,7 +1519,7 @@ void VortexAudioProcessorEditor::updateWaveDisplay()
 
 bool VortexAudioProcessorEditor::hasAnyPreviewClip() const
 {
-    if (mainPreviewClip != nullptr || sourcePreviewClip != nullptr)
+    if (mainPreviewClip != nullptr || chopsFinalClip != nullptr || sourcePreviewClip != nullptr)
         return true;
 
     for (const auto& variation : exportedVariations)
@@ -1227,7 +1535,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
 {
     const auto state = viewState();
     const auto session = processorRef.getSessionState();
-    const bool busy = job != nullptr;
+    const bool busy = job != nullptr || chopsRendering;
 
     // Knobs and buttons.
     barsKnob.setValue (session.bars);
@@ -1251,10 +1559,23 @@ void VortexAudioProcessorEditor::applyStateToUi()
     previewButton.setEnabled (hasAnyPreviewClip() && ! busy);
     previewButton.setPlaying (previewOn);
 
+    // Mode switch + chop pager header in the 3x2 grid area.
+    variationsTab.setSelected (! chopsMode);
+    chopsTab.setSelected (chopsMode);
+    variationsTab.setEnabled (! busy);
+    chopsTab.setEnabled (! busy);
+
+    const bool showPager = chopsMode && state == ViewState::Ready;
+    chopPrevButton.setVisible (showPager);
+    chopNextButton.setVisible (showPager);
+    chopPrevButton.setEnabled (showPager && ! busy && chopsPage > 0);
+    chopNextButton.setEnabled (showPager && ! busy && chopsPage + 1 < chopPageCount());
+
     // Hero.
     {
         juce::String label = "SLICE";
         VortexHeroButton::Look look = VortexHeroButton::Look::Active;
+        juce::String sub;
 
         switch (state)
         {
@@ -1277,26 +1598,56 @@ void VortexAudioProcessorEditor::applyStateToUi()
                 break;
 
             case ViewState::Ready:
-                look = VortexHeroButton::Look::Active;
+                if (chopsMode)
+                {
+                    label = chopsRendering ? "C H O P S" : "RENDER CHOPS";
+                    look = chopsRendering ? VortexHeroButton::Look::Rendering : VortexHeroButton::Look::Active;
+
+                    if (chopsRendering)
+                    {
+                        sub = "Building the final loop";
+                    }
+                    else
+                    {
+                        int edited = 0;
+
+                        for (const auto& edit : chopEdits)
+                            if (edit.pitchSemitones != 0 || edit.repeat != 1 || edit.reverse || edit.muted)
+                                ++edited;
+
+                        sub = juce::String (rendered.plan.sliceCount) + " chops " + onyx::midDot() + " "
+                            + (edited > 0 ? juce::String (edited) + " edited" : juce::String ("original"));
+                    }
+                }
+                else
+                {
+                    look = VortexHeroButton::Look::Active;
+                }
                 break;
         }
 
-        const auto sub = juce::String (session.bars) + " bars " + onyx::midDot() + " "
-                       + juce::String (session.bars * session.slicesPerBar) + " slices";
+        if (sub.isEmpty())
+            sub = juce::String (session.bars) + " bars " + onyx::midDot() + " "
+                + juce::String (session.bars * session.slicesPerBar) + " slices";
 
         heroButton.setLook (look);
         heroButton.setContent (label, sub);
 
-        const float progress = busy ? juce::jlimit (0.0f, 1.0f, jobProgress.load())
-                                    : (analysed.ok ? 1.0f : 0.0f);
+        if (chopsRendering)
+            heroButton.setTooltip ("Rendering the edited chops into the final loop and exporting its WAV.");
+        else if (chopsMode && state == ViewState::Ready)
+            heroButton.setTooltip ("Render the edited chops into the final loop and export its WAV.");
+
+        const float progress = job != nullptr ? juce::jlimit (0.0f, 1.0f, jobProgress.load())
+                                              : (chopsRendering ? 0.65f : (analysed.ok ? 1.0f : 0.0f));
         heroButton.setProgress (progress);
     }
 
     // Input audition pill inside the waveform well.
-    inputButton.setVisible (analysed.ok && state != ViewState::Rendering && job == nullptr);
+    inputButton.setVisible (analysed.ok && state != ViewState::Rendering && job == nullptr && ! chopsRendering);
     inputButton.setPlaying (previewOn && previewSelection == sourceSelection);
 
-    // Main loop row.
+    // Main loop / final-output row.
     {
         float rowOpacity = 1.0f;
         bool dashed = false;
@@ -1322,31 +1673,62 @@ void VortexAudioProcessorEditor::applyStateToUi()
                 break;
 
             case ViewState::Ready:
-                rowOpacity = 1.00f; dashed = false; interactive = true;
+                if (chopsMode)
+                {
+                    if (chopsRendering)
+                    {
+                        rowOpacity = 0.45f; dashed = true; rowSub = "RENDERING CHOPS...";
+                    }
+                    else if (chopsFinalClip != nullptr)
+                    {
+                        rowOpacity = 1.00f; dashed = false; interactive = true;
+                    }
+                    else
+                    {
+                        rowOpacity = 0.45f; dashed = true; rowSub = "PRESS RENDER CHOPS TO BUILD THE FINAL LOOP";
+                    }
+                }
+                else
+                {
+                    rowOpacity = 1.00f; dashed = false; interactive = true;
+                }
                 break;
         }
 
-        mainRow.setTexts ("Main loop", rowSub);
+        mainRow.setTexts (chopsMode ? "Final output" : "Main loop", rowSub);
         mainRow.setAppearance (rowOpacity, dashed, interactive);
         mainRow.setSelected (previewSelection == -1);
 
-        if (state == ViewState::Stale)
+        if (state == ViewState::Ready)
+        {
+            if (chopsMode)
+                mainRow.setPeaks (chopsFinalClip != nullptr ? chopsFinalPeaks : std::vector<float> {});
+            else
+                mainRow.setPeaks (renderedMainRowPeaks);
+        }
+        else if (state == ViewState::Stale)
+        {
             mainRow.setPeaks (lastRenderedMainPeaks);
-        else if (state != ViewState::Ready)
+        }
+        else
+        {
             mainRow.setPeaks ({});
+        }
     }
 
-    // Variation tiles.
+    // Variation tiles (hidden while Chops mode is active).
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
-        const bool available = i < exportedVariations.size()
+        const bool available = ! chopsMode && i < exportedVariations.size()
                             && (state == ViewState::Ready || state == ViewState::Stale);
 
         variationTiles[i]->setVisible (available);
         variationTiles[i]->setDimmed (state == ViewState::Stale);
-        variationTiles[i]->setInteractive (state == ViewState::Ready);
+        variationTiles[i]->setInteractive (available && state == ViewState::Ready && ! chopsRendering && job == nullptr);
         variationTiles[i]->setSelected (available && previewSelection == static_cast<int> (i));
     }
+
+    updateChopTiles();
 
     if (waveRevision != lastWaveRevision)
     {
@@ -1355,13 +1737,21 @@ void VortexAudioProcessorEditor::applyStateToUi()
     }
 
     const auto statusKey = statusLabel() + "|" + juce::String (statusWarning ? 1 : 0)
-                         + "|" + juce::String (static_cast<int> (state));
+                         + "|" + juce::String (static_cast<int> (state))
+                         + "|" + juce::String (chopsMode ? 1 : 0)
+                         + "|" + juce::String (chopsRendering ? 1 : 0);
 
     if (statusKey != lastStatusKey)
     {
         lastStatusKey = statusKey;
         repaint (0, 0, getWidth(), 48);
         repaint (22, 64, 536, 236);
+    }
+
+    if (lastChopUiRevision != chopUiRevision)
+    {
+        lastChopUiRevision = chopUiRevision;
+        repaint (22, 374, 536, 216);
     }
 
     if (state != currentState)
@@ -1395,6 +1785,7 @@ void VortexAudioProcessorEditor::updateControls()
 void VortexAudioProcessorEditor::timerCallback()
 {
     reapRetiredJobs();
+    reapRetiredChopsJobs();
     reapRetiredPreviews();
 
     // Host tempo / key readouts. Key text only ever changes when the analysis
@@ -1416,14 +1807,19 @@ void VortexAudioProcessorEditor::timerCallback()
     // juce::String builds) only matters when one of its cheap inputs changed;
     // otherwise skip it so an idle tick is nearly free.
     const auto state = viewState();
-    const bool busy = job != nullptr;
+    const bool busy = job != nullptr || chopsRendering;
 
-    const std::uint64_t uiSig = static_cast<std::uint64_t> (static_cast<int> (state))
-                              | (busy ? std::uint64_t { 1 } << 8 : std::uint64_t { 0 })
-                              | (statusWarning ? std::uint64_t { 1 } << 9 : std::uint64_t { 0 })
-                              | (previewOn ? std::uint64_t { 1 } << 10 : std::uint64_t { 0 })
-                              | (static_cast<std::uint64_t> (previewSelection + 4) << 16)
-                              | (static_cast<std::uint64_t> (waveRevision) << 32);
+    const std::uint64_t uiSig = static_cast<std::uint64_t> (static_cast<int> (state) & 0xF)
+                              | (busy ? std::uint64_t { 1 } << 4 : std::uint64_t { 0 })
+                              | (statusWarning ? std::uint64_t { 1 } << 5 : std::uint64_t { 0 })
+                              | (previewOn ? std::uint64_t { 1 } << 6 : std::uint64_t { 0 })
+                              | (chopsMode ? std::uint64_t { 1 } << 7 : std::uint64_t { 0 })
+                              | (chopsRendering ? std::uint64_t { 1 } << 8 : std::uint64_t { 0 })
+                              | (chopsOutputReady ? std::uint64_t { 1 } << 9 : std::uint64_t { 0 })
+                              | (static_cast<std::uint64_t> (chopsPage & 0xF) << 10)
+                              | (static_cast<std::uint64_t> (previewSelection + 4) << 14)
+                              | (static_cast<std::uint64_t> (waveRevision & 0xFFFFFF) << 19)
+                              | (static_cast<std::uint64_t> (chopUiRevision & 0xFFFFF) << 44);
 
     if (busy || uiSig != lastUiSig)
     {
@@ -1440,17 +1836,20 @@ void VortexAudioProcessorEditor::timerCallback()
             heroPercent = percent;
             repaint (578, 286, 300, 18);
         }
-
-        // LED pulse + progress caption while the engine works. The 30 Hz top
-        // strip repaint is throttled to every other tick: the pulse period is
-        // over a second, so 15 Hz is visually identical and halves the paint.
-        if (((++timerTick) & 1) == 0)
-            repaint (0, 0, getWidth(), 48);
     }
     else if (heroPercent != -1)
     {
         heroPercent = -1;
         repaint (578, 286, 300, 18);
+    }
+
+    if (job != nullptr || chopsRendering)
+    {
+        // LED pulse + progress caption while the engine works. The 30 Hz top
+        // strip repaint is throttled to every other tick: the pulse period is
+        // over a second, so 15 Hz is visually identical and halves the paint.
+        if (((++timerTick) & 1) == 0)
+            repaint (0, 0, getWidth(), 48);
     }
 
     if (job == nullptr && rendered.ok && std::abs (effectiveTargetBpm() - rendered.plan.targetBpm) > 0.01)
@@ -1474,27 +1873,33 @@ void VortexAudioProcessorEditor::timerCallback()
 
 void VortexAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 {
-    if (job == nullptr && analysed.ok && waveView.getBounds().contains (e.getPosition()))
+    if (job == nullptr && ! chopsRendering && analysed.ok && waveView.getBounds().contains (e.getPosition()))
         onInputClicked();
 }
 
 bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::escapeKey && job != nullptr)
+    if (job != nullptr || chopsRendering)
     {
-        cancelJobFromUi();
-        return true;
+        if (key == juce::KeyPress::escapeKey)
+            cancelJobFromUi();
+
+        return false;
     }
 
-    if (job == nullptr && key == juce::KeyPress::spaceKey)
+    if (key == juce::KeyPress::spaceKey)
     {
         togglePreview();
         return true;
     }
 
-    if (job == nullptr && key == juce::KeyPress::returnKey)
+    if (key == juce::KeyPress::returnKey)
     {
-        beginSlice();
+        if (chopsMode && viewState() == ViewState::Ready)
+            beginRenderChops();
+        else
+            beginSlice();
+
         return true;
     }
 
@@ -1525,10 +1930,21 @@ void VortexAudioProcessorEditor::chooseSample()
                           });
 }
 
-void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
+void VortexAudioProcessorEditor::beginLoad (const juce::File& file, bool preserveChops)
 {
     cancelJob();
+    cancelChopsJob();
     stopPreviewAndClearClip();
+
+    if (! preserveChops)
+    {
+        chopEdits.clear();
+        chopPeaks.clear();
+        chopsPage = 0;
+    }
+
+    clearChopsFinalOutput();
+    ++chopUiRevision;
 
     const auto jobId = ++nextJobId;
     activeJobId = jobId;
@@ -1595,9 +2011,15 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file)
 
 void VortexAudioProcessorEditor::beginSlice()
 {
-    if (job != nullptr || ! analysed.ok)
+    if (job != nullptr || chopsRendering || ! analysed.ok)
         return;
 
+    cancelChopsJob();
+    clearChopsFinalOutput();
+    chopEdits.clear();
+    chopPeaks.clear();
+    chopsPage = 0;
+    ++chopUiRevision;
     stopPreviewAndClearClip();
 
     const auto jobId = ++nextJobId;
@@ -1691,6 +2113,7 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
         rendered = std::move (result);
         renderStale = false;
         ++waveRevision;
+        syncChopsFromRender();
         exportRenderedLoop();
     }
     else
@@ -1748,6 +2171,15 @@ void VortexAudioProcessorEditor::cancelJob()
 
 void VortexAudioProcessorEditor::cancelJobFromUi()
 {
+    if (chopsRendering || chopsJob != nullptr)
+    {
+        cancelChopsJob();
+        setStatus ("Chop render cancelled. Press RENDER CHOPS to try again.", false);
+        updateReadouts();
+        updateControls();
+        return;
+    }
+
     if (job == nullptr)
         return;
 
@@ -1769,9 +2201,43 @@ void VortexAudioProcessorEditor::reapRetiredJobs()
     }
 }
 
+void VortexAudioProcessorEditor::cancelChopsJob()
+{
+    activeChopsJobId = 0;
+
+    if (chopsJob == nullptr)
+    {
+        chopsRendering = false;
+        return;
+    }
+
+    chopsJob->requestCancel();
+    retiredChopsJobs.push_back (std::move (chopsJob));
+    chopsRendering = false;
+    heroPercent = -1;
+    ++chopUiRevision;
+}
+
+void VortexAudioProcessorEditor::reapRetiredChopsJobs()
+{
+    for (auto it = retiredChopsJobs.begin(); it != retiredChopsJobs.end();)
+    {
+        if (it->get() == nullptr || ! (*it)->isThreadRunning())
+            it = retiredChopsJobs.erase (it);
+        else
+            ++it;
+    }
+}
+
 void VortexAudioProcessorEditor::invalidateRender (const juce::String& reason)
 {
+    cancelChopsJob();
     stopPreviewAndClearClip();
+    clearChopsFinalOutput();
+    chopEdits.clear();
+    chopPeaks.clear();
+    chopsPage = 0;
+    ++chopUiRevision;
 
     if (rendered.ok)
     {
@@ -1838,6 +2304,9 @@ void VortexAudioProcessorEditor::setStatus (const juce::String& text, bool isWar
 
 void VortexAudioProcessorEditor::togglePreview()
 {
+    if (job != nullptr || chopsRendering)
+        return;
+
     if (previewOn)
     {
         setPreviewOn (false);
@@ -1845,13 +2314,16 @@ void VortexAudioProcessorEditor::togglePreview()
     }
 
     // The round header button and space bar audition rendered output. They
-    // prefer the main loop, then any variation, and only fall back to the raw
-    // input when no rendered clip exists yet; the INPUT pill handles source.
+    // prefer the primary output (main loop or final chops loop), then any
+    // variation, and only fall back to the raw input when no rendered clip
+    // exists yet; the INPUT pill handles source.
     int selection = previewSelection;
 
     if (selection == sourceSelection || previewClipForSelection (selection) == nullptr)
     {
-        if (mainPreviewClip != nullptr)
+        const bool primaryAvailable = chopsMode ? chopsFinalClip != nullptr : mainPreviewClip != nullptr;
+
+        if (primaryAvailable)
         {
             selection = -1;
         }
@@ -1859,12 +2331,15 @@ void VortexAudioProcessorEditor::togglePreview()
         {
             selection = sourceSelection;
 
-            for (size_t i = 0; i < exportedVariations.size(); ++i)
+            if (! chopsMode)
             {
-                if (exportedVariations[i].previewClip != nullptr)
+                for (size_t i = 0; i < exportedVariations.size(); ++i)
                 {
-                    selection = static_cast<int> (i);
-                    break;
+                    if (exportedVariations[i].previewClip != nullptr)
+                    {
+                        selection = static_cast<int> (i);
+                        break;
+                    }
                 }
             }
         }
@@ -2026,6 +2501,25 @@ bool VortexAudioProcessorEditor::exportVariationFile (int index)
 
 void VortexAudioProcessorEditor::revealExportedLoop()
 {
+    if (chopsMode)
+    {
+        if (viewState() != ViewState::Ready || chopsFinalClip == nullptr)
+        {
+            setStatus ("Render chops before opening the final loop WAV.", true);
+            return;
+        }
+
+        if (! ensureChopsFinalFile())
+        {
+            setStatus ("The final chops WAV is unavailable. Check Renders folder permissions and free space.", true);
+            return;
+        }
+
+        chopsFinalFile.revealToUser();
+        setStatus ("Showing the final chops loop WAV in the Renders folder.", false);
+        return;
+    }
+
     if (! lastExportedFile.existsAsFile())
     {
         if (! rendered.ok)
@@ -2085,7 +2579,7 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
         tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
         tile->onClick = [this, i] { onTileClicked (static_cast<int> (i)); };
         tile->onKeyboardExport = [this, i] { revealExportedVariation (static_cast<int> (i)); };
-        tile->setExplicitFocusOrder (10 + static_cast<int> (i));
+        tile->setExplicitFocusOrder (22 + static_cast<int> (i));
         addAndMakeVisible (*tile);
         variationTiles.push_back (std::move (tile));
     }
@@ -2355,18 +2849,35 @@ void VortexAudioProcessorEditor::startExportDrag()
     if (viewState() != ViewState::Ready)
         return;
 
-    if (! lastExportedFile.existsAsFile())
+    juce::File fileToDrag;
+
+    if (chopsMode)
     {
-        if (! rendered.ok)
+        if (chopsFinalClip == nullptr)
             return;
 
-        exportRenderedLoop();
+        if (! ensureChopsFinalFile())
+            return;
+
+        fileToDrag = chopsFinalFile;
+    }
+    else
+    {
+        if (! lastExportedFile.existsAsFile())
+        {
+            if (! rendered.ok)
+                return;
+
+            exportRenderedLoop();
+        }
+
+        fileToDrag = lastExportedFile;
     }
 
-    if (! lastExportedFile.existsAsFile())
+    if (! fileToDrag.existsAsFile())
         return;
 
-    performExternalDragDropOfFiles ({ lastExportedFile.getFullPathName() }, false, &mainRow,
+    performExternalDragDropOfFiles ({ fileToDrag.getFullPathName() }, false, &mainRow,
                                     [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this)]
                                     {
                                         if (safe != nullptr)
@@ -2422,7 +2933,7 @@ std::shared_ptr<const vortex::AudioClip> VortexAudioProcessorEditor::previewClip
         return sourcePreviewClip;
 
     if (selection == -1)
-        return mainPreviewClip;
+        return chopsMode ? chopsFinalClip : mainPreviewClip;
 
     if (selection < 0)
         return nullptr;
@@ -2576,8 +3087,8 @@ void VortexAudioProcessorEditor::onTileClicked (int selection)
 void VortexAudioProcessorEditor::updatePreviewVisuals()
 {
     previewButton.setPlaying (previewOn);
-    previewButton.setEnabled (hasAnyPreviewClip() && job == nullptr);
-    inputButton.setVisible (analysed.ok && job == nullptr && viewState() != ViewState::Rendering);
+    previewButton.setEnabled (hasAnyPreviewClip() && job == nullptr && ! chopsRendering);
+    inputButton.setVisible (analysed.ok && job == nullptr && ! chopsRendering && viewState() != ViewState::Rendering);
     inputButton.setPlaying (previewOn && previewSelection == sourceSelection);
     mainRow.setSelected (previewSelection == -1);
 
@@ -2610,7 +3121,7 @@ void VortexAudioProcessorEditor::updatePlayheads (float phase)
 
 void VortexAudioProcessorEditor::onInputClicked()
 {
-    if (job != nullptr || ! analysed.ok || previewClipForSelection (sourceSelection) == nullptr)
+    if (job != nullptr || chopsRendering || ! analysed.ok || previewClipForSelection (sourceSelection) == nullptr)
         return;
 
     if (previewOn && previewSelection == sourceSelection)
@@ -2620,11 +3131,554 @@ void VortexAudioProcessorEditor::onInputClicked()
 }
 
 //==============================================================================
+// Chops mode
+//==============================================================================
+int VortexAudioProcessorEditor::chopPageCount() const
+{
+    const int total = rendered.ok ? rendered.plan.sliceCount : static_cast<int> (chopEdits.size());
+    return std::max (1, (total + 5) / 6);
+}
+
+void VortexAudioProcessorEditor::setChopsMode (bool enabled)
+{
+    if (job != nullptr || chopsRendering || chopsMode == enabled)
+        return;
+
+    if (previewOn || previewSelection != noSelection)
+        stopPreviewAndClearClip();
+
+    chopsMode = enabled;
+
+    auto state = processorRef.getSessionState();
+
+    if (state.chopsMode != enabled)
+    {
+        state.chopsMode = enabled;
+        processorRef.setSessionState (state);
+    }
+
+    if (chopsMode)
+        syncChopsFromRender();
+    else
+        ++chopUiRevision;
+
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::syncChopsFromRender()
+{
+    if (! rendered.ok)
+    {
+        chopEdits.clear();
+        chopPeaks.clear();
+        chopsPage = 0;
+        clearChopsFinalOutput();
+    }
+    else
+    {
+        std::string error;
+
+        if (! vortex::chops::validateChops (rendered.plan, chopEdits, &error))
+        {
+            chopEdits = vortex::chops::defaultChops (rendered.plan);
+            clearChopsFinalOutput();
+        }
+
+        rebuildChopPeaks();
+        chopsPage = juce::jlimit (0, chopPageCount() - 1, chopsPage);
+    }
+
+    ++chopUiRevision;
+}
+
+void VortexAudioProcessorEditor::rebuildChopPeaks()
+{
+    chopPeaks.clear();
+
+    if (! rendered.ok || rendered.plan.sliceCount <= 0 || rendered.plan.sliceMarkers.size() < 2)
+        return;
+
+    chopPeaks.resize (static_cast<size_t> (rendered.plan.sliceCount));
+
+    for (int slice = 0; slice < rendered.plan.sliceCount; ++slice)
+        chopPeaks[static_cast<size_t> (slice)] = computeRangePeaks (rendered.loopAudio,
+                                                                   rendered.plan.sliceMarkers[static_cast<size_t> (slice)],
+                                                                   rendered.plan.sliceMarkers[static_cast<size_t> (slice + 1)],
+                                                                   36);
+}
+
+void VortexAudioProcessorEditor::resetChopEdits()
+{
+    if (! rendered.ok)
+        return;
+
+    chopEdits = vortex::chops::defaultChops (rendered.plan);
+    chopsPage = 0;
+    rebuildChopPeaks();
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    setStatus ("Chops reset to the original order.", false);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::clearChopsFinalOutput()
+{
+    const bool hadOutput = chopsFinalClip != nullptr || chopsOutputReady || chopsFinalFile != juce::File();
+
+    if (chopsFinalFile.existsAsFile())
+        chopsFinalFile.deleteFile();
+
+    chopsFinalFile = juce::File();
+    chopsFinalClip.reset();
+    chopsFinalPeaks.clear();
+    chopsOutputReady = false;
+
+    if (hadOutput)
+        ++waveRevision;
+
+    if (chopsMode && previewSelection == -1)
+        stopPreviewAndClearClip();
+}
+
+bool VortexAudioProcessorEditor::writeChopsFinalFile (std::string* error)
+{
+    auto fail = [error] (const std::string& message)
+    {
+        if (error != nullptr)
+            *error = message;
+
+        return false;
+    };
+
+    if (chopsFinalClip == nullptr || chopsFinalClip->isEmpty())
+        return fail ("the final chops loop is not rendered yet");
+
+    if (! rendered.ok)
+        return fail ("the rendered loop is no longer available");
+
+    vortex::io::ExportSettings settings;
+    settings.directory = renderFolder().getFullPathName().toStdString();
+    settings.baseName = baseNameForFile().toStdString();
+    settings.writeSlices = false;
+    settings.variantSuffix = "Chops";
+
+    vortex::io::ExportResult result;
+    std::string exportError;
+
+    if (! vortex::io::exportLoop (*chopsFinalClip, rendered.plan, rendered.analysis.key,
+                                  settings, result, &exportError))
+        return fail (exportError.empty() ? "could not write the final chops WAV" : exportError);
+
+    chopsFinalFile = juce::File (juce::String (result.loopPath));
+    return chopsFinalFile.existsAsFile();
+}
+
+bool VortexAudioProcessorEditor::ensureChopsFinalFile()
+{
+    if (chopsFinalFile.existsAsFile())
+        return true;
+
+    if (chopsFinalClip == nullptr)
+        return false;
+
+    std::string error;
+
+    if (! writeChopsFinalFile (&error))
+    {
+        setStatus ("Could not write the final chops WAV: " + juce::String (error), true);
+        return false;
+    }
+
+    return true;
+}
+
+void VortexAudioProcessorEditor::beginRenderChops()
+{
+    if (job != nullptr || chopsRendering || ! rendered.ok)
+        return;
+
+    std::string error;
+
+    if (! vortex::chops::validateChops (rendered.plan, chopEdits, &error))
+    {
+        chopEdits = vortex::chops::defaultChops (rendered.plan);
+        rebuildChopPeaks();
+        ++chopUiRevision;
+    }
+
+    cancelChopsJob();
+    stopPreviewAndClearClip();
+    clearChopsFinalOutput();
+    renderNotice.clear();
+    ++waveRevision;
+
+    const auto jobId = ++nextChopsJobId;
+    activeChopsJobId = jobId;
+    chopsRendering = true;
+    heroPercent = -1;
+
+    setStatus ("Rendering chops " + onyx::midDot() + " building the final loop...", false);
+    updateReadouts();
+    updateControls();
+
+    auto finished = [safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this), jobId]
+                    (vortex::AudioClip audio, const juce::String& jobError)
+    {
+        if (safe != nullptr)
+            safe->onChopsFinished (std::move (audio), jobError, jobId);
+    };
+
+    chopsJob = std::make_unique<VortexChopsJob> (rendered.loopAudio, rendered.plan, chopEdits,
+                                                 stretcher, std::move (finished));
+    chopsJob->startThread (juce::Thread::Priority::normal);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::onChopsFinished (vortex::AudioClip audio, const juce::String& error, std::uint64_t jobId)
+{
+    if (jobId == 0 || jobId != activeChopsJobId || chopsJob == nullptr)
+        return;
+
+    activeChopsJobId = 0;
+    chopsJob->signalThreadShouldExit();
+    chopsJob->stopThread (2000);
+
+    if (! chopsJob->isThreadRunning())
+        chopsJob.reset();
+    else
+        retiredChopsJobs.push_back (std::move (chopsJob));
+
+    chopsRendering = false;
+    heroPercent = -1;
+
+    if (error.isNotEmpty() || audio.isEmpty())
+    {
+        ++chopUiRevision;
+        setStatus ("Chops render failed: " + (error.isNotEmpty() ? error : juce::String ("empty output")), true);
+        updateReadouts();
+        updateControls();
+        return;
+    }
+
+    clearChopsFinalOutput();
+    chopsFinalClip = std::make_shared<vortex::AudioClip> (std::move (audio));
+    chopsFinalPeaks = computePeaks (*chopsFinalClip, 220);
+    chopsOutputReady = true;
+    ++waveRevision;
+
+    std::string exportError;
+    const bool wroteFile = writeChopsFinalFile (&exportError);
+
+    if (! wroteFile)
+        renderNotice = "Final chops WAV could not be written";
+    else
+        renderNotice.clear();
+
+    ++chopUiRevision;
+    updateReadouts();
+    updateControls();
+
+    if (! wroteFile)
+    {
+        setStatus ("Final chops loop rendered, but the WAV could not be written: " + juce::String (exportError), true);
+        return;
+    }
+
+    int edited = 0;
+
+    for (const auto& edit : chopEdits)
+        if (edit.pitchSemitones != 0 || edit.repeat != 1 || edit.reverse || edit.muted)
+            ++edited;
+
+    juce::String text;
+    text << "Final chops loop ready: " << juce::String (rendered.plan.bars) << " bars at "
+         << juce::String (rendered.plan.targetBpm, 1) << " BPM " << onyx::midDot() << " "
+         << juce::String (rendered.plan.sliceCount) << " chops";
+
+    if (edited > 0)
+        text << " " << onyx::midDot() << " " << juce::String (edited) << " edited";
+
+    if (chopsFinalFile.existsAsFile())
+        text << " " << onyx::midDot() << " " << chopsFinalFile.getFileName();
+
+    setStatus (text, false);
+}
+
+void VortexAudioProcessorEditor::updateChopTiles()
+{
+    const auto state = viewState();
+    const bool active = chopsMode && state == ViewState::Ready;
+    const bool busy = job != nullptr || chopsRendering;
+    const int pageStart = chopsPage * 6;
+
+    for (size_t i = 0; i < chopTiles.size(); ++i)
+    {
+        auto& tile = *chopTiles[i];
+        const int slotIndex = pageStart + static_cast<int> (i);
+        const bool valid = active && slotIndex >= 0 && slotIndex < static_cast<int> (chopEdits.size());
+
+        tile.setVisible (valid);
+
+        if (! valid)
+            continue;
+
+        const auto& edit = chopEdits[static_cast<size_t> (slotIndex)];
+        std::vector<float> peaks;
+
+        if (edit.sliceIndex >= 0 && static_cast<size_t> (edit.sliceIndex) < chopPeaks.size())
+        {
+            peaks = chopPeaks[static_cast<size_t> (edit.sliceIndex)];
+
+            if (edit.reverse)
+                std::reverse (peaks.begin(), peaks.end());
+        }
+
+        tile.setInteractive (! busy);
+        tile.setDimmed (false);
+        tile.setDragState (chopDragSource == slotIndex,
+                           chopDragTarget == slotIndex && chopDragSource != slotIndex);
+        tile.setContent (slotIndex + 1, edit.sliceIndex, describeChopEdit (edit), std::move (peaks), edit.muted);
+    }
+}
+
+void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
+{
+    if (! chopsMode || viewState() != ViewState::Ready)
+        return;
+
+    const int total = rendered.ok ? rendered.plan.sliceCount : static_cast<int> (chopEdits.size());
+
+    if (total <= 0)
+        return;
+
+    const int pages = chopPageCount();
+    const int first = chopsPage * 6 + 1;
+    const int last = std::min (total, chopsPage * 6 + 6);
+    juce::String label;
+
+    if (pages > 1)
+        label << "Page " << juce::String (chopsPage + 1) << " / " << juce::String (pages)
+              << " " << onyx::midDot() << " "
+              << juce::String (first).paddedLeft ('0', 2) << "-" << juce::String (last).paddedLeft ('0', 2);
+    else
+        label << juce::String (total) << " chops";
+
+    const auto font = onyx::uiFont (8.5f, true, 0.12f);
+    constexpr float maxWidth = 184.0f;
+    label = onyx::ellipsize (font, label.toUpperCase(), maxWidth);
+
+    g.setColour (onyx::faint);
+    g.setFont (font);
+    g.drawText (label, juce::Rectangle<float> (218.0f, 378.0f, maxWidth, 19.0f),
+                juce::Justification::centredLeft, false);
+}
+
+void VortexAudioProcessorEditor::setChopPage (int page)
+{
+    page = juce::jlimit (0, chopPageCount() - 1, page);
+
+    if (page == chopsPage)
+        return;
+
+    chopsPage = page;
+    chopDragSource = -1;
+    chopDragTarget = -1;
+    ++chopUiRevision;
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::turnChopPage (int delta)
+{
+    if (! chopsMode || viewState() != ViewState::Ready || job != nullptr || chopsRendering)
+        return;
+
+    setChopPage (chopsPage + delta);
+}
+
+int VortexAudioProcessorEditor::chopSlotAtScreen (juce::Point<int> screenPos) const
+{
+    const int pageStart = chopsPage * 6;
+
+    for (size_t i = 0; i < chopTiles.size(); ++i)
+    {
+        if (! chopTiles[i]->isVisible())
+            continue;
+
+        if (! chopTiles[i]->getScreenBounds().contains (screenPos))
+            continue;
+
+        const int slotIndex = pageStart + static_cast<int> (i);
+        return slotIndex < static_cast<int> (chopEdits.size()) ? slotIndex : -1;
+    }
+
+    return -1;
+}
+
+void VortexAudioProcessorEditor::beginChopDrag (int localSlot)
+{
+    if (job != nullptr || chopsRendering || ! chopsMode || viewState() != ViewState::Ready)
+        return;
+
+    const int slotIndex = chopsPage * 6 + localSlot;
+
+    if (slotIndex < 0 || slotIndex >= static_cast<int> (chopEdits.size()))
+        return;
+
+    chopDragSource = slotIndex;
+    chopDragTarget = slotIndex;
+    updateChopTiles();
+}
+
+void VortexAudioProcessorEditor::updateChopDrag (int localSlot, juce::Point<int> screenPos)
+{
+    juce::ignoreUnused (localSlot);
+
+    if (chopDragSource < 0)
+        return;
+
+    const int target = chopSlotAtScreen (screenPos);
+
+    if (target == chopDragTarget)
+        return;
+
+    chopDragTarget = target;
+    updateChopTiles();
+}
+
+void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> screenPos)
+{
+    juce::ignoreUnused (localSlot);
+
+    if (chopDragSource < 0)
+        return;
+
+    const int source = chopDragSource;
+    const int target = chopSlotAtScreen (screenPos);
+    chopDragSource = -1;
+    chopDragTarget = -1;
+
+    if (target < 0 || target >= static_cast<int> (chopEdits.size()) || source == target)
+    {
+        updateChopTiles();
+        return;
+    }
+
+    auto moved = chopEdits[static_cast<size_t> (source)];
+    chopEdits.erase (chopEdits.begin() + source);
+    chopEdits.insert (chopEdits.begin() + target, moved);
+
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    setStatus ("Chop moved to position " + juce::String (target + 1).paddedLeft ('0', 2) + ".", false);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> screenPos)
+{
+    if (job != nullptr || chopsRendering || ! chopsMode || viewState() != ViewState::Ready)
+        return;
+
+    const int slotIndex = chopsPage * 6 + localSlot;
+
+    if (slotIndex < 0 || slotIndex >= static_cast<int> (chopEdits.size()))
+        return;
+
+    const auto edit = chopEdits[static_cast<size_t> (slotIndex)];
+    const int number = slotIndex + 1;
+
+    juce::PopupMenu pitchMenu;
+
+    for (int semitones = vortex::chops::kMinPitchSemitones;
+         semitones <= vortex::chops::kMaxPitchSemitones;
+         ++semitones)
+    {
+        const auto label = (semitones > 0 ? "+" : "") + juce::String (semitones) + " st";
+        pitchMenu.addItem (100 + (semitones + 12), label, true, edit.pitchSemitones == semitones);
+    }
+
+    juce::PopupMenu menu;
+    menu.addItem (1, "Reverse", true, edit.reverse);
+    menu.addSubMenu ("Pitch", pitchMenu);
+    menu.addItem (4, "Repeat " + multiplySign() + "2", true, edit.repeat == 2);
+    menu.addItem (5, "Repeat " + multiplySign() + "3", true, edit.repeat == 3);
+    menu.addItem (6, "Repeat " + multiplySign() + "4", true, edit.repeat == 4);
+    menu.addSeparator();
+    menu.addItem (2, "Mute", true, edit.muted);
+    menu.addItem (3, "Reset");
+
+    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
+
+    menu.showMenuAsync (juce::PopupMenu::Options()
+                            .withTargetScreenArea (juce::Rectangle<int> (screenPos.x, screenPos.y, 1, 1))
+                            .withParentComponent (this),
+                        [safe, slotIndex, number] (int result)
+                        {
+                            if (safe == nullptr || result == 0)
+                                return;
+
+                            if (slotIndex < 0 || slotIndex >= static_cast<int> (safe->chopEdits.size()))
+                                return;
+
+                            auto updated = safe->chopEdits[static_cast<size_t> (slotIndex)];
+                            const int sliceIndex = updated.sliceIndex;
+                            juce::String action;
+
+                            if (result == 1)
+                            {
+                                updated.reverse = ! updated.reverse;
+                                action = updated.reverse ? "reversed" : "set forward";
+                            }
+                            else if (result == 2)
+                            {
+                                updated.muted = ! updated.muted;
+                                action = updated.muted ? "muted" : "unmuted";
+                            }
+                            else if (result == 3)
+                            {
+                                updated = vortex::chops::ChopEdit {};
+                                updated.sliceIndex = sliceIndex;
+                                action = "reset";
+                            }
+                            else if (result >= 4 && result <= 6)
+                            {
+                                updated.repeat = result - 2;
+                                action = "repeated " + multiplySign() + juce::String (updated.repeat);
+                            }
+                            else if (result >= 100 && result <= 124)
+                            {
+                                updated.pitchSemitones = (result - 100) - 12;
+                                action = updated.pitchSemitones == 0
+                                             ? juce::String ("pitch reset")
+                                             : "pitched " + signedInt (updated.pitchSemitones) + " st";
+                            }
+                            else
+                            {
+                                return;
+                            }
+
+                            safe->commitChopEdit (slotIndex, updated,
+                                                  "Chop " + juce::String (number).paddedLeft ('0', 2) + " " + action + ".");
+                        });
+}
+
+void VortexAudioProcessorEditor::commitChopEdit (int slotIndex, const vortex::chops::ChopEdit& edit, const juce::String& status)
+{
+    if (slotIndex < 0 || slotIndex >= static_cast<int> (chopEdits.size()))
+        return;
+
+    chopEdits[static_cast<size_t> (slotIndex)] = edit;
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    setStatus (status, false);
+    updateControls();
+}
+
+//==============================================================================
 // Parameter changes (rotary knobs are drag-driven; no popup menus)
 //==============================================================================
 void VortexAudioProcessorEditor::applyBars (int bars)
 {
-    if (job != nullptr)
+    if (job != nullptr || chopsRendering)
         return;
 
     if (bars != 2 && bars != 4 && bars != 8 && bars != 16)
@@ -2647,7 +3701,7 @@ void VortexAudioProcessorEditor::applyBars (int bars)
 
 void VortexAudioProcessorEditor::applyGrid (int slicesPerBar)
 {
-    if (job != nullptr)
+    if (job != nullptr || chopsRendering)
         return;
 
     if (slicesPerBar != 2 && slicesPerBar != 4 && slicesPerBar != 8 && slicesPerBar != 16)
@@ -2670,7 +3724,7 @@ void VortexAudioProcessorEditor::applyGrid (int slicesPerBar)
 
 void VortexAudioProcessorEditor::applyTranspose (int semitones)
 {
-    if (job != nullptr)
+    if (job != nullptr || chopsRendering)
         return;
 
     semitones = juce::jlimit (-12, 12, semitones);
@@ -2700,7 +3754,7 @@ void VortexAudioProcessorEditor::nudgeTranspose (int delta)
 
 void VortexAudioProcessorEditor::shuffleSeed()
 {
-    if (job != nullptr)
+    if (job != nullptr || chopsRendering)
         return;
 
     auto state = processorRef.getSessionState();

@@ -310,6 +310,15 @@ VortexGhostButton::VortexGhostButton (const juce::String& text)
     setClickingTogglesState (false);
 }
 
+void VortexGhostButton::setSelected (bool shouldBeSelected)
+{
+    if (selected == shouldBeSelected)
+        return;
+
+    selected = shouldBeSelected;
+    repaint();
+}
+
 void VortexGhostButton::startAnimating()
 {
     if (! isTimerRunning())
@@ -389,8 +398,12 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
         g.beginTransparencyLayer (0.45f);
 
     const auto body = getLocalBounds().toFloat().translated (0.0f, press * 1.0f);
-    const auto top = juce::Colour::fromRGB (29, 33, 39).interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover);
-    const auto bottom = juce::Colour::fromRGB (18, 20, 24).interpolatedWith (juce::Colour::fromRGB (23, 26, 31), hover);
+    const auto top = juce::Colour::fromRGB (29, 33, 39)
+                         .interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover)
+                         .interpolatedWith (juce::Colour::fromRGB (45, 50, 59), selected ? 0.9f : 0.0f);
+    const auto bottom = juce::Colour::fromRGB (18, 20, 24)
+                            .interpolatedWith (juce::Colour::fromRGB (23, 26, 31), hover)
+                            .interpolatedWith (juce::Colour::fromRGB (27, 30, 36), selected ? 0.9f : 0.0f);
 
     g.setColour (juce::Colours::black.withAlpha (0.38f));
     g.fillRoundedRectangle (body.translated (0.0f, 2.5f).expanded (0.5f), 8.0f);
@@ -402,14 +415,17 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
         juce::Path clip;
         clip.addRoundedRectangle (body, 8.0f);
         g.reduceClipRegion (clip);
-        g.setColour (juce::Colours::white.withAlpha (0.06f + 0.03f * hover));
+        g.setColour (juce::Colours::white.withAlpha (0.06f + 0.03f * hover + (selected ? 0.04f : 0.0f)));
         g.fillRect (body.withHeight (1.0f));
     }
 
-    g.setColour (juce::Colour::fromRGB (43, 48, 56).interpolatedWith (juce::Colour::fromRGB (74, 82, 94), hover));
+    const auto border = juce::Colour::fromRGB (43, 48, 56)
+                            .interpolatedWith (juce::Colour::fromRGB (74, 82, 94), hover)
+                            .interpolatedWith (onyx::white.withAlpha (0.68f), selected ? 1.0f : 0.0f);
+    g.setColour (border);
     g.drawRoundedRectangle (body.reduced (0.5f), 8.0f, 1.0f);
 
-    g.setColour (onyx::text);
+    g.setColour (selected ? onyx::white : onyx::text);
     g.setFont (onyx::uiFont (11.0f, true, 0.08f));
     g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
 
@@ -1163,20 +1179,27 @@ void VortexHeroButton::setContent (const juce::String& labelText, const juce::St
 void VortexHeroButton::setLook (Look newLook)
 {
     setEnabled (newLook == Look::Active || newLook == Look::Pulse);
-    if (look == newLook)
-        return;
 
-    if (newLook == Look::Rendering)
+    if (look != newLook)
     {
-        progressShown = 0.0f;
-        spinRadians = 0.0f;
+        if (newLook == Look::Rendering)
+        {
+            progressShown = 0.0f;
+            spinRadians = 0.0f;
+        }
+
+        look = newLook;
+        pressed = false;
+
+        setMouseCursor ((look == Look::Active || look == Look::Pulse) ? juce::MouseCursor::PointingHandCursor
+                                                                      : juce::MouseCursor::NormalCursor);
+
+        if (! isShowing())
+            progressShown = progress;
+
+        startAnimating();
+        repaint();
     }
-
-    look = newLook;
-    pressed = false;
-
-    setMouseCursor ((look == Look::Active || look == Look::Pulse) ? juce::MouseCursor::PointingHandCursor
-                                                                  : juce::MouseCursor::NormalCursor);
 
     switch (look)
     {
@@ -1185,12 +1208,6 @@ void VortexHeroButton::setLook (Look newLook)
         case Look::Pulse:     setTooltip ("Settings changed - press to re-slice."); break;
         case Look::Active:    setTooltip ("Slice the analysed sample into a loop and six variations."); break;
     }
-
-    if (! isShowing())
-        progressShown = progress;
-
-    startAnimating();
-    repaint();
 }
 
 void VortexHeroButton::setProgress (float newProgress)
@@ -1492,8 +1509,12 @@ void VortexHeroButton::paint (juce::Graphics& g)
                                             juce::PathStrokeType::rounded));
 
         g.setColour (ink);
-        g.setFont (onyx::uiFont (16.5f, true, 0.24f));
-        g.drawText (label, juce::Rectangle<float> (centre.x - 76.0f, top + 29.0f, 152.0f, 19.0f),
+        const auto labelFont = onyx::textWidth (onyx::uiFont (16.5f, true, 0.24f), label) <= 148.0f
+                                   ? onyx::uiFont (16.5f, true, 0.24f)
+                                   : onyx::uiFont (13.5f, true, 0.10f);
+        g.setFont (labelFont);
+        g.drawText (onyx::ellipsize (labelFont, label, 148.0f),
+                    juce::Rectangle<float> (centre.x - 76.0f, top + 29.0f, 152.0f, 19.0f),
                     juce::Justification::centred, false);
 
         g.setColour (juce::Colour::fromRGB (62, 70, 82));
@@ -2310,3 +2331,346 @@ void VortexResultTile::paint (juce::Graphics& g)
     }
 }
 
+
+//==============================================================================
+// Chop tile
+//==============================================================================
+VortexChopTile::VortexChopTile()
+{
+    setWantsKeyboardFocus (true);
+    setTitle ("Chop");
+    setDescription ("Drag to reorder. Right-click, or press Enter, for Reverse, Pitch, Repeat, Mute or Reset.");
+    setTooltip ("Chop: drag to reorder, right-click for Reverse, Pitch, Repeat, Mute or Reset.");
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+}
+
+void VortexChopTile::setContent (int newNumber,
+                                 int newSourceSlice,
+                                 const juce::String& newDetail,
+                                 std::vector<float> newPeaks,
+                                 bool newMuted)
+{
+    const auto newTitle = "Chop " + juce::String (newNumber).paddedLeft ('0', 2);
+
+    if (number == newNumber && sourceSlice == newSourceSlice && detail == newDetail
+        && peaks == newPeaks && muted == newMuted)
+        return;
+
+    number = newNumber;
+    sourceSlice = newSourceSlice;
+    detail = newDetail;
+    peaks = std::move (newPeaks);
+    muted = newMuted;
+
+    setTitle (newTitle);
+    setDescription (newTitle + ": " + detail + ". Drag to reorder; right-click for Reverse, Pitch, Repeat, Mute or Reset.");
+    setTooltip (newTitle + ": drag to reorder, right-click for Reverse, Pitch, Repeat, Mute or Reset.");
+    notifyAccessibleTitleChanged (*this);
+    repaint();
+}
+
+void VortexChopTile::setDragState (bool isDragSource, bool isDropTarget)
+{
+    if (dragSource == isDragSource && dropTarget == isDropTarget)
+        return;
+
+    dragSource = isDragSource;
+    dropTarget = isDropTarget;
+    startAnimating();
+    repaint();
+}
+
+void VortexChopTile::setInteractive (bool shouldBeInteractive)
+{
+    setEnabled (shouldBeInteractive);
+    if (interactive == shouldBeInteractive)
+        return;
+
+    interactive = shouldBeInteractive;
+
+    if (! interactive)
+    {
+        hovered = false;
+        pressed = false;
+        dragging = false;
+    }
+
+    setMouseCursor (interactive ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+    startAnimating();
+    repaint();
+}
+
+void VortexChopTile::setDimmed (bool shouldDim)
+{
+    if (dimmed == shouldDim)
+        return;
+
+    dimmed = shouldDim;
+    startAnimating();
+    repaint();
+}
+
+void VortexChopTile::startAnimating()
+{
+    if (! isTimerRunning())
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
+}
+
+void VortexChopTile::timerCallback()
+{
+    const float dt = onyx::tickSeconds (lastTickMs);
+    const float hoverTarget = (interactive && hovered) ? 1.0f : 0.0f;
+    const float pressTarget = (interactive && pressed) ? 1.0f : 0.0f;
+    const float dimTarget = dimmed ? 1.0f : 0.0f;
+    const float dragTarget = (dragSource || dropTarget) ? 1.0f : 0.0f;
+    const float oldHover = hoverT;
+    const float oldPress = pressT;
+    const float oldDim = dimT;
+    const float oldDrag = dragT;
+
+    onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
+    onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
+    onyx::easeTowards (dimT, dimTarget, dt, 0.10f);
+    onyx::easeTowards (dragT, dragTarget, dt, 0.07f);
+
+    if (hoverT == hoverTarget && pressT == pressTarget && dimT == dimTarget && dragT == dragTarget)
+        stopTimer();
+
+    if (hoverT != oldHover || pressT != oldPress || dimT != oldDim || dragT != oldDrag)
+        repaint();
+}
+
+void VortexChopTile::mouseEnter (const juce::MouseEvent&)
+{
+    hovered = true;
+    startAnimating();
+}
+
+void VortexChopTile::mouseExit (const juce::MouseEvent&)
+{
+    hovered = false;
+    startAnimating();
+}
+
+void VortexChopTile::mouseDown (const juce::MouseEvent& e)
+{
+    if (! interactive)
+        return;
+
+    if (e.mods.isPopupMenu())
+    {
+        pressed = false;
+        dragging = false;
+        if (onContextMenu != nullptr)
+            onContextMenu (e.getScreenPosition());
+        return;
+    }
+
+    if (e.mods.isLeftButtonDown() && e.getNumberOfClicks() == 1)
+    {
+        grabKeyboardFocus();
+        pressed = true;
+        dragging = false;
+        startAnimating();
+    }
+}
+
+void VortexChopTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! interactive || ! pressed)
+        return;
+
+    if (! dragging)
+    {
+        if (e.getDistanceFromDragStart() < 4)
+            return;
+
+        dragging = true;
+        pressed = false;
+
+        if (onDragStart != nullptr)
+            onDragStart();
+    }
+
+    if (onDragMove != nullptr)
+        onDragMove (e.getScreenPosition());
+}
+
+void VortexChopTile::mouseUp (const juce::MouseEvent& e)
+{
+    if (! interactive)
+        return;
+
+    if (dragging)
+    {
+        dragging = false;
+        pressed = false;
+        if (onDragEnd != nullptr)
+            onDragEnd (e.getScreenPosition());
+    }
+    else
+    {
+        pressed = false;
+    }
+
+    startAnimating();
+}
+
+void VortexChopTile::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& details)
+{
+    if (! interactive || onScroll == nullptr)
+        return;
+
+    if (details.deltaY < 0.0f)
+        onScroll (1);
+    else if (details.deltaY > 0.0f)
+        onScroll (-1);
+}
+
+bool VortexChopTile::keyPressed (const juce::KeyPress& key)
+{
+    if (! interactive)
+        return false;
+
+    if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey)
+    {
+        if (onContextMenu != nullptr)
+            onContextMenu (localPointToGlobal (getLocalBounds().getCentre()));
+
+        return true;
+    }
+
+    if (key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey)
+    {
+        if (onScroll != nullptr)
+            onScroll (key == juce::KeyPress::rightKey ? 1 : -1);
+
+        return true;
+    }
+
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> VortexChopTile::createAccessibilityHandler()
+{
+    return makePressHandler (*this, juce::AccessibilityRole::button, [this]
+    {
+        if (interactive && onContextMenu != nullptr)
+            onContextMenu (localPointToGlobal (getLocalBounds().getCentre()));
+    });
+}
+
+void VortexChopTile::focusGained (juce::Component::FocusChangeType) { repaint(); }
+void VortexChopTile::focusLost (juce::Component::FocusChangeType) { repaint(); }
+
+void VortexChopTile::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float hover = interactive ? hoverT : 0.0f;
+    const float dim = juce::jlimit (0.0f, 1.0f, dimT);
+    const float drag = juce::jlimit (0.0f, 1.0f, dragT);
+    const float opacity = (1.0f - 0.58f * dim) * (dragSource ? 1.0f - 0.42f * drag : 1.0f);
+    const bool fade = opacity < 0.999f;
+
+    if (fade)
+        g.beginTransparencyLayer (opacity);
+
+    const auto body = bounds.translated (0.0f, -1.5f * hover);
+
+    if (dropTarget || hover > 0.001f)
+    {
+        if (dropTarget)
+        {
+            g.setColour (onyx::white.withAlpha (0.035f * drag));
+            g.fillRoundedRectangle (body.expanded (5.0f), 16.0f);
+            g.setColour (onyx::white.withAlpha (0.045f * drag));
+            g.fillRoundedRectangle (body.expanded (2.5f), 14.0f);
+        }
+
+        g.setColour (onyx::white.withAlpha (dropTarget ? 0.18f * drag : 0.04f * hover));
+        g.drawRoundedRectangle (body.expanded (0.75f), 12.75f, 1.0f);
+    }
+
+    {
+        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (22, 25, 30), body.getX(), body.getY(),
+                                                 juce::Colour::fromRGB (17, 19, 23),
+                                                 body.getX() + body.getWidth() * 0.26f, body.getBottom(), false);
+        g.setGradientFill (bodyGradient);
+        g.fillRoundedRectangle (body, 12.0f);
+    }
+
+    const auto baseBorder = juce::Colour::fromRGB (33, 37, 43).interpolatedWith (juce::Colour::fromRGB (52, 58, 67), hover);
+    const auto border = baseBorder.interpolatedWith (onyx::white.withAlpha (0.88f), dropTarget ? drag : 0.0f);
+    g.setColour (border);
+    g.drawRoundedRectangle (body.reduced (0.5f), 12.0f, dropTarget ? 1.4f : 1.0f);
+
+    const float innerX = body.getX() + 11.0f;
+    const float innerW = body.getWidth() - 22.0f;
+    const auto numberText = juce::String (number).paddedLeft ('0', 2);
+
+    g.setColour (muted ? onyx::muted : onyx::text);
+    g.setFont (onyx::uiFont (13.0f, true, 0.08f));
+    g.drawText (numberText, juce::Rectangle<float> (innerX, body.getY() + 6.0f, 30.0f, 17.0f),
+                juce::Justification::centredLeft, false);
+
+    g.setColour (onyx::faint);
+    g.setFont (onyx::uiFont (8.5f, true, 0.10f));
+    g.drawText ("S" + juce::String (sourceSlice + 1).paddedLeft ('0', 2),
+                juce::Rectangle<float> (innerX + 30.0f, body.getY() + 8.0f, 62.0f, 14.0f),
+                juce::Justification::centredLeft, false);
+
+    // Drag grip: 2 x 3 dots, top-right.
+    {
+        const float gx = body.getRight() - 11.0f - 6.0f;
+        const float gy = body.getY() + 10.0f;
+        g.setColour (onyx::faint.withAlpha (0.45f));
+
+        for (int col = 0; col < 2; ++col)
+            for (int row = 0; row < 3; ++row)
+                g.fillEllipse (gx + static_cast<float> (col) * 4.0f, gy + static_cast<float> (row) * 4.0f, 2.0f, 2.0f);
+    }
+
+    const auto detailFont = onyx::uiFont (8.5f, false, 0.07f);
+    g.setColour (muted ? onyx::err.withAlpha (0.85f) : onyx::muted);
+    g.setFont (detailFont);
+    g.drawText (onyx::ellipsize (detailFont, detail.toUpperCase(), innerW),
+                juce::Rectangle<float> (innerX, body.getY() + 23.0f, innerW, 12.0f),
+                juce::Justification::centredLeft, false);
+
+    const juce::Rectangle<float> waveArea (innerX, body.getBottom() - 8.0f - 25.0f, innerW, 25.0f);
+
+    if (peaks.empty())
+    {
+        g.setColour (juce::Colour::fromRGB (36, 39, 45).withAlpha (0.7f));
+        g.fillRect (waveArea.getX(), waveArea.getCentreY(), waveArea.getWidth(), 1.0f);
+    }
+    else
+    {
+        onyx::fillWaveGradient (g, peaks, waveArea, muted ? 0.22f : 1.0f, 0.94f);
+    }
+
+    if (muted)
+    {
+        g.setColour (onyx::err.withAlpha (0.60f));
+        g.drawLine (waveArea.getX(), waveArea.getCentreY(), waveArea.getRight(), waveArea.getCentreY(), 1.0f);
+    }
+
+    if (dropTarget)
+    {
+        g.setColour (onyx::white.withAlpha (0.86f));
+        g.setFont (onyx::uiFont (8.5f, true, 0.10f));
+        g.drawText ("DROP HERE", body.reduced (8.0f), juce::Justification::centred, false);
+    }
+
+    if (fade)
+        g.endTransparencyLayer();
+
+    if (hasKeyboardFocus (true))
+    {
+        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+    }
+}
