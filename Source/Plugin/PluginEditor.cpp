@@ -593,6 +593,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     gridKnob.setValue (state.slicesPerBar);
     transposeKnob.setValue (state.transposeSemitones);
     chopsMode = state.chopsMode;
+    chopEdits = state.chopEdits;
 
     resized();
     waveRevision = 0;
@@ -1941,6 +1942,7 @@ void VortexAudioProcessorEditor::beginLoad (const juce::File& file, bool preserv
         chopEdits.clear();
         chopPeaks.clear();
         chopsPage = 0;
+        persistChopsState();
     }
 
     clearChopsFinalOutput();
@@ -2016,7 +2018,6 @@ void VortexAudioProcessorEditor::beginSlice()
 
     cancelChopsJob();
     clearChopsFinalOutput();
-    chopEdits.clear();
     chopPeaks.clear();
     chopsPage = 0;
     ++chopUiRevision;
@@ -2249,6 +2250,7 @@ void VortexAudioProcessorEditor::invalidateRender (const juce::String& reason)
 
     renderStale = true;
     rendered = {};
+    persistChopsState();
 
     // Drop the exported WAVs and preview clips, but keep the tile metadata so
     // the stale grid can still show what will be rebuilt.
@@ -3148,14 +3150,7 @@ void VortexAudioProcessorEditor::setChopsMode (bool enabled)
         stopPreviewAndClearClip();
 
     chopsMode = enabled;
-
-    auto state = processorRef.getSessionState();
-
-    if (state.chopsMode != enabled)
-    {
-        state.chopsMode = enabled;
-        processorRef.setSessionState (state);
-    }
+    persistChopsState();
 
     if (chopsMode)
         syncChopsFromRender();
@@ -3163,6 +3158,34 @@ void VortexAudioProcessorEditor::setChopsMode (bool enabled)
         ++chopUiRevision;
 
     updateControls();
+}
+
+void VortexAudioProcessorEditor::persistChopsState()
+{
+    auto state = processorRef.getSessionState();
+    state.chopsMode = chopsMode;
+    state.chopEdits = chopEdits;
+
+    if (rendered.ok && rendered.plan.valid && ! chopEdits.empty()
+        && static_cast<int> (chopEdits.size()) == rendered.plan.sliceCount
+        && vortex::chops::validateChops (rendered.plan, chopEdits))
+    {
+        state.chopBars = rendered.plan.bars;
+        state.chopSlicesPerBar = rendered.plan.slicesPerBar;
+        state.chopTransposeSemitones = rendered.plan.pitchSemitones;
+        state.chopSourceBpm = rendered.plan.sourceBpm;
+        state.chopTargetBpm = rendered.plan.targetBpm;
+    }
+    else
+    {
+        state.chopBars = 0;
+        state.chopSlicesPerBar = 0;
+        state.chopTransposeSemitones = 0;
+        state.chopSourceBpm = 0.0;
+        state.chopTargetBpm = 0.0;
+    }
+
+    processorRef.setSessionState (state);
 }
 
 void VortexAudioProcessorEditor::syncChopsFromRender()
@@ -3173,19 +3196,28 @@ void VortexAudioProcessorEditor::syncChopsFromRender()
         chopPeaks.clear();
         chopsPage = 0;
         clearChopsFinalOutput();
+        persistChopsState();
     }
     else
     {
+        const auto session = processorRef.getSessionState();
+        const auto& plan = rendered.plan;
+        const bool signatureMatches = session.chopBars == plan.bars
+                                   && session.chopSlicesPerBar == plan.slicesPerBar
+                                   && session.chopTransposeSemitones == plan.pitchSemitones
+                                   && std::abs (session.chopSourceBpm - plan.sourceBpm) < 0.01
+                                   && std::abs (session.chopTargetBpm - plan.targetBpm) < 0.01;
         std::string error;
 
-        if (! vortex::chops::validateChops (rendered.plan, chopEdits, &error))
+        if (! signatureMatches || ! vortex::chops::validateChops (plan, chopEdits, &error))
         {
-            chopEdits = vortex::chops::defaultChops (rendered.plan);
+            chopEdits = vortex::chops::defaultChops (plan);
             clearChopsFinalOutput();
         }
 
         rebuildChopPeaks();
         chopsPage = juce::jlimit (0, chopPageCount() - 1, chopsPage);
+        persistChopsState();
     }
 
     ++chopUiRevision;
@@ -3217,6 +3249,7 @@ void VortexAudioProcessorEditor::resetChopEdits()
     rebuildChopPeaks();
     clearChopsFinalOutput();
     ++chopUiRevision;
+    persistChopsState();
     setStatus ("Chops reset to the original order.", false);
     updateControls();
 }
@@ -3304,6 +3337,7 @@ void VortexAudioProcessorEditor::beginRenderChops()
         chopEdits = vortex::chops::defaultChops (rendered.plan);
         rebuildChopPeaks();
         ++chopUiRevision;
+        persistChopsState();
     }
 
     cancelChopsJob();
@@ -3569,6 +3603,7 @@ void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> sc
 
     clearChopsFinalOutput();
     ++chopUiRevision;
+    persistChopsState();
     setStatus ("Chop moved to position " + juce::String (target + 1).paddedLeft ('0', 2) + ".", false);
     updateControls();
 }
@@ -3669,6 +3704,7 @@ void VortexAudioProcessorEditor::commitChopEdit (int slotIndex, const vortex::ch
     chopEdits[static_cast<size_t> (slotIndex)] = edit;
     clearChopsFinalOutput();
     ++chopUiRevision;
+    persistChopsState();
     setStatus (status, false);
     updateControls();
 }

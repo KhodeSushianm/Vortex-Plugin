@@ -2218,6 +2218,77 @@ void testChops()
                    && error == "cancelled" && cancelled.isEmpty(),
                "cancelled chop render returns no partial audio");
     }
+
+    // Final-loop-only export: one 24-bit ACID WAV, no per-chop files.
+    {
+        const auto dir = tempDir() / "chops_export";
+        std::filesystem::remove_all (dir);
+
+        chops::ChopsRequest exportRequest;
+        exportRequest.edits = defaults;
+        exportRequest.spliceFadeMs = 3.0;
+        exportRequest.normalize = true;
+        exportRequest.targetPeak = 0.891f;
+
+        AudioClip finalLoop;
+        error.clear();
+        check (chops::renderChops (base, plan, exportRequest, linearStretcher, finalLoop, &error),
+               "chops final loop renders for export", error);
+
+        vortex::analysis::KeyResult key;
+        key.valid = true;
+        key.root = 2;
+        key.minor = false;
+        key.confidence = 0.9;
+
+        vortex::io::ExportSettings exportSettings;
+        exportSettings.directory = dir.string();
+        exportSettings.baseName = "Chops Test";
+        exportSettings.writeSlices = false;
+        exportSettings.variantSuffix = "Chops";
+
+        vortex::io::ExportResult result;
+        error.clear();
+        const bool exported = vortex::io::exportLoop (finalLoop, plan, key, exportSettings, result, &error);
+        check (exported, "chops final loop exports", error);
+        check (result.slicePaths.empty(), "chops export writes no per-chop WAV files");
+        check (result.loopPath.find ("Chops Test_120bpm_4bar_Dmaj_Chops.wav") != std::string::npos,
+               "chops export file name carries tempo, bars, key and Chops suffix", result.loopPath);
+
+        int fileCount = 0;
+        int subdirCount = 0;
+        std::error_code ec;
+
+        for (const auto& entry : std::filesystem::directory_iterator (dir, ec))
+        {
+            if (entry.is_directory())
+                ++subdirCount;
+            else if (entry.is_regular_file())
+                ++fileCount;
+        }
+
+        check (fileCount == 1 && subdirCount == 0,
+               "chops export folder contains only the final loop WAV",
+               "files " + std::to_string (fileCount) + ", folders " + std::to_string (subdirCount));
+
+        AudioClip reloaded;
+        vortex::io::WavInfo info;
+
+        if (vortex::io::readWavFile (result.loopPath, reloaded, &info, &error))
+        {
+            check (info.bitsPerSample == 24, "chops exported loop is 24-bit");
+            check (info.hasAcidChunk, "chops exported loop carries an ACID chunk");
+            check (reloaded.numFrames() == plan.loopFrames, "chops exported loop length is exact");
+            checkNear (info.metadata.tempoBpm, 120.0, 1.0e-3, "chops export tempo metadata is correct");
+            check (info.metadata.numBeats == plan.bars * plan.beatsPerBar, "chops export beat count is correct");
+            check (std::abs (clipPeak (reloaded) - exportRequest.targetPeak) <= 0.002f,
+                   "chops exported loop keeps the normalised peak");
+        }
+        else
+        {
+            check (false, "chops exported loop reads back", error);
+        }
+    }
 }
 
 void testPreviewPlayback()

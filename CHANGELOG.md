@@ -44,6 +44,22 @@ separate release line.
 
 ### Added
 
+- Chops mode: the 3 x 2 area switches between `VARIATIONS` and `CHOPS`, showing
+  numbered chop tiles with mini waveforms, paging and mouse-wheel paging.
+  Left-drag reorders chops; right-click offers Reverse, Pitch (-12..+12),
+  Repeat (x2/x3/x4), Mute and Reset. The hero becomes `RENDER CHOPS` and
+  produces an auditionable/draggable final-output tile.
+- `VortexCore::Chops` implements the chop edit model, validation, pitch caching
+  (slot length preserved through Rubber Band), repeats, reversed slices, mute,
+  splice fades, normalisation and cancellation.
+- Chops export writes only the final loop WAV with ACID metadata (24-bit, exact
+  loop length); per-chop WAVs are never emitted.
+- Session state XML v4 persists Chops mode, chop edits and the plan signature.
+  Older states load with Chops off, and edits are accepted on restore only when
+  the signature matches and the list validates.
+- Chops regression tests cover default/validation, reordering, mute, reverse,
+  repeats, pitch cache/stretch, splice fades/normalisation, cancellation and
+  final-loop-only export.
 - Manual source-tempo override in the top bar (`SOURCE BPM`): type any value
   from 20 to 300 BPM, or `AUTO`/empty to use the detected tempo. The value is
   persisted in the session and invalidates a rendered loop so it is re-sliced
