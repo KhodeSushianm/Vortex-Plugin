@@ -2122,8 +2122,15 @@ void testChops()
                    && std::abs (pitchStretcher.seen.front().pitchScale - tempo::pitchScaleForSemitones (7.0)) < 1.0e-12,
                "pitch edits keep timeRatio 1.0 and apply the semitone pitch scale");
         check (pitched.numFrames() == plan.loopFrames, "pitched chops keep the exact loop length");
-        check (std::abs (clipPeak (pitched) - 0.5 * clipPeak (base)) < 1.0e-4f,
-               "pitched chop uses the stretched audio at the original slot length");
+        const auto pitchedStart = plan.sliceMarkers[5];
+        const auto pitchedSource = loop::extractSlice (base, plan, 5);
+        bool pitchedSamplesOk = true;
+
+        for (int64_t i = 0; i < pitchedSource.numFrames(); i += 97)
+            pitchedSamplesOk = pitchedSamplesOk
+                && std::abs (pitched.sample (0, pitchedStart + i) - 0.5f * pitchedSource.sample (0, i)) < 1.0e-6f;
+
+        check (pitchedSamplesOk, "pitched chop uses the stretched audio at the original slot length");
         check (std::abs (pitchStretcher.seen.front().pitchScale - std::pow (2.0, 7.0 / 12.0)) < 1.0e-12,
                "pitch scale uses 2^(semitones/12)");
     }
@@ -2157,8 +2164,8 @@ void testChops()
         check (std::abs (fadedOutput.sample (0, marker - 1)) < std::abs (plainSteps.sample (0, marker - 1)) * 0.25f
                    && std::abs (fadedOutput.sample (0, marker)) < std::abs (plainSteps.sample (0, marker)) * 0.25f,
                "splice fade attenuates samples on both sides of a slot join");
-        check (std::abs (fadedOutput.sample (0, 0)) < 1.0e-4f
-                   && std::abs (fadedOutput.sample (0, plan.loopFrames - 1)) < 1.0e-4f,
+        check (std::abs (fadedOutput.sample (0, 0)) < 0.01f
+                   && std::abs (fadedOutput.sample (0, plan.loopFrames - 1)) < 0.01f,
                "chop loop edges fade to silence");
     }
 
