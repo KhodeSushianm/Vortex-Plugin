@@ -1,9 +1,15 @@
 # Intelligent Arrangement Engine
 
-This module adds a structural arrangement-planning layer on top of the Phase 2
-slice grid and slice descriptors. It creates event maps; it does not render or
-synthesize new notes. Audio rendering and advanced splice processing remain
-downstream work.
+This module adds a structural arrangement-planning and rendering layer on
+top of the Phase 2 slice grid and slice descriptors. The planner creates event
+maps that reference only existing source slices; the Phase 5 offline pipeline
+renders those maps into fixed-grid audio clips. It does not synthesize new
+notes, chords, instruments or external samples.
+
+Source slices are linearly resampled to the duration of their destination grid
+slot. Explicit rest events remain silent. The plugin exposes the four rendered
+arrangements through the Onyx Arrange mode for audition, WAV export and drag
+and drop.
 
 ## Inputs and controls
 
@@ -42,5 +48,6 @@ introduced.
 
 The JUCE-free VortexCoreTests suite covers deterministic output, seed
 sensitivity, structural diversity, event bounds, downbeat preservation,
-feature-aware planning, malformed-plan overflow guards, OfflineEngine
-integration, cancellation at the planning boundary and invalid settings.
+feature-aware planning, malformed-plan overflow guards, audio-map dimensions,
+faithful-flow sample identity, explicit rest silence, OfflineEngine integration,
+cancellation and invalid settings.
