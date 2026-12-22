@@ -2491,7 +2491,7 @@ void VortexMainRow::paint (juce::Graphics& g)
     }
 
     // Tag on the right (measured first so long titles can never run under it).
-    const auto tagFont = onyx::uiFont (9.0f, true, 0.10f);
+    const auto tagFont = onyx::uiFont (10.0f, true, 0.10f);
     const juce::String tagText = "WAV 24-BIT";
     const float tagTextW = onyx::textWidth (tagFont, tagText);
     const juce::Rectangle<float> tag (body.getRight() - 13.0f - (tagTextW + 18.0f), cy - 10.0f, tagTextW + 18.0f, 20.0f);
@@ -2866,7 +2866,7 @@ void VortexResultTile::paint (juce::Graphics& g)
                 juce::Justification::centredLeft, true);
 
     g.setColour (onyx::muted);
-    g.setFont (onyx::uiFont (9.0f, false, 0.08f));
+    g.setFont (onyx::uiFont (10.0f, false, 0.08f));
     g.drawText (subtitle.toUpperCase(), juce::Rectangle<float> (innerX, body.getY() + 24.0f, innerW - 18.0f, 12.0f),
                 juce::Justification::centredLeft, true);
 

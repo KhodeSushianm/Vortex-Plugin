@@ -68,6 +68,7 @@ public:
         int variationStyle = 0;       // 0 = all styles, 1..6 = a specific style
         std::uint32_t variationSeed = 1;
         juce::String renderFolderPath; // empty = Documents/Vortex/Renders
+        bool reduceMotion = false;      // stop the animated backdrop
 
         // Chops mode: the switch state plus the edited chop list. The signature
         // ties edits to the plan that produced them so a stale list is reset.

@@ -4,6 +4,45 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.1.2] - 2026-12-22
+
+Interface professional pass: resizable window, readable secondary text and a
+single source of truth for the layout.
+
+### Changed
+
+- The editor window can now be resized from 75 % to 150 % of the design size.
+  The whole interface lives on one 980 x 680 surface that is scaled and centred
+  as a unit, so controls keep their proportions and spacing at every size.
+- Every control and paint call now reads its position from one metrics block
+  instead of repeated literals; the vertical rhythm between the display, main
+  row, mode switch and tiles is a consistent 16 px, and the last tile row now
+  clears the footer.
+- The Arrange mode shows four wider tiles in two columns, so the grid no longer
+  leaves two empty cells.
+- Secondary text uses a brighter grey (`faint`, about 4.8:1 on the background)
+  and no label is smaller than 10 px.
+- The footer reports the real export sample rate instead of a hard-coded
+  `48 KHZ`, and the duplicated seed readout was removed; the right column shows
+  the last exported file and its folder instead.
+- BPM readouts drop the trailing `.0` (`128` instead of `128.0`).
+- The preferred typefaces fall back through Segoe UI, Arial and JUCE's default
+  when Bahnschrift is not installed.
+
+### Added
+
+- Chop edits can be undone and redone (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, 32 steps).
+- Ctrl+M reduces background motion; the choice is saved with the session, and
+  the ambient backdrop clock dropped from 20 Hz to 15 Hz.
+- Hovering the window shows the full text of a status error, which the strip
+  otherwise ellipsizes.
+
+### Fixed
+
+- Documentation and theme comments referenced a 900 x 620 design and a
+  `Designs/vortex-onyx.html` file that is not in the repository; both now match
+  the 980 x 680 canvas that the code builds.
+
 ## [1.1.1] - 2026-12-22
 
 UI consistency pass and Chops swap fix.

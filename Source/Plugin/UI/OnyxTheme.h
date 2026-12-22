@@ -12,8 +12,8 @@
     Vortex Onyx theme: palette, typography and small vector helpers shared by
     the editor and its custom controls.
 
-    Pixel reference: Designs/vortex-onyx.html (900 x 620) scaled up to the
-    980 x 680 fixed window used by the editor.
+    Design canvas: 980 x 680. The editor scales that canvas as one surface when
+    the window is resized, so every coordinate here stays in design pixels.
 */
 namespace onyx
 {
@@ -31,8 +31,8 @@ inline const juce::Colour lineSoft     { juce::Colour::fromRGB (28, 31, 36) };
 inline const juce::Colour well         { juce::Colour::fromRGB (7, 8, 10) };
 inline const juce::Colour text         { juce::Colour::fromRGB (242, 244, 247) };
 inline const juce::Colour muted        { juce::Colour::fromRGB (138, 144, 153) };
-inline const juce::Colour faint        { juce::Colour::fromRGB (92, 98, 108) };
-inline const juce::Colour ghost        { juce::Colour::fromRGB (75, 80, 90) };
+inline const juce::Colour faint        { juce::Colour::fromRGB (124, 131, 141) };  // >= 4.5:1 on bg0
+inline const juce::Colour ghost        { juce::Colour::fromRGB (106, 112, 121) };
 inline const juce::Colour silver       { juce::Colour::fromRGB (201, 207, 216) };
 inline const juce::Colour white        { juce::Colour::fromRGB (246, 248, 251) };
 inline const juce::Colour err          { juce::Colour::fromRGB (217, 105, 76) };
@@ -44,6 +44,29 @@ inline juce::String ellipsis() { return juce::String::charToString (static_cast<
 //==============================================================================
 // Typography
 //==============================================================================
+/**
+    Picks the first installed family from a short fallback chain. Without this a
+    machine that lacks the preferred face silently gets JUCE's default font.
+*/
+inline juce::String chooseFontFamily (const juce::String& preferred, const juce::String& alternative)
+{
+    const auto key = preferred + "|" + alternative;
+    static std::map<juce::String, juce::String> cache;
+
+    if (const auto it = cache.find (key); it != cache.end())
+        return it->second;
+
+    const auto installed = juce::Font::findAllTypefaceNames();
+    juce::String chosen = preferred;
+
+    if (! installed.contains (preferred, true))
+        chosen = installed.contains (alternative, true) ? alternative
+                                                       : juce::Font::getDefaultSansSerifFontName();
+
+    cache.emplace (key, chosen);
+    return chosen;
+}
+
 /** Display typeface: technical, slightly condensed and much easier to read at small sizes. */
 inline juce::Font displayFont (float height, bool bold = false, float trackingEm = 0.0f)
 {
@@ -60,7 +83,8 @@ inline juce::Font displayFont (float height, bool bold = false, float trackingEm
     if (it != cache.end())
         return it->second;
 
-    juce::Font font (juce::FontOptions ("Bahnschrift", height, bold ? juce::Font::bold : juce::Font::plain));
+    juce::Font font (juce::FontOptions (chooseFontFamily ("Bahnschrift", "Segoe UI"),
+                                       height, bold ? juce::Font::bold : juce::Font::plain));
 
     if (trackingEm != 0.0f)
         font = font.withExtraKerningFactor (trackingEm);
@@ -83,7 +107,8 @@ inline juce::Font bodyFont (float height, bool bold = false, float trackingEm = 
     if (it != cache.end())
         return it->second;
 
-    juce::Font font (juce::FontOptions ("Segoe UI", height, bold ? juce::Font::bold : juce::Font::plain));
+    juce::Font font (juce::FontOptions (chooseFontFamily ("Segoe UI", "Arial"),
+                                       height, bold ? juce::Font::bold : juce::Font::plain));
 
     if (trackingEm != 0.0f)
         font = font.withExtraKerningFactor (trackingEm);

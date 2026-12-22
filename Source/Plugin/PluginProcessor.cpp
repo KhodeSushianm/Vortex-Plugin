@@ -179,6 +179,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("variationStyle", state.variationStyle);
     xml.setAttribute ("variationSeed", static_cast<int> (state.variationSeed));
     xml.setAttribute ("renderFolderPath", state.renderFolderPath);
+    xml.setAttribute ("reduceMotion", state.reduceMotion);
     xml.setAttribute ("chopsMode", state.chopsMode);
     xml.setAttribute ("chopBars", state.chopBars);
     xml.setAttribute ("chopSlicesPerBar", state.chopSlicesPerBar);
@@ -238,6 +239,7 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
     state.renderFolderPath = (savedFolderPath.isNotEmpty() && juce::File::isAbsolutePath (savedFolderPath))
                                  ? juce::File (savedFolderPath).getFullPathName()
                                  : juce::String();
+    state.reduceMotion = xml->getBoolAttribute ("reduceMotion", false);
 
     // Chops state (version 4+). Older sessions simply have no chops data and
     // load with Chops mode off and default chops once the loop is rendered.

@@ -1,7 +1,7 @@
 # Phase 3b - Onyx UI redesign (shipped)
 
 Goal: replace the Obsidian 720 x 768 interface with the approved **Onyx**
-900 x 620 dark minimal design, without changing any engine, export, state or
+980 x 680 dark minimal design, without changing any engine, export, state or
 preview-handshake behaviour.
 
 ## Scope
@@ -9,14 +9,14 @@ preview-handshake behaviour.
 | In | Out (later phase) |
 |---|---|
 | Onyx visual system: monochrome white/silver on charcoal, airy spacing | Resizable / multi-theme UI |
-| Fixed 900 x 620 horizontal editor | MIDI-triggered sampler playback |
+| Fixed 980 x 680 horizontal editor | MIDI-triggered sampler playback |
 | Hero **SLICE** disc + progress ring, three rotary knobs, seed strip | Tempo-following re-render without SLICE |
 | 3 x 2 variation grid after SLICE (always six seeded styles) | Live re-render while dragging a knob |
 | Explicit view states: Empty / Analysed / Rendering / Stale / Ready | Waveform recording / editing |
 
 ## Shipped behaviour
 
-### 1. Onyx layout (900 x 620)
+### 1. Onyx layout (980 x 680)
 
 | Region | Contents |
 |---|---|

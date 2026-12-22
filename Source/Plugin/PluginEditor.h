@@ -19,6 +19,7 @@ class VortexEngineJob;
 class VortexChopsJob;
 class VortexBackdrop;
 class VortexChromeLayer;
+class VortexSurface;
 
 /** Dark Onyx popup-menu styling. */
 class VortexLookAndFeel : public juce::LookAndFeel_V4
@@ -504,6 +505,7 @@ private:
 class VortexAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::DragAndDropContainer,
                                    public juce::FileDragAndDropTarget,
+                                   public juce::SettableTooltipClient,
                                    private juce::Timer
 {
 public:
@@ -524,6 +526,10 @@ public:
 
 private:
     friend class VortexChromeLayer;
+    friend class VortexSurface;
+
+    /** Positions every control inside the fixed 980 x 680 design surface. */
+    void layoutSurface();
 
     enum class ViewState { Empty, Analysed, Rendering, Stale, Ready };
 
@@ -587,6 +593,10 @@ private:
     void endChopDrag (int slot, juce::Point<int> screenPos);
     void showChopMenu (int slot, juce::Point<int> screenPos);
     void commitChopEdit (int slot, const vortex::chops::ChopEdit& edit, const juce::String& status);
+    void pushChopUndo();
+    void undoChopEdit();
+    void redoChopEdit();
+    void toggleReduceMotion();
 
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
@@ -705,6 +715,8 @@ private:
     int chopUiRevision = 0;
     int lastChopUiRevision = -1;
     std::vector<vortex::chops::ChopEdit> chopEdits;
+    std::vector<std::vector<vortex::chops::ChopEdit>> chopUndoStack;
+    std::vector<std::vector<vortex::chops::ChopEdit>> chopRedoStack;
     std::vector<std::vector<float>> chopPeaks;
     juce::File chopsFinalFile;
 
@@ -725,6 +737,7 @@ private:
 
     VortexLookAndFeel lookAndFeel;
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
+    std::unique_ptr<VortexSurface> surface;
     std::unique_ptr<VortexBackdrop> backdrop;
     std::unique_ptr<VortexChromeLayer> chromeLayer;
     float ledPhase = 0.0f;

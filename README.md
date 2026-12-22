@@ -7,7 +7,7 @@ drop a sample in, set the chop grid, hit **Slice**, and drag the result straight
 onto FL Studio's Playlist. Phase 2 adds in-key transposition and a family of
 seeded arrangement variations (Straight, Drop, Stutter, Roll, Reverse, Half Time)
 on the same sample-accurate grid. Phase 3b replaces the Obsidian UI with the
-monochrome **Onyx** 900 x 620 interface and keeps the in-plugin preview that
+monochrome **Onyx** 980 x 680 interface and keeps the in-plugin preview that
 locks to the host transport. Phase 4 splits the v1.0.0 release: preview and
 variation hot paths are tuned, audition states are polished, and Windows
 packaging is versioned with checksums and tag-driven GitHub releases. **Chops
@@ -25,7 +25,7 @@ pitch-shift, repeat, mute or reset them, then render and export one final loop.
 | 1 | Offline engine: import → analyze → time-map → slice → export | ✅ done |
 | 2 | Arrangement engine: in-key transposition, styles, seeded variations | ✅ done |
 | 3 | Obsidian 3D UI + synced preview | ✅ done |
-| 3b | Onyx 900 × 620 redesign, 6-variation grid, explicit view states | ✅ done |
+| 3b | Onyx 980 × 680 redesign, 6-variation grid, explicit view states | ✅ done |
 | 4 | Polish, optimise, package, release | ✅ done (v1.0.0) |
 | 5-7 | Memory/CPU/UX improvements, Chops mode, test hardening | ✅ done (v1.1.0) |
 
@@ -96,7 +96,7 @@ See `docs/chops.md` for the edit model, render pipeline and state details.
 
 ## What Phase 3b does
 
-Phase 3b swaps the Obsidian window for **Onyx** — a dark, minimal 900 × 620
+Phase 3b swaps the Obsidian window for **Onyx** — a dark, minimal 980 × 680
 horizontal layout in white/silver on charcoal — while keeping every engine,
 export, state and preview behaviour intact:
 
@@ -262,7 +262,7 @@ CHANGELOG.md            release history through v1.0.0
 docs/phase-1.md         design notes, test matrix, measurements
 docs/phase-2.md         arrangement engine design and shipped behaviour
 docs/phase-3.md         Obsidian UI + synced preview design and playback protocol
-docs/phase-3b.md        Onyx 900 x 620 redesign, controls, view states
+docs/phase-3b.md        Onyx 980 x 680 redesign, controls, view states
 docs/phase-4.md         v1.0.0 polish, performance, packaging and release
 docs/chops.md           Chops mode editing, render pipeline, export and state
 ```
