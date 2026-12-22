@@ -514,7 +514,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     sourceBpmEditor.setJustification (juce::Justification::centred);
     sourceBpmEditor.setInputRestrictions (8, "0123456789.AUTOauto ");
     sourceBpmEditor.setFont (onyx::uiFont (11.0f, true, 0.04f));
-    sourceBpmEditor.setIndents (5, 2, 5, 2);
+    sourceBpmEditor.setIndents (5, 2);
     sourceBpmEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour::fromRGB (20, 22, 26));
     sourceBpmEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour::fromRGB (43, 48, 56));
     sourceBpmEditor.setColour (juce::TextEditor::focusedOutlineColourId, onyx::white.withAlpha (0.65f));
