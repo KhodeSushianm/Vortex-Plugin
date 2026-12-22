@@ -1,5 +1,10 @@
 # Phase 5 — Intelligent Arrangement integration
 
+**Status: shipped.** Verified by Windows CI run 111 (run ID `51117786339`) on
+commit `8f4826f`, which built the VST3, ran both test suites and packaged the
+artifact successfully. The earlier failure of the cancellation test was fixed
+by correcting the expected stage from `Rendering` to `Planning`.
+
 ## Goal
 
 Connect the Phase 4 structural planner to the plugin offline render pipeline and Onyx interface without changing the existing six variation styles or Chops workflow.
@@ -23,3 +28,14 @@ Connect the Phase 4 structural planner to the plugin offline render pipeline and
 ## Verification
 
 VortexCoreTests covers arrangement audio dimensions, faithful-flow sample identity, explicit silence for rest events, and the existing planner invariants. Windows CI is the release gate for the plugin and Onyx integration.
+
+### Evidence
+
+| Item | Value |
+|---|---|
+| Workflow run | 111, run ID `51117786339` |
+| Tested commit | `8f4826f` (`Fix arrangement planning cancellation test stage`) |
+| Branch | `main` (the Phase 5 branch was merged into `main` as a fast-forward) |
+| Result | success |
+| Jobs | Configure, build plugin and tests, run unit tests, benchmark, package VST3, upload artifact — all success |
+| Release job | skipped, as designed (tags only) |

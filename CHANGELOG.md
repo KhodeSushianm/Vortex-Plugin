@@ -4,6 +4,31 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.2.0] - 2026-12-22
+
+Phase 5 — intelligent arrangement. Feature release on top of v1.1.1.
+
+### Added
+
+- Arrangement planner (`Core/ArrangementEngine.*`): four deterministic,
+  feature-aware structures built only from the rendered loop's own slices —
+  Faithful Flow, Energy Arc, Broken Groove and Breakdown Return.
+- Arrangement audio rendering on the destination grid: each source slice is
+  resampled to its slot length and explicit rests stay silent.
+- `ARRANGE` mode in the Onyx mode switch with four auditionable, draggable and
+  exportable tiles; the six variations and Chops mode stay independent.
+- Slice feature extraction (`Analysis/SliceFeatureExtractor.*`) and a
+  deterministic musical event timeline (`Core/MusicalEvent.*`) as the analysis
+  foundation for the planner.
+- `OfflineEngine` integration, cancellation checks for planning and rendering,
+  and CoreTests coverage for planner invariants, audio dimensions, rest silence
+  and the full pipeline.
+
+### Verified
+
+- Windows CI run 111 (run ID `51117786339`) on commit `8f4826f` passed: VST3
+  build, both test suites, benchmark and packaging.
+
 ## [1.1.2] - 2026-12-22
 
 Interface professional pass: resizable window, readable secondary text and a

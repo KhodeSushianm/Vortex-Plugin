@@ -1,136 +1,132 @@
-# Vortex Plugin — Project Status & AI Handoff
+# Vortex Plugin — Project Status & Next Steps
 
-**Last reviewed:** 2026-12-22  
-**Repository:** `Suushian/Vortex-Plugin`  
-**Active working branch:** `phase/intelligent-arrangement-engine`  
-**Active branch HEAD at review:** `8f4826fec5ad5ff840243f6db9bdd4f578853277`
+**Last reviewed:** 2026-12-22
+**Repository:** `Suushian/Vortex-Plugin`
+**Branch:** `main` only
+**Last code commit before this update:** `946e248`
 
-> This document is the operational handoff for a future AI contributor. Treat GitHub state and CI evidence as authoritative; do not infer a green build from code or documentation alone.
+> This document is the operational handoff for a future AI contributor. Treat
+> GitHub state and CI evidence as authoritative; do not infer a green build from
+> code or documentation alone.
 
 ## Executive status
 
 - **Milestone count:** 8 (Phases 0–7; Phase 3b is a sub-phase of Phase 3).
-- **Verified/merged milestones:** 7 of 8 (**87.5%**).
-- **Remaining gate:** Phase 5 needs a fresh GitHub Actions run on the current active-branch HEAD. Its implementation is present, and the known cancellation-test mismatch was corrected, but that correction has not yet been validated by CI.
-- **Working tree source:** all changes remain on `phase/intelligent-arrangement-engine`.
-- **Main branch:** intentionally not modified as part of this handoff. Do not merge this branch into `main` without a separate explicit request.
+- **Verified milestones:** 8 of 8 (**100%**).
+- **Outstanding work:** none from the numbered phase plan.
+- **Phase 5 gate:** satisfied. Windows CI run 111 (run ID `51117786339`) built,
+  tested and packaged commit `8f4826f` successfully. That commit contains the
+  corrected arrangement cancellation test.
 
-The 87.5% figure counts Phase 5 as pending because its required CI verification is missing, not because its implementation is absent.
+The earlier version of this document reported Phase 5 as pending because no run
+existed for the fix commit. That gap is now closed: the Phase 5 branch was
+merged into `main` as a fast-forward, and CI ran on the resulting `main` HEAD.
 
 ## Phase-by-phase status
 
-| Phase | Status | Scope / delivered work | Remaining work |
-|---|---|---|---|
-| 0 — Spike | Complete | JUCE/VST3 skeleton, Rubber Band integration, host tempo/transport groundwork, WAV export, drag-and-drop, initial CI. | No phase work known to be outstanding. Historical PR #1 is merged. |
-| 1 — Offline engine | Complete | Import/decode, audio analysis, tempo/key/onset detection, time-map, slicing/stretching, 24-bit WAV + ACID export, cancellation and core tests. | No phase work known to be outstanding. PRs #2–4 are merged. |
-| 2 — Arrangement engine | Complete | In-key transposition, six deterministic variation styles, seeded generation, metadata, export and editor integration. | No phase work known to be outstanding. PR #5 is merged. |
-| 3 — UI and preview | Complete | Obsidian UI and host-synchronised in-plugin preview; later Onyx redesign and refinement. | No phase work known to be outstanding. PRs #6–8 are merged. |
-| 3b — Onyx redesign | Complete | Monochrome Onyx UI, explicit view states, controls, waveform/variation tiles, audition and UI refinement. | No phase work known to be outstanding. |
-| 4 — v1.0.0 polish/release | Complete | Preview and variation performance, packaging, versioning, checksum and tag-driven release pipeline. | No phase work known to be outstanding. PR #9 is merged. |
-| 5 — Intelligent Arrangement | **Implementation present; CI gate pending** | Feature-aware event planning and audio rendering; Faithful Flow, Energy Arc, Broken Groove and Breakdown Return; Arrange UI mode; preview/export/drag integration; cancellation and regression tests. | Obtain a fresh CI run for HEAD `8f4826fec5ad5ff840243f6db9bdd4f578853277`; inspect both test suites and build/package jobs. Fix any real failures and rerun. Do not mark complete until green evidence exists. |
-| 6 — Chops mode | Complete | Chop edit model/renderer, UI interactions, export, state XML v4, persistence, docs and regression coverage. | No phase work known to be outstanding. PRs #26–28 are merged. |
-| 7 — Test hardening and v1.1.0 | Complete | Edge-path tests, golden render hash, cancellation boundaries, benchmark, v1.1.0 packaging and Windows CI evidence. | No phase work known to be outstanding. PR #29 is merged. |
+| Phase | Status | Scope / delivered work |
+|---|---|---|
+| 0 — Spike | Complete | JUCE/VST3 skeleton, Rubber Band, host tempo/transport, WAV export, drag-and-drop, initial CI. |
+| 1 — Offline engine | Complete | Decode, analysis, tempo/key/onset detection, time-map, slicing, 24-bit WAV + ACID export, cancellation, core tests. |
+| 2 — Arrangement engine | Complete | In-key transposition, six deterministic variation styles, seeded generation, metadata, export, editor integration. |
+| 3 — UI and preview | Complete | Obsidian UI, host-synchronised preview, lock-free clip handshake. |
+| 3b — Onyx redesign | Complete | 980 × 680 Onyx UI, explicit view states, controls, tiles, audition. |
+| 4 — v1.0.0 release | Complete | Performance work, versioning, packaging, checksum, tag-driven release. |
+| 5 — Intelligent Arrangement | **Complete (verified)** | Four feature-aware arrangements, audio rendering, Arrange mode, cancellation, tests. Evidence below. |
+| 6 — Chops mode | Complete | Chop edit model and renderer, UI interactions, final-loop export, state XML v4, regression coverage. |
+| 7 — Test hardening / v1.1.0 | Complete | Edge-path tests, golden render hash, cancellation boundaries, benchmark, packaging. |
 
-### Follow-up maintenance after Phase 7
+Maintenance after Phase 7: PRs #30–35 (Chops swap animation, layout/focus
+refinements, larger Onyx window, lighter animations and idle CPU work) shipped as
+v1.1.1. The 1.1.2 interface pass followed (resizable Onyx surface, shared layout
+metrics, readable secondary text, chop undo).
 
-PRs #30–35 are recorded as merged. They include Chops drag-swap animation, UI clipping/focus/layout refinements, larger Onyx window and animated background, and reduced idle/background CPU work. The changelog identifies the resulting UI release as v1.1.1. These are maintenance/refinement changes, not additional numbered phases.
+## Phase 5 — verification evidence
+
+| Item | Value |
+|---|---|
+| Workflow run | 111, run ID `51117786339` |
+| Tested commit | `8f4826f` — `Fix arrangement planning cancellation test stage` |
+| Branch | `main` |
+| Result | success |
+| Jobs | Configure, build plugin and tests, run unit tests, benchmark, package VST3, upload artifact — all success |
+| Release job | skipped, as designed (tags only) |
+
+Earlier failure for context: run #107 (run ID `51106272871`) on commit `f4c05c4`
+failed one CoreTests check, `cancellation during intelligent arrangement planning
+stops the run`, because the test watched `EngineStage::Rendering` while the engine
+reports `EngineStage::Planning`. Commit `8f4826f` corrected the expectation.
 
 ## Branch and merge audit
 
-The repository branch search returned these branches:
+At review time the repository had `main` plus three phase branches. All three were
+ancestors of the Phase 5 branch and were merged into `main` as fast-forwards:
 
-- `main`
-- `phase/musical-event-model`
-- `phase/audio-intelligence-layer`
-- `phase/intelligent-arrangement-engine`
+| Branch | Unique commits at merge | Outcome |
+|---|---:|---|
+| `phase/audio-intelligence-layer` | 5 | merged into `main` |
+| `phase/musical-event-model` | 3 | merged into `main` |
+| `phase/intelligent-arrangement-engine` | 13 (+2 docs commits) | merged into `main` |
 
-Commit comparisons against `main` at review time:
+All three remote branches were deleted afterwards on explicit user request. Only
+`main` remains, locally and on the remote. Their feature files are present in
+`main`, including `Source/Core/MusicalEvent.*`,
+`Source/Core/Analysis/SliceFeatureExtractor.*` and
+`Source/Core/ArrangementEngine.*`.
 
-| Branch | Ahead of main | Behind main | Interpretation |
-|---|---:|---:|---|
-| `phase/musical-event-model` | 8 | 0 | Its commits are in the active branch ancestry. |
-| `phase/audio-intelligence-layer` | 5 | 0 | Its commits are in the active branch ancestry. |
-| `phase/intelligent-arrangement-engine` | 21 | 0 | Active implementation branch. |
-
-Comparisons with `phase/intelligent-arrangement-engine` as base report both older branches as **0 commits ahead / 13 and 16 commits behind**, respectively. Thus their work is already contained in the active branch history; merging them again would add no commits. Their feature files are present in the active branch, including `MusicalEvent.*` and `Analysis/SliceFeatureExtractor.*`.
-
-The GitHub PR search showed PRs **#1 through #35** in the closed/merged state. The old phase branches are not separate outstanding PRs. Do not delete the old branch refs unless explicitly asked.
-
-## Phase 5 — exact CI history and next action
-
-### Previous failing run
-
-- Workflow run: **#107**
-- Run ID: `51106272871`
-- Tested commit: `f4c05c4735d3e5ceaee52a3fa6d6c7f56b57696b`
-- Job ID: `157814393999`
-- Build succeeded; `VortexTests` passed.
-- `VortexCoreTests` reported **436 checks, 1 failed**.
-- Failure: `cancellation during intelligent arrangement planning stops the run`.
-
-### Root cause and correction
-
-The cancellation test in `Tests/CoreTests.cpp` watched for `EngineStage::Rendering`, while the implementation reports the progress message `planning intelligent arrangements` during `EngineStage::Planning`. The test callback therefore did not request cancellation at the intended stage.
-
-The test condition was corrected from `Rendering` to `Planning`.
-
-- Fix commit: `8f4826fec5ad5ff840243f6db9bdd4f578853277`
-- Commit message: `Fix arrangement planning cancellation test stage`
-- File: `Tests/CoreTests.cpp`
-
-### Verification gap
-
-At the last check, GitHub Actions had no run associated with the fix commit for the push event. The previous run tested the parent/older commit and cannot validate the fix. No local build or test execution was performed in this review.
-
-**Next AI action:**
-1. Query GitHub Actions for a workflow run whose head SHA is exactly `8f4826fec5ad5ff840243f6db9bdd4f578853277`.
-2. If present, inspect every required job and its logs. Confirm build, `VortexCoreTests`, `VortexTests`, and packaging as applicable.
-3. If absent, inspect the workflow trigger configuration and use a supported, non-destructive way to produce a run on the current branch/commit. Do not rerun #107 as proof: it tests the older SHA.
-4. If a new run fails, diagnose from logs, make the smallest scoped fix on this branch, and verify a new run on the resulting HEAD.
-5. Update this document and the README status only after evidence changes.
-
-## Technical map for the next contributor
+## Technical map
 
 ### Phase 5 source and docs
 
-- `Source/Core/ArrangementEngine.h/.cpp` — deterministic arrangement event-map planner.
-- `Source/Core/OfflineEngine.h/.cpp` — arrangement request/result integration and audio rendering.
-- `Source/Plugin/PluginEditor.h/.cpp` — Arrange mode and four arrangement output tiles.
+- `Source/Core/ArrangementEngine.h/.cpp` — deterministic arrangement event-map planner and audio renderer.
+- `Source/Core/OfflineEngine.h/.cpp` — arrangement request/result integration.
+- `Source/Plugin/PluginEditor.h/.cpp` — Arrange mode and four arrangement tiles.
 - `Tests/CoreTests.cpp` — planner, render, integration and cancellation checks.
-- `docs/intelligent-arrangement-engine.md` — planner model, controls, invariants and test coverage.
-- `docs/phase-5.md` — Phase 5 scope and verification contract.
-
-### Phase 5 behavioural invariants
-
-- Four structures: Faithful Flow, Energy Arc, Broken Groove and Breakdown Return.
-- Arrangement event maps use the existing source slices; no generated notes, chords, instruments or external samples.
-- Output is fixed-grid and must match the rendered loop's frame count, sample rate and channel count.
-- Rest events are silent.
-- Source indices and destination coordinates must be validated before writing audio.
-- Broken Groove and Breakdown Return preserve downbeats.
-- Same input and seed must remain deterministic.
-- Cancellation must not publish partial arrangement output.
-- Existing six variation styles and Chops workflow must remain independent and unchanged.
+- `docs/intelligent-arrangement-engine.md` — planner model, controls, invariants.
+- `docs/phase-5.md` — Phase 5 scope and verification evidence.
 
 ### Adjacent foundation
 
 - `Source/Core/MusicalEvent.h/.cpp` — deterministic source-aligned event timeline.
-- `Source/Core/Analysis/SliceFeatureExtractor.h/.cpp` — slice feature extraction.
+- `Source/Core/Analysis/SliceFeatureExtractor.h/.cpp` — per-slice feature extraction.
 - `docs/musical-event-model.md` — model contract and limitations.
 
-The musical event model is descriptive/source-aligned analysis data; it does not itself synthesize music or replace the Phase 5 arrangement planner.
+### Interface
+
+- `Source/Plugin/UI/OnyxTheme.h` — palette, typography, icon and drawing helpers.
+- `Source/Plugin/UI/OnyxControls.cpp` — custom controls.
+- `Source/Plugin/PluginEditor.cpp` — layout surface, chrome painting, jobs, modes.
+
+## Phase 5 behavioural invariants (keep these true)
+
+- Four structures: Faithful Flow, Energy Arc, Broken Groove and Breakdown Return.
+- Event maps reference existing source slices only; no generated notes, chords or samples.
+- Output length, sample rate and channel count match the rendered loop.
+- Rest events are silent.
+- Source indices and destination coordinates are validated before audio writes.
+- Broken Groove and Breakdown Return preserve downbeats.
+- Same input and seed produce identical maps.
+- Cancellation never publishes partial arrangement output.
+- The six variation styles and the Chops workflow stay independent.
+
+## Suggested follow-ups (not started, not approved)
+
+- Verify the Arrange tiles visually in a host; no GUI session has been recorded.
+- Meter detection beyond the 4/4 assumption.
+- Optional CI matrix for a second compiler or platform.
 
 ## Working rules and safety rails
 
-1. Work on `phase/intelligent-arrangement-engine` unless the user explicitly names another branch.
-2. Keep `main` untouched unless separately and explicitly authorised.
-3. Do not merge, release, publish tags, delete branches, force-push or rewrite history without explicit permission.
-4. Do not start a later phase automatically.
-5. Do not claim a build/test passed unless a real run on the relevant commit proves it.
-6. Before editing a file, fetch its current contents and blob SHA. Do not overwrite concurrent changes.
-7. Prefer small commits with clear messages. Keep Phase 5 changes scoped to its implementation and verification.
-8. Preserve existing audio-thread safety, cancellation semantics, deterministic output, exact-length rendering, export metadata and backward-compatible session state.
+1. Work on `main`; create a `fix/**` or `phase/**` branch for risky work (CI also
+   runs on those names).
+2. Do not release, publish tags, delete branches or force-push without explicit permission.
+3. Do not claim a build/test passed unless a real run on the relevant commit proves it.
+4. Keep audio-thread safety, cancellation semantics, deterministic output,
+   exact-length rendering, export metadata and backward-compatible session state.
+5. One design canvas: `m::` metrics in `PluginEditor.cpp` and `onyx::` in the theme.
 
 ## Current conclusion
 
-The older model/audio-intelligence branches are already ancestors of the active Phase 5 branch; no additional merge is needed between those branches and the active branch. The historical PR chain #1–#35 is merged. The project is **7/8 numbered milestones verified (87.5%)**. Phase 5 is the only numbered milestone still awaiting a fresh green CI run on the current fix commit.
+All eight numbered milestones are complete and CI-verified. Phase 5 was the last
+open gate and it is now closed by run 111. The repository holds a single `main`
+branch at version 1.2.0.

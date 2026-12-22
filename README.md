@@ -13,6 +13,9 @@ variation hot paths are tuned, audition states are polished, and Windows
 packaging is versioned with checksums and tag-driven GitHub releases. **Chops
 mode** adds a per-slice editor on the same rendered loop: swap chops, reverse,
 pitch-shift, repeat, mute or reset them, then render and export one final loop.
+**Arrange mode** (Phase 5) adds four feature-aware structural arrangements built
+from the same rendered slices: Faithful Flow, Energy Arc, Broken Groove and
+Breakdown Return.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -27,7 +30,8 @@ pitch-shift, repeat, mute or reset them, then render and export one final loop.
 | 3 | Obsidian 3D UI + synced preview | ✅ done |
 | 3b | Onyx 980 × 680 redesign, 6-variation grid, explicit view states | ✅ done |
 | 4 | Polish, optimise, package, release | ✅ done (v1.0.0) |
-| 5-7 | Memory/CPU/UX improvements, Chops mode, test hardening | ✅ done (v1.1.0) |
+| 5 | Intelligent arrangement: four feature-aware arrangements + Arrange mode | ✅ done (v1.2.0) |
+| 6-7 | Chops mode, memory/CPU/UX improvements, test hardening | ✅ done (v1.1.0) |
 
 ## What v1.1.0 does
 
@@ -69,6 +73,26 @@ contract, preview protocol, state XML v3 or Onyx layout:
   same build/tests and publishes a GitHub Release with the package attached.
 
 See `docs/phase-4.md` for the Phase 4 spec and install steps.
+
+## What Arrange mode does
+
+After a loop is rendered, the mode switch offers `VARIATIONS`, `ARRANGE` and
+`CHOPS`. `ARRANGE` shows four structural arrangements of the same rendered
+slices, each on the destination grid:
+
+* **Faithful Flow** — repeats the source bar order without structural edits.
+* **Energy Arc** — orders whole source bars by measured energy to form a
+  low-to-high phrase contour.
+* **Broken Groove** — keeps every downbeat and exchanges selected offbeat
+  subdivisions inside the bar.
+* **Breakdown Return** — inserts rests on selected non-downbeat slots, then
+  restores the full pattern.
+
+The planner only references existing source slices; it never generates notes,
+chords or samples. Rests are silent, output length, rate and channel count match
+the rendered loop, and the same seed always produces the same maps. Each tile
+can be auditioned, dragged into FL Studio and exported with a stable file-name
+suffix.
 
 ## What Chops mode does
 
