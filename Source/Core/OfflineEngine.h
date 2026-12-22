@@ -86,8 +86,9 @@ struct EngineResult
     /** Deterministic variations of `loopAudio` on the same slice grid. */
     std::vector<arrangement::LoopVariation> variations;
 
-    /** Feature-aware event maps; audio rendering is handled by the next DSP stage. */
+    /** Feature-aware event maps and their rendered, selectable audio outputs. */
     std::vector<arrangement::IntelligentArrangement> arrangements;
+    std::vector<AudioClip> arrangementAudio;
 
     std::vector<std::string> warnings;
 
@@ -120,7 +121,9 @@ public:
                              std::string* error,
                              const ProgressCallback& progress = {},
                              std::vector<arrangement::LoopVariation>* variations = nullptr,
-                             const std::atomic<bool>* cancel = nullptr);
+                             const std::atomic<bool>* cancel = nullptr,
+                             std::vector<arrangement::IntelligentArrangement>* arrangements = nullptr,
+                             std::vector<AudioClip>* arrangementAudio = nullptr);
 
     /** Full pipeline. `cancel` is polled between stages and inside long renders. */
     EngineResult run (const EngineRequest& request,

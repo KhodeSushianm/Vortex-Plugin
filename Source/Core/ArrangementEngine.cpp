@@ -349,4 +349,87 @@ bool generateIntelligentArrangements (const loop::LoopPlan& plan,
     return true;
 }
 
+
+bool renderIntelligentArrangementAudio (const AudioClip& sourceLoop,
+                                        const loop::LoopPlan& plan,
+                                        const IntelligentArrangement& arrangement,
+                                        AudioClip& output,
+                                        std::string* error,
+                                        const std::atomic<bool>* cancel)
+{
+    auto fail = [error, &output] (const char* message)
+    {
+        output = {};
+        if (error != nullptr) *error = message;
+        return false;
+    };
+    output = {};
+    if (cancelled (cancel)) return fail ("cancelled");
+    if (sourceLoop.isEmpty() || ! plan.valid || plan.bars <= 0 || plan.slicesPerBar <= 0
+        || plan.bars > std::numeric_limits<int>::max() / plan.slicesPerBar
+        || plan.sliceCount != plan.bars * plan.slicesPerBar || plan.loopFrames <= 0
+        || sourceLoop.numFrames() < plan.loopFrames
+        || plan.sliceMarkers.size() != static_cast<size_t> (plan.sliceCount + 1))
+        return fail ("arrangement audio requires a complete rendered loop and slice map");
+    if (arrangement.bars < 1 || arrangement.bars > 64
+        || arrangement.bars > std::numeric_limits<int>::max() / plan.slicesPerBar
+        || arrangement.events.size() != static_cast<size_t> (arrangement.bars * plan.slicesPerBar))
+        return fail ("arrangement event grid is incomplete or outside the supported range");
+    for (int slice = 0; slice < plan.sliceCount; ++slice)
+        if (plan.sliceMarkers[static_cast<size_t> (slice)] < 0
+            || plan.sliceMarkers[static_cast<size_t> (slice + 1)] <= plan.sliceMarkers[static_cast<size_t> (slice)]
+            || plan.sliceMarkers[static_cast<size_t> (slice + 1)] > plan.loopFrames)
+            return fail ("arrangement source slice markers are invalid");
+    const auto outputFrames = static_cast<int64_t> (
+        (static_cast<long double> (plan.loopFrames) * arrangement.bars) / plan.bars);
+    if (outputFrames <= 0) return fail ("arrangement output length is invalid");
+    output = AudioClip::silent (sourceLoop.numChannels(), outputFrames, sourceLoop.sampleRate);
+    const auto slicesPerBar = plan.slicesPerBar;
+    for (size_t eventIndex = 0; eventIndex < arrangement.events.size(); ++eventIndex)
+    {
+        if ((eventIndex & 15u) == 0u && cancelled (cancel)) return fail ("cancelled");
+        const auto& event = arrangement.events[eventIndex];
+        const auto expectedBar = static_cast<int> (eventIndex / static_cast<size_t> (slicesPerBar));
+        const auto expectedSlot = static_cast<int> (eventIndex % static_cast<size_t> (slicesPerBar));
+        if (event.destinationBar != expectedBar || event.destinationSlice != expectedSlot
+            || event.rest != (event.sourceSlice < 0)
+            || (! event.rest && event.sourceSlice >= plan.sliceCount))
+            return fail ("arrangement contains an invalid event reference");
+        if (event.rest) continue;
+        const auto barStart = static_cast<int64_t> ((static_cast<long double> (event.destinationBar) * plan.loopFrames) / plan.bars);
+        const auto nextBarStart = static_cast<int64_t> ((static_cast<long double> (event.destinationBar + 1) * plan.loopFrames) / plan.bars);
+        const auto destinationBarFrames = nextBarStart - barStart;
+        const auto sourceBar = (event.destinationBar % plan.bars) * slicesPerBar;
+        const auto sourceBarStart = plan.sliceMarkers[static_cast<size_t> (sourceBar)];
+        const auto sourceBarFrames = plan.sliceMarkers[static_cast<size_t> (sourceBar + slicesPerBar)] - sourceBarStart;
+        const auto slotStart = plan.sliceMarkers[static_cast<size_t> (sourceBar + event.destinationSlice)] - sourceBarStart;
+        const auto slotEnd = plan.sliceMarkers[static_cast<size_t> (sourceBar + event.destinationSlice + 1)] - sourceBarStart;
+        const auto destinationStart = barStart + static_cast<int64_t> ((static_cast<long double> (slotStart) * destinationBarFrames) / sourceBarFrames);
+        const auto destinationEnd = barStart + static_cast<int64_t> ((static_cast<long double> (slotEnd) * destinationBarFrames) / sourceBarFrames);
+        const auto sourceStart = plan.sliceMarkers[static_cast<size_t> (event.sourceSlice)];
+        const auto sourceLength = plan.sliceMarkers[static_cast<size_t> (event.sourceSlice + 1)] - sourceStart;
+        const auto destinationLength = destinationEnd - destinationStart;
+        if (sourceLength <= 0 || destinationLength <= 0 || destinationStart < 0 || destinationEnd > outputFrames)
+            return fail ("arrangement contains an invalid slice duration");
+        for (int channel = 0; channel < output.numChannels(); ++channel)
+        {
+            const auto& input = sourceLoop.chans[static_cast<size_t> (channel)];
+            auto& target = output.chans[static_cast<size_t> (channel)];
+            for (int64_t frame = 0; frame < destinationLength; ++frame)
+            {
+                const auto position = (static_cast<double> (frame) + 0.5) * static_cast<double> (sourceLength)
+                                    / static_cast<double> (destinationLength) - 0.5;
+                const auto clamped = std::clamp (position, 0.0, static_cast<double> (sourceLength - 1));
+                const auto first = static_cast<int64_t> (clamped);
+                const auto second = std::min (sourceLength - 1, first + 1);
+                const auto fraction = static_cast<float> (clamped - static_cast<double> (first));
+                const auto a = input[static_cast<size_t> (sourceStart + first)];
+                const auto b = input[static_cast<size_t> (sourceStart + second)];
+                target[static_cast<size_t> (destinationStart + frame)] = a + (b - a) * fraction;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace vortex::arrangement

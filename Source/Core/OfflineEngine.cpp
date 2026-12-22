@@ -151,7 +151,9 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
                                         std::string* error,
                                         const ProgressCallback& progress,
                                         std::vector<arrangement::LoopVariation>* variations,
-                                        const std::atomic<bool>* cancel)
+                                        const std::atomic<bool>* cancel,
+                                        std::vector<arrangement::IntelligentArrangement>* arrangements,
+                                        std::vector<AudioClip>* arrangementAudio)
 {
     auto cancelled = [cancel]
     {
@@ -262,9 +264,41 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
         }
     }
 
-    if (cancelled())
-        return failCancelled (error);
-
+    if (request.generateIntelligentArrangements && arrangements != nullptr && arrangementAudio != nullptr)
+    {
+        if (cancelled()) return failCancelled (error);
+        report (progress, EngineStage::Planning, 0.94f, "planning intelligent arrangements");
+        auto arrangementRequest = request.arrangementRequest;
+        arrangementRequest.bars = plan.bars;
+        arrangementRequest.seed = request.variationSeed;
+        std::vector<arrangement::IntelligentArrangement> plans;
+        std::vector<AudioClip> audioMaps;
+        std::string arrangementError;
+        if (! arrangement::generateIntelligentArrangements (plan, analysis.sliceFeatures, arrangementRequest,
+                                                             plans, &arrangementError, cancel))
+        {
+            if (error != nullptr) *error = arrangementError.empty() ? "intelligent arrangement planning failed" : arrangementError;
+            report (progress, EngineStage::Failed, 0.0f, "arrangement planning failed");
+            return false;
+        }
+        audioMaps.reserve (plans.size());
+        for (const auto& arrangementPlan : plans)
+        {
+            if (cancelled()) return failCancelled (error);
+            AudioClip audio;
+            if (! arrangement::renderIntelligentArrangementAudio (renderedLoop, plan, arrangementPlan,
+                                                                    audio, &arrangementError, cancel))
+            {
+                if (error != nullptr) *error = arrangementError.empty() ? "intelligent arrangement rendering failed" : arrangementError;
+                report (progress, EngineStage::Failed, 0.0f, "arrangement rendering failed");
+                return false;
+            }
+            audioMaps.push_back (std::move (audio));
+        }
+        *arrangements = std::move (plans);
+        *arrangementAudio = std::move (audioMaps);
+    }
+    if (cancelled()) return failCancelled (error);
     return true;
 }
 
@@ -290,7 +324,8 @@ EngineResult OfflineEngine::run (const EngineRequest& request,
 
     if (result.source == nullptr
         || ! renderFromAnalysis (*result.source, result.analysis, request, result.plan, result.loopAudio,
-                                 result.warnings, &renderError, progress, &result.variations, cancel))
+                                 result.warnings, &renderError, progress, &result.variations, cancel,
+                                 &result.arrangements, &result.arrangementAudio))
     {
         result.ok = false;
         result.error = renderError;
@@ -299,29 +334,6 @@ EngineResult OfflineEngine::run (const EngineRequest& request,
     }
 
     result.renderMs = elapsedMs (renderStart);
-
-    if (request.generateIntelligentArrangements)
-    {
-        if (cancel != nullptr && cancel->load())
-        {
-            result.ok = false;
-            result.error = "cancelled";
-            return result;
-        }
-
-        report (progress, EngineStage::Rendering, 0.96f, "building intelligent arrangements");
-        std::string arrangementError;
-
-        if (! arrangement::generateIntelligentArrangements (result.plan, result.analysis.sliceFeatures,
-                                                             request.arrangementRequest, result.arrangements,
-                                                             &arrangementError, cancel))
-        {
-            result.ok = false;
-            result.error = arrangementError.empty() ? "intelligent arrangement planning failed" : arrangementError;
-            report (progress, EngineStage::Failed, 0.0f, result.error);
-            return result;
-        }
-    }
 
     if (cancel != nullptr && cancel->load())
     {

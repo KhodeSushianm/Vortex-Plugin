@@ -60,4 +60,12 @@ bool generateIntelligentArrangements (const loop::LoopPlan& plan,
                                       std::string* error = nullptr,
                                       const std::atomic<bool>* cancel = nullptr);
 
+/** Renders an event map over an existing loop, resampling source slices to the destination grid. */
+bool renderIntelligentArrangementAudio (const AudioClip& sourceLoop,
+                                        const loop::LoopPlan& plan,
+                                        const IntelligentArrangement& arrangement,
+                                        AudioClip& output,
+                                        std::string* error = nullptr,
+                                        const std::atomic<bool>* cancel = nullptr);
+
 } // namespace vortex::arrangement

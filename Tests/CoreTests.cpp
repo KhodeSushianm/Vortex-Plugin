@@ -2015,6 +2015,27 @@ void testIntelligentArrangementEngine()
     check (downbeats, "Broken Groove and Breakdown Return preserve every downbeat");
     check (metrics, "fidelity and structural-change metrics are complementary");
 
+    const auto renderedBase = makeSliceTones (48000.0, plan.sliceCount, 6000);
+    bool audioMapsValid = true, faithfulAudioExact = false, restSlotsSilent = true;
+    for (size_t i = 0; i < generated.size(); ++i)
+    {
+        AudioClip audio; std::string audioError;
+        const bool audioOk = arrangement::renderIntelligentArrangementAudio (renderedBase, plan, generated[i], audio, &audioError);
+        audioMapsValid = audioMapsValid && audioOk && audio.numChannels() == renderedBase.numChannels()
+                         && audio.numFrames() == plan.loopFrames && audio.sampleRate == renderedBase.sampleRate;
+        if (i == 0 && audioOk) faithfulAudioExact = sameSamples (audio, renderedBase);
+        if (i == 3 && audioOk)
+            for (const auto& event : generated[i].events) if (event.rest)
+            {
+                const auto slice = event.destinationBar * plan.slicesPerBar + event.destinationSlice;
+                for (auto frame = plan.sliceMarkers[static_cast<size_t> (slice)]; frame < plan.sliceMarkers[static_cast<size_t> (slice + 1)]; ++frame)
+                    restSlotsSilent = restSlotsSilent && audio.sample (0, frame) == 0.0f;
+            }
+    }
+    check (audioMapsValid, "all four arrangement maps render to complete audio clips on the loop grid");
+    check (faithfulAudioExact, "Faithful Flow audio is sample-identical to the source loop");
+    check (restSlotsSilent, "Breakdown Return renders explicit rest events as silence");
+
     check (generated[0].structuralChange == 0.0 && generated[0].fidelityScore == 1.0,
            "Faithful Flow preserves the original slice order");
     check (generated[1].structuralChange > 0.0,
