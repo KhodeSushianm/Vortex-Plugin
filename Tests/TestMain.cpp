@@ -349,7 +349,8 @@ void testRubberBandTransposeRender()
         const auto hz = zeroCrossingFrequency (rendered.audio);
         check (std::abs (hz - 440.0) < 12.0, "renderLoop +12 semitones doubles the pitch",
                "measured " + std::to_string (hz) + " Hz");
-        check (vortex::clipPeak (rendered.audio) > 0.5f, "transposed loop contains audio");
+        // Outputs are levelled by RMS now, so the peak is no longer near 0.9.
+        check (vortex::clipRms (rendered.audio) > 0.05, "transposed loop contains audio");
     }
 
     settings.transposeSemitones = -5;

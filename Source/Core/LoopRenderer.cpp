@@ -66,7 +66,10 @@ bool renderLoop (const AudioClip& source,
     //    within half a percent stays untouched: every stretch costs some
     //    definition, so there is no point paying it for a rounding difference.
     AudioClip stretched;
-    const bool needsStretch = std::abs (plan.timeRatio - 1.0) > 0.005 || plan.pitchSemitones != 0;
+    const bool materialFitsLoop = std::llabs (material.numFrames() - plan.loopFrames) <= 2;
+    const bool needsStretch = std::abs (plan.timeRatio - 1.0) > 0.005
+                              || plan.pitchSemitones != 0
+                              || ! materialFitsLoop;
 
     if (! needsStretch)
     {
@@ -102,10 +105,12 @@ bool renderLoop (const AudioClip& source,
     // wrong, and silently padding would ship a loop with a silent tail.
     if (stretched.numFrames() != plan.loopFrames)
     {
-        constexpr int64_t roundingToleranceFrames = 4;
         const auto delta = std::llabs (stretched.numFrames() - plan.loopFrames);
 
-        if (delta > roundingToleranceFrames)
+        // The interface promises an exact length. Only a handful of frames of
+        // rounding are acceptable; anything more means the backend or the plan
+        // is wrong, and silently padding would ship a loop with a silent tail.
+        if (delta > 4)
             return fail ("stretcher returned " + std::to_string (stretched.numFrames())
                          + " frames, expected " + std::to_string (plan.loopFrames));
 
