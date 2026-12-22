@@ -83,8 +83,11 @@ public:
     void setSelected (bool shouldBeSelected);
     bool isSelected() const noexcept { return selected; }
 
-    /** Draws the button as a fully rounded pill (used by the mode tabs). */
+    /** Draws the button as a fully rounded pill (used by the pager buttons). */
     void setPill (bool shouldBePill);
+
+    /** Draws the button as a segment inside a segmented control track. */
+    void setSegment (bool shouldBeSegment);
 
     void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -110,6 +113,7 @@ private:
     float selectedT = 0.0f;
     bool selected = false;
     bool pill = false;
+    bool segment = false;
     double lastTickMs = 0.0;
 };
 
@@ -583,6 +587,7 @@ private:
     void paintBackground (juce::Graphics&) const;
     void paintTopBar (juce::Graphics&) const;
     void paintDisplay (juce::Graphics&) const;
+    void paintGridHeader (juce::Graphics&) const;
     void paintGridEmptyNote (juce::Graphics&) const;
     void paintRightColumn (juce::Graphics&) const;
     void paintFooter (juce::Graphics&) const;

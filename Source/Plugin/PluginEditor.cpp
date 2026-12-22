@@ -514,10 +514,10 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     sourceBpmEditor.setJustification (juce::Justification::centred);
     sourceBpmEditor.setInputRestrictions (8, "0123456789.AUTOauto ");
     sourceBpmEditor.setFont (onyx::uiFont (11.0f, true, 0.04f));
-    sourceBpmEditor.setIndents (5, 2);
-    sourceBpmEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour::fromRGB (20, 22, 26));
-    sourceBpmEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour::fromRGB (43, 48, 56));
-    sourceBpmEditor.setColour (juce::TextEditor::focusedOutlineColourId, onyx::white.withAlpha (0.65f));
+    sourceBpmEditor.setIndents (4, 2);
+    sourceBpmEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour::fromRGB (17, 19, 23));
+    sourceBpmEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour::fromRGB (41, 45, 53));
+    sourceBpmEditor.setColour (juce::TextEditor::focusedOutlineColourId, onyx::white.withAlpha (0.60f));
     sourceBpmEditor.setColour (juce::TextEditor::textColourId, onyx::text);
     sourceBpmEditor.setColour (juce::TextEditor::highlightColourId, onyx::white.withAlpha (0.18f));
     sourceBpmEditor.setColour (juce::TextEditor::highlightedTextColourId, onyx::white);
@@ -543,7 +543,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     sourceBpmEditor.setTooltip ("Source BPM (20-300), or AUTO to use the detected tempo.");
 
     // Mode switch + chop pager header in the 3x2 grid area.
-    variationsTab.setPill (true);
+    variationsTab.setSegment (true);
     variationsTab.setExplicitFocusOrder (9);
     variationsTab.setTitle ("Variations mode");
     variationsTab.setDescription ("Show the six seeded loop variations.");
@@ -551,7 +551,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     variationsTab.onClick = [this] { setChopsMode (false); };
     addAndMakeVisible (variationsTab);
 
-    chopsTab.setPill (true);
+    chopsTab.setSegment (true);
     chopsTab.setExplicitFocusOrder (10);
     chopsTab.setTitle ("Chops mode");
     chopsTab.setDescription ("Edit the loop as numbered chops: drag to reorder and right-click for Reverse, Pitch, Repeat, Mute or Reset.");
@@ -559,6 +559,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     chopsTab.onClick = [this] { setChopsMode (true); };
     addAndMakeVisible (chopsTab);
 
+    chopPrevButton.setPill (true);
     chopPrevButton.setExplicitFocusOrder (11);
     chopPrevButton.setTitle ("Previous chop page");
     chopPrevButton.setDescription ("Show the previous six chops.");
@@ -566,6 +567,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     chopPrevButton.onClick = [this] { turnChopPage (-1); };
     addAndMakeVisible (chopPrevButton);
 
+    chopNextButton.setPill (true);
     chopNextButton.setExplicitFocusOrder (12);
     chopNextButton.setTitle ("Next chop page");
     chopNextButton.setDescription ("Show the next six chops.");
@@ -694,6 +696,7 @@ void VortexAudioProcessorEditor::paint (juce::Graphics& g)
     paintTopBar (g);
     paintDisplay (g);
     paintRightColumn (g);
+    paintGridHeader (g);
     paintGridEmptyNote (g);
     paintChopsPager (g);
     paintFooter (g);
@@ -783,7 +786,7 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
         const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
         g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.45f));
         g.setFont (labelFont);
-        g.drawText ("SOURCE BPM", juce::Rectangle<float> (sourceX, 8.0f, 120.0f, 11.0f),
+        g.drawText ("SOURCE BPM", juce::Rectangle<float> (sourceX, 7.0f, 120.0f, 11.0f),
                     juce::Justification::centredLeft, false);
     }
 
@@ -865,16 +868,36 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
     // Panel.
     {
-        const juce::ColourGradient body (juce::Colour::fromRGB (11, 12, 15), panel.getX(), panel.getY(),
-                                         juce::Colour::fromRGB (8, 9, 11), panel.getX(), panel.getBottom(), false);
+        // Soft drop shadow so the display lifts off the background.
+        for (int i = 4; i >= 1; --i)
+        {
+            const float fi = static_cast<float> (i);
+            g.setColour (juce::Colours::black.withAlpha (0.055f));
+            g.fillRoundedRectangle (panel.translated (0.0f, 3.0f + fi * 1.6f).expanded (fi * 1.1f), 14.0f + fi);
+        }
+
+        juce::ColourGradient body (juce::Colour::fromRGB (12, 13, 16), panel.getX(), panel.getY(),
+                                   juce::Colour::fromRGB (7, 8, 10), panel.getX(), panel.getBottom(), false);
+        body.addColour (0.55, juce::Colour::fromRGB (9, 10, 12));
         g.setGradientFill (body);
         g.fillRoundedRectangle (panel, 14.0f);
 
-        g.setColour (juce::Colour::fromRGB (27, 30, 35));
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (panel, 14.0f);
+            g.reduceClipRegion (clip);
+            const juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.030f), panel.getX(), panel.getY(),
+                                              juce::Colours::white.withAlpha (0.0f), panel.getX(), panel.getY() + 64.0f, false);
+            g.setGradientFill (sheen);
+            g.fillRect (panel.withHeight (64.0f));
+        }
+
+        g.setColour (juce::Colour::fromRGB (30, 33, 39));
         g.drawRoundedRectangle (panel.reduced (0.5f), 14.0f, 1.0f);
 
-        g.setColour (juce::Colours::white.withAlpha (0.035f));
-        g.fillRect (panel.getX() + 14.0f, panel.getY() + 1.0f, panel.getWidth() - 28.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.045f));
+        g.fillRect (panel.getX() + 16.0f, panel.getY() + 1.0f, panel.getWidth() - 32.0f, 1.0f);
     }
 
     // Header: note badge, file name, file sub-line (load button is a child).
@@ -1126,6 +1149,23 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
     }
 }
 
+void VortexAudioProcessorEditor::paintGridHeader (juce::Graphics& g) const
+{
+    // Recessed track behind the Variations / Chops segmented switch.
+    const juce::Rectangle<float> track (22.0f, 374.0f, 192.0f, 26.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillRoundedRectangle (track.translated (0.0f, 1.0f), 13.0f);
+
+    g.setColour (juce::Colour::fromRGB (8, 9, 11));
+    g.fillRoundedRectangle (track, 13.0f);
+
+    g.setColour (juce::Colour::fromRGB (30, 33, 39));
+    g.drawRoundedRectangle (track.reduced (0.5f), 13.0f, 1.0f);
+
+    g.setColour (juce::Colours::white.withAlpha (0.025f));
+    g.fillRect (track.getX() + 13.0f, track.getY() + 1.0f, track.getWidth() - 26.0f, 1.0f);
+}
+
 void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
 {
     const auto state = viewState();
@@ -1136,7 +1176,7 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
     if (chopsMode && state == ViewState::Ready)
         return;
 
-    const juce::Rectangle<float> area (22.0f, 399.0f, 536.0f, 187.0f);
+    const juce::Rectangle<float> area (22.0f, 408.0f, 536.0f, 174.0f);
     onyx::drawDashedRoundedRect (g, area.reduced (0.5f), 12.0f, juce::Colour::fromRGB (32, 36, 42), 1.0f, 4.0f, 3.0f);
 
     juce::String title;
@@ -1271,7 +1311,7 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
         const auto hintFont = onyx::uiFont (10.0f, true, 0.12f);
         const auto line1Font = onyx::uiFont (10.0f, false, 0.07f);
         constexpr float lineH = 16.5f;
-        const float top = 587.0f - lineH * 2.0f;
+        const float top = 549.0f;
 
         g.setColour (juce::Colour::fromRGB (114, 120, 130));
         g.setFont (line1Font);
@@ -1290,6 +1330,15 @@ void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
     const auto width = static_cast<float> (getWidth());
     constexpr float footerTop = 590.0f;
     constexpr float footerHeight = 30.0f;
+
+    // Faint footer band with a hairline on top.
+    {
+        const juce::ColourGradient band (juce::Colours::white.withAlpha (0.012f), 0.0f, footerTop,
+                                         juce::Colours::white.withAlpha (0.0f), 0.0f, footerTop + footerHeight, false);
+        g.setGradientFill (band);
+        g.fillRect (0.0f, footerTop, width, footerHeight);
+    }
+
     g.setColour (onyx::lineSoft);
     g.fillRect (0.0f, footerTop, width, 1.0f);
 
@@ -1300,8 +1349,9 @@ void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
                 juce::Rectangle<float> (22.0f, footerTop, 500.0f, footerHeight),
                 juce::Justification::centredLeft, false);
 
+    g.setColour (juce::Colour::fromRGB (92, 98, 108));
     g.drawText ("V" VORTEX_VERSION "  " + onyx::midDot() + "  ONYX",
-                juce::Rectangle<float> (width - 22.0f - 200.0f, footerTop, 200.0f, footerHeight),
+                juce::Rectangle<float> (width - 22.0f - 130.0f, footerTop, 130.0f, footerHeight),
                 juce::Justification::centredRight, false);
 }
 
@@ -1383,30 +1433,31 @@ void VortexAudioProcessorEditor::resized()
     transposeKnob.setBounds (785, 317, 93, 98);
 
     seedButton.setBounds (seedButtonBounds());
-    mainRow.setBounds (18, 308, 544, 64);
-    sourceBpmEditor.setBounds (juce::roundToInt (sourceBpmX()), 20, 62, 18);
-    renderFolderButton.setBounds (VortexGhostButton::layoutBounds ({ 544, 594, 102, 20 }));
+    mainRow.setBounds (18, 306, 544, 60);
+    sourceBpmEditor.setBounds (juce::roundToInt (sourceBpmX()), 21, 62, 19);
+    renderFolderButton.setBounds (VortexGhostButton::layoutBounds ({ 636, 595, 100, 20 }));
 
-    variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 22, 378, 112, 19 }));
-    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 138, 378, 74, 19 }));
-    chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 460, 378, 46, 19 }));
-    chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 512, 378, 46, 19 }));
+    // Grid header: segmented mode switch on the left, pager on the right.
+    variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 25, 377, 110, 20 }));
+    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 139, 377, 72, 20 }));
+    chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 462, 377, 44, 20 }));
+    chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 514, 377, 44, 20 }));
 
     // Tiles keep a 4px paint margin for hover lifts, halos and swap flashes.
-    // Their visual bodies keep the original 172 x 90 cells (10px column
-    // gutter, 4px row gutter) while the component bounds include the margin.
+    // Visual cells are 172 x 82 with a 10px column gutter and a 10px row
+    // gutter, giving the grid room to breathe above the footer.
     constexpr int tilePad = 4;
     constexpr int tileW = 172;
-    constexpr int tileH = 90;
+    constexpr int tileH = 82;
     constexpr int tileGapX = 10;
-    constexpr int tileGapY = 4;
+    constexpr int tileGapY = 10;
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
         const int col = static_cast<int> (i % 3);
         const int row = static_cast<int> (i / 3);
         variationTiles[i]->setBounds (22 - tilePad + col * (tileW + tileGapX),
-                                      401 - tilePad + row * (tileH + tileGapY),
+                                      408 - tilePad + row * (tileH + tileGapY),
                                       tileW + tilePad * 2, tileH + tilePad * 2);
     }
 
@@ -1415,7 +1466,7 @@ void VortexAudioProcessorEditor::resized()
         const int col = static_cast<int> (i % 3);
         const int row = static_cast<int> (i / 3);
         const juce::Rectangle<int> cell (22 - tilePad + col * (tileW + tileGapX),
-                                         401 - tilePad + row * (tileH + tileGapY),
+                                         408 - tilePad + row * (tileH + tileGapY),
                                          tileW + tilePad * 2, tileH + tilePad * 2);
         chopTiles[i]->setHomeBounds (cell);
     }
@@ -3585,8 +3636,8 @@ void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
 
     g.setColour (onyx::faint);
     g.setFont (font);
-    g.drawText (label, juce::Rectangle<float> (218.0f, 378.0f, maxWidth, 19.0f),
-                juce::Justification::centredLeft, false);
+    g.drawText (label, juce::Rectangle<float> (224.0f, 376.0f, maxWidth, 22.0f),
+                juce::Justification::centredRight, false);
 }
 
 void VortexAudioProcessorEditor::setChopPage (int page)

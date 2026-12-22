@@ -29,9 +29,16 @@ UI consistency pass and Chops swap fix.
   load sample, mode tabs, chop pager and renders) now reserve a paint margin so
   their shadows, glows and pressed offsets are no longer cut off at the
   component edge.
-- The `Variations` / `Chops` mode tabs are fully rounded pills, the `Renders`
-  button sits clear of the bottom edge above the footer, and the footer/hint
-  spacing was rebalanced around it.
+- The `Variations` / `Chops` switch is now a single recessed segmented control
+  with calm active/hover states instead of two floating buttons, and the chop
+  pager uses matching compact pills with a clear gap from the track.
+- Grid spacing was rebalanced: the main-loop row is slimmer, the grid header
+  gets its own band with breathing room, tile rows grew from a 4px to a 10px
+  gutter, and the `Renders` button now lives in the footer band between the
+  seed line and version label instead of touching the window edge.
+- The footer/hint spacing was rebalanced, the display panel gained a soft drop
+  shadow and sheen, and rows/tiles received subtle top highlights and bottom
+  shading so the chrome reads as one cohesive Onyx surface.
 - The editable `Source BPM` field now has rounded corners, a clean focus
   outline and breathing room below its label; focus rings on the round buttons
   follow their circular shape.
