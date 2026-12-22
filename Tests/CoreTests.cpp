@@ -624,7 +624,7 @@ void testSliceFeatureExtractor()
     check (silent.size() == 1 && silent[0].valid && silent[0].silenceRatio == 1.0,
            "silent input returns a valid silent-region descriptor");
 
-    const auto shortClip = makeSilence (8000.0, 0.001, 1);
+    auto shortClip = makeSilence (8000.0, 0.001, 1);
     shortClip.getWrite (0)[0] = 0.5f;
     const auto shortFeatures = vortex::analysis::extractSliceFeatures (shortClip, {});
     check (shortFeatures.size() == 1 && shortFeatures[0].valid,
