@@ -278,8 +278,12 @@ std::uint32_t hashNoise (int x, int y, std::uint32_t seed)
 } // namespace
 
 //==============================================================================
-/** Cached procedural Onyx backdrop: brushed hatch, fine dot grid, film grain,
-    vignette and slowly drifting ambient light with dust motes. */
+/** Cached procedural Onyx backdrop: the static surface (brushed hatch, dot
+    grid, film grain, vignette) is baked once into an opaque RGB image and only
+    re-blitted on resize. A single component re-composites that image with a
+    light ambient pass, so animating the background never rebuilds the surface
+    from scratch. The ambient clock runs at a modest rate and stops completely
+    when the window is hidden. */
 class VortexBackdrop final : public juce::Component,
                              private juce::Timer
 {
@@ -294,6 +298,7 @@ public:
     {
         texture = {};
         buildTexture();
+        updateAnimation();
     }
 
     void visibilityChanged() override { updateAnimation(); }
@@ -301,12 +306,6 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        if (getWidth() <= 0 || getHeight() <= 0)
-            return;
-
-        if (texture.getWidth() != getWidth() || texture.getHeight() != getHeight())
-            buildTexture();
-
         g.drawImageAt (texture, 0, 0);
         paintAmbient (g);
     }
@@ -319,7 +318,9 @@ private:
             if (! isTimerRunning())
             {
                 lastTickMs = juce::Time::getMillisecondCounterHiRes();
-                startTimerHz (24);
+                // The ambient drift is extremely slow, so 20 Hz reads as smooth
+                // while costing ~17% less than the old 24 Hz and 33% less than 30 Hz.
+                startTimerHz (20);
             }
         }
         else
@@ -342,7 +343,8 @@ private:
     {
         const int w = std::max (1, getWidth());
         const int h = std::max (1, getHeight());
-        texture = juce::Image (juce::Image::ARGB, w, h, true);
+        // Opaque surface: RGB (no alpha channel) uses ~25% less memory than ARGB.
+        texture = juce::Image (juce::Image::RGB, w, h, false);
 
         {
             juce::Graphics g (texture);
@@ -476,18 +478,21 @@ private:
                   h * 0.72f + std::sin (t * 0.15f + 0.6f) * h * 0.045f,
                   h * 0.54f, juce::Colour::fromRGB (150, 162, 182), 0.038f);
 
-        // A very slow sheen band sweeping diagonally across the surface.
+        // A very slow sheen band sweeping diagonally. Drawn as a slim diagonal
+        // band rather than a full-window gradient so far fewer pixels are
+        // rasterised every frame.
         {
             const float phase = std::fmod (t * 0.035f, 1.0f);
-            const float sweepX = -w * 0.35f + phase * (w * 1.7f);
-            const juce::ColourGradient sweep (juce::Colours::white.withAlpha (0.0f), sweepX - w * 0.16f, 0.0f,
-                                              juce::Colours::white.withAlpha (0.030f), sweepX, h * 0.45f, false);
+            const float bandW = w * 0.34f;
+            const float centre = -bandW + phase * (w + bandW);
+            const juce::ColourGradient sweep (juce::Colours::white.withAlpha (0.0f), centre - bandW * 0.5f, 0.0f,
+                                              juce::Colours::white.withAlpha (0.028f), centre, h * 0.45f, false);
             g.setGradientFill (sweep);
-            g.fillRect (0.0f, 0.0f, w, h);
+            g.fillRect (centre - bandW * 0.5f, 0.0f, bandW, h);
         }
 
-        // A handful of slow dust motes catch the light.
-        constexpr int moteCount = 26;
+        // A modest handful of slow dust motes.
+        constexpr int moteCount = 18;
         for (int i = 0; i < moteCount; ++i)
         {
             const auto n1 = hashNoise (i, 1, 0xA511E9B3u);
@@ -2182,6 +2187,11 @@ void VortexAudioProcessorEditor::timerCallback()
     reapRetiredChopsJobs();
     reapRetiredPreviews();
 
+    // Nothing visible to keep in sync while the window is closed; the worker
+    // reaps above still release finished jobs so threads never pile up.
+    if (! isShowing())
+        return;
+
     // Host tempo / key readouts. Key text only ever changes when the analysis
     // or render does, which always bumps waveRevision, so compare cheap integer
     // values first and only repaint (and rebuild strings) when they change.
@@ -2238,8 +2248,19 @@ void VortexAudioProcessorEditor::timerCallback()
         if (chromeTextT < 1.0f)
             onyx::easeTowards (chromeTextT, 1.0f, dt, 0.085f);
 
-        if (ledGlowT != oldGlow || ledPhase != oldPhase)
+        ++timerTick;
+
+        // Throttle the busy LED pulse to ~15 Hz (every other 30 Hz tick); the
+        // glow/text crossfades still repaint smoothly at the full rate.
+        if (busy)
+        {
+            if (ledGlowT != oldGlow || ((timerTick & 1) == 0))
+                repaint (0, 0, getWidth(), 52);
+        }
+        else if (ledGlowT != oldGlow || ledPhase != oldPhase)
+        {
             repaint (0, 0, getWidth(), 52);
+        }
 
         if (chromeTextT != oldText)
         {
@@ -3332,21 +3353,21 @@ void VortexAudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, i
 {
     dropHighlight = true;
     waveView.setDropHighlight (true);
-    repaint();
+    repaint (24, 70, 588, 256);
 }
 
 void VortexAudioProcessorEditor::fileDragExit (const juce::StringArray&)
 {
     dropHighlight = false;
     waveView.setDropHighlight (false);
-    repaint();
+    repaint (24, 70, 588, 256);
 }
 
 void VortexAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     dropHighlight = false;
     waveView.setDropHighlight (false);
-    repaint();
+    repaint (24, 70, 588, 256);
 
     if (files.isEmpty())
         return;
@@ -3890,7 +3911,7 @@ void VortexAudioProcessorEditor::updateChopTiles()
         chopDragSource = -1;
         chopDragTarget = -1;
         chopDragGhost = {};
-        repaint();
+        repaint (24, 406, 588, 236);
     }
 
     for (size_t i = 0; i < chopTiles.size(); ++i)
@@ -4037,7 +4058,7 @@ void VortexAudioProcessorEditor::updateChopDrag (int localSlot, juce::Point<int>
     if (chopDragCursor != localCursor)
     {
         chopDragCursor = localCursor;
-        repaint();
+        repaint (24, 406, 588, 236);
     }
 
     const int target = chopSlotAtScreen (screenPos);
@@ -4061,7 +4082,7 @@ void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> sc
     chopDragSource = -1;
     chopDragTarget = -1;
     chopDragGhost = {};
-    repaint();
+    repaint (24, 406, 588, 236);
 
     if (target < 0 || target >= static_cast<int> (chopEdits.size()) || source == target)
     {

@@ -65,6 +65,22 @@ UI consistency pass and Chops swap fix.
   morphs, breathing empty-state hints, eased grid/playhead/drop-highlight
   fades and chop-tile content fades. Per-control timers stop once settled.
 
+### Performance
+
+- The animated backdrop is now split into a static surface baked once into an
+  opaque RGB image (recut only on resize) plus a cheap ambient pass composited
+  from that cache, instead of a full ARGB surface. This shrinks the backdrop's
+  memory by ~25% and lowers the ambient clock from 24 Hz to a smooth-enough
+  20 Hz, and it draws the sheen as a slim sweeping band rather than a
+  full-window gradient. The background is still animated, just far lighter.
+- The editor's 30 Hz timer now cheaply bails out while the plugin window is
+  hidden (it still reaps finished worker jobs so threads never pile up), so a
+  loaded-but-closed plugin does not keep redrawing.
+- The busy status-LED pulse is throttled to ~15 Hz while preserving full-rate
+  glow/text crossfades.
+- Chop-drag and file-drop repaints are scoped to the grid/display regions
+  instead of repainting the whole window on every pointer move.
+
 ## [1.1.0] - 2026-12-22
 
 Milestone release collecting the improvement chain: resource and CPU
