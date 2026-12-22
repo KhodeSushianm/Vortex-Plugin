@@ -1233,6 +1233,16 @@ void testEngine()
     check (! cancelledVariations.ok && cancelledVariations.error == "cancelled",
            "cancellation during variation generation stops the run");
 
+    std::atomic<bool> cancelDuringArrangementPlanning { false };
+    const auto cancelledArrangements = engine.run (request, [&] (vortex::engine::EngineStage stage, float,
+                                                                  const std::string& message)
+    {
+        if (stage == vortex::engine::EngineStage::Rendering && message == "building intelligent arrangements")
+            cancelDuringArrangementPlanning.store (true);
+    }, &cancelDuringArrangementPlanning);
+    check (! cancelledArrangements.ok && cancelledArrangements.error == "cancelled",
+           "cancellation during intelligent arrangement planning stops the run");
+
     // Decoder failure is surfaced.
     InMemoryDecoder broken;
     broken.shouldFail = true;

@@ -1,15 +1,15 @@
 # Intelligent Arrangement Engine
 
 This module adds a structural arrangement-planning layer on top of the Phase 2
-slice grid and Phase 2 slice descriptors. It creates event maps; it does not
-render or synthesize new notes. Audio rendering and advanced splice processing
-remain downstream work.
+slice grid and slice descriptors. It creates event maps; it does not render or
+synthesize new notes. Audio rendering and advanced splice processing remain
+downstream work.
 
 ## Inputs and controls
 
-- Existing valid \`LoopPlan\` and its source-slice grid.
-- \`AnalysisResult::sliceFeatures\` descriptors (RMS and transient strength).
-- \`bars\` (1..64), \`creativity\` (0..1), \`fidelity\` (0..1), and a 32-bit seed.
+- Existing valid LoopPlan and its source-slice grid.
+- AnalysisResult sliceFeatures descriptors (RMS and transient strength).
+- bars (1..64), creativity (0..1), fidelity (0..1), and a 32-bit seed.
 - If feature descriptors are absent, the planner uses neutral energy values and
   remains deterministic.
 
@@ -30,16 +30,16 @@ introduced.
 
 ## Invariants
 
-- The output has exactly \`bars * slicesPerBar\` events.
+- The output has exactly bars * slicesPerBar events.
 - Every non-rest source index is in the source loop's slice range.
 - Destination bar/slot coordinates are ordered and complete.
 - Downbeats are preserved by Broken Groove and Breakdown Return.
 - Same input and seed produce identical event maps.
-- \`fidelityScore + structuralChange == 1\` within floating-point tolerance.
+- fidelityScore + structuralChange == 1 within floating-point tolerance.
 - Invalid controls and malformed plans fail without partial output.
 
 ## Verification
 
-The JUCE-free \`VortexCoreTests\` suite covers deterministic output, seed
+The JUCE-free VortexCoreTests suite covers deterministic output, seed
 sensitivity, structural diversity, event bounds, downbeat preservation,
 feature-aware planning, cancellation and invalid settings.
