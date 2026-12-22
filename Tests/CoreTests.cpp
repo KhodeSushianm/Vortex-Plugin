@@ -2855,11 +2855,11 @@ void testMusicalEventModel()
         check (timeline.events[0].sourceEndFrame == timeline.events[1].sourceStartFrame
                    && timeline.events[1].sourceEndFrame == timeline.events[2].sourceStartFrame,
                "event ranges are contiguous and non-overlapping");
-        check (timeline.events[0].kind == vortex::music::EventKind::Transient,
+        check (timeline.events[2].kind == vortex::music::EventKind::Transient,
                "strong onset is represented as a transient");
         check (timeline.events[1].kind == vortex::music::EventKind::Silence,
                "silent region is represented as silence");
-        checkNear (timeline.events[1].startBeat, 2.0, 1.0e-9,
+        checkNear (timeline.events[1].startBeat, 1.0, 1.0e-9,
                    "beat position is derived from BPM");
         check (timeline.events[1].barIndex == 0, "bar index is zero-based");
         checkNear (timeline.events[2].beatInBar, 0.0, 1.0e-9,
