@@ -1253,7 +1253,7 @@ void testEngine()
     const auto cancelledArrangements = engine.run (request, [&] (vortex::engine::EngineStage stage, float,
                                                                   const std::string& message)
     {
-        if (stage == vortex::engine::EngineStage::Rendering && message == "building intelligent arrangements")
+        if (stage == vortex::engine::EngineStage::Rendering && message == "planning intelligent arrangements")
             cancelDuringArrangements.store (true);
     }, &cancelDuringArrangements);
     check (! cancelledArrangements.ok && cancelledArrangements.error == "cancelled",
