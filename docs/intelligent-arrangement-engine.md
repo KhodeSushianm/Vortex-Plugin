@@ -42,4 +42,5 @@ introduced.
 
 The JUCE-free VortexCoreTests suite covers deterministic output, seed
 sensitivity, structural diversity, event bounds, downbeat preservation,
-feature-aware planning, cancellation and invalid settings.
+feature-aware planning, malformed-plan overflow guards, OfflineEngine
+integration, cancellation at the planning boundary and invalid settings.
