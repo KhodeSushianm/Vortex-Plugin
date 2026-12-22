@@ -139,6 +139,23 @@ LoopPlan makeLoopPlan (const AudioClip& source,
     plan.sliceMarkers.reserve (static_cast<size_t> (plan.sliceCount + 1));
     plan.sourceSliceStarts.reserve (static_cast<size_t> (plan.sliceCount + 1));
 
+    // --- musical start ------------------------------------------------------
+    // Begin the loop on the first hit when it sits inside the first beat. A
+    // pickup or a loose head otherwise moves the downbeat off the loop point.
+    if (settings.quantizeSlices && onsetTimes != nullptr && ! onsetTimes->empty())
+    {
+        const auto beatSeconds = 60.0 / sourceBpm;
+        double firstOnset = 0.0;
+
+        for (const auto t : *onsetTimes)
+            if (t > 0.005 && (firstOnset <= 0.0 || t < firstOnset))
+                firstOnset = t;
+
+        if (firstOnset > 0.0 && firstOnset <= beatSeconds)
+            plan.sourceStartFrame = std::clamp<int64_t> (static_cast<int64_t> (std::llround (firstOnset * source.sampleRate)),
+                                                         0, source.numFrames() - 1);
+    }
+
     for (int k = 0; k <= plan.sliceCount; ++k)
     {
         const auto marker = k == plan.sliceCount
@@ -158,12 +175,16 @@ LoopPlan makeLoopPlan (const AudioClip& source,
         std::vector<double> loopOnsets;
         loopOnsets.reserve (onsetTimes->size());
 
+        const auto startOffsetSeconds = static_cast<double> (plan.sourceStartFrame) / source.sampleRate;
+
         for (const auto t : *onsetTimes)
         {
-            if (t <= 0.0)
+            const auto relative = t - startOffsetSeconds;
+
+            if (relative <= 0.0)
                 continue;
 
-            const auto loopPos = t * source.sampleRate / ratio;
+            const auto loopPos = relative * source.sampleRate / ratio;
 
             if (loopPos > 0.0 && loopPos < static_cast<double> (plan.loopFrames))
                 loopOnsets.push_back (loopPos);

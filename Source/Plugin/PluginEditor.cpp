@@ -105,6 +105,21 @@ juce::String describeVariation (const vortex::arrangement::LoopVariation& variat
 
 juce::String multiplySign() { return juce::String::charToString (static_cast<juce::juce_wchar> (0x00D7)); }
 
+juce::String describeArrangement (const vortex::arrangement::IntelligentArrangement& arrangement)
+{
+    using vortex::arrangement::ArrangementKind;
+
+    switch (arrangement.kind)
+    {
+        case ArrangementKind::FaithfulFlow:    return "Source bar order, clean joins";
+        case ArrangementKind::EnergyArc:       return "Energy rises across four bars";
+        case ArrangementKind::BrokenGroove:    return "Slices swap inside each bar";
+        case ArrangementKind::BreakdownReturn: return "Sparse middle, full return";
+    }
+
+    return "Structural arrangement";
+}
+
 juce::String arrangementKindKey (vortex::arrangement::ArrangementKind kind)
 {
     using vortex::arrangement::ArrangementKind;
@@ -1438,6 +1453,15 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
             drawSeg (analysed.source != nullptr && analysed.source->numChannels() > 1 ? "Stereo" : "Mono",
                      regular, onyx::muted);
 
+            // Show the stretch factor so a wrong tempo reading is visible instead
+            // of only audible.
+            if (rendered.ok && std::abs (rendered.plan.timeRatio - 1.0) > 0.001)
+            {
+                drawSeg (dot, regular, onyx::faint);
+                drawSeg (juce::String (rendered.plan.timeRatio, 2) + "x stretch", regular,
+                         std::abs (rendered.plan.timeRatio - 1.0) > 0.15 ? onyx::err : onyx::muted);
+            }
+
             juce::String keyPhrase;
             bool haveKey = false;
             const bool sourceKeyValid = analysed.analysis.key.valid;
@@ -1582,6 +1606,12 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
             case ViewState::Ready:
                 return;
         }
+    }
+    else if (arrangementMode)
+    {
+        title = "Arrange needs a loop";
+        body = "Press SLICE first. Then this area shows four structural versions of the same slices: "
+               "Faithful Flow, Energy Arc, Broken Groove and Breakdown Return.";
     }
     else
     {
@@ -2112,9 +2142,16 @@ void VortexAudioProcessorEditor::applyStateToUi()
     arrangementsTab.setSelected (! chopsMode && arrangementMode);
     chopsTab.setSelected (chopsMode);
     variationsTab.setEnabled (! busy);
-    arrangementsTab.setEnabled (! busy && state == ViewState::Ready
-                                 && rendered.arrangements.size() == 4 && rendered.arrangementAudio.size() == 4);
-    arrangementsTab.setVisible (state == ViewState::Ready || state == ViewState::Stale);
+    // The mode switch always shows all three tabs. Hiding one left a gap in
+    // the recessed track and made Arrange impossible to find.
+    const bool arrangeReady = state == ViewState::Ready
+                              && rendered.arrangements.size() == 4
+                              && rendered.arrangementAudio.size() == 4;
+    arrangementsTab.setEnabled (! busy && arrangeReady);
+    arrangementsTab.setVisible (true);
+    arrangementsTab.setTooltip (arrangeReady
+                                    ? "Show Faithful Flow, Energy Arc, Broken Groove and Breakdown Return."
+                                    : "Press SLICE to build the four arrangements.");
     chopsTab.setEnabled (! busy);
 
     const bool showPager = chopsMode && state == ViewState::Ready;
@@ -3082,9 +3119,7 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
         if (arrangementExported)
             exported.file = juce::File (juce::String (arrangementResult.loopPath));
         exported.title = juce::String (arrangementPlan.name);
-        exported.subtitle = juce::String (juce::roundToInt (arrangementPlan.fidelityScore * 100.0))
-                          + "% faithful  " + onyx::midDot() + "  "
-                          + juce::String (juce::roundToInt (arrangementPlan.structuralChange * 100.0)) + "% changed";
+        exported.subtitle = describeArrangement (arrangementPlan);
         exported.previewClip = std::make_shared<vortex::AudioClip> (audio);
         exported.peaks = computePeaks (audio, 44);
         exportedVariations.push_back (std::move (exported));

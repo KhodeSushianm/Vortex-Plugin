@@ -631,7 +631,7 @@ bool generateVariations (const AudioClip& loop,
         applySplices (built.audio, built.splices, fadeFrames);
 
         if (request.normalize)
-            normalizePeak (built.audio, request.targetPeak);
+            matchLoudness (built.audio, request.targetRms, request.targetPeak);
 
         if (! allFinite (built.audio))
             return fail (std::string ("variation ") + variationStyleName (style) + " produced invalid samples");

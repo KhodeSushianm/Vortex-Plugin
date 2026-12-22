@@ -1,4 +1,5 @@
 #include "Core/ArrangementEngine.h"
+#include "Core/Arrangement.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,6 +42,32 @@ std::uint32_t seedFor (std::uint32_t seed, ArrangementKind kind)
 bool cancelled (const std::atomic<bool>* flag)
 {
     return flag != nullptr && flag->load();
+}
+
+/**
+    Catmull-Rom read. Straight linear interpolation adds aliasing and grit as
+    soon as a destination slot is even a few frames longer than its source;
+    a four-point cubic kernel keeps the tone clean at the tiny ratios used here.
+*/
+float readCubic (const std::vector<float>& data, int64_t frames, double position)
+{
+    const auto base = static_cast<int64_t> (std::floor (position));
+    const auto fraction = static_cast<float> (position - static_cast<double> (base));
+
+    auto at = [&data, frames] (int64_t index) -> float
+    {
+        return data[static_cast<size_t> (std::clamp<int64_t> (index, 0, frames - 1))];
+    };
+
+    const auto y0 = at (base - 1);
+    const auto y1 = at (base);
+    const auto y2 = at (base + 1);
+    const auto y3 = at (base + 2);
+    const auto a = -0.5f * y0 + 1.5f * y1 - 1.5f * y2 + 0.5f * y3;
+    const auto b = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    const auto c = -0.5f * y0 + 0.5f * y2;
+
+    return ((a * fraction + b) * fraction + c) * fraction + y1;
 }
 
 bool validate (const loop::LoopPlan& plan, const ArrangementRequest& request, std::string* error)
@@ -385,6 +412,13 @@ bool renderIntelligentArrangementAudio (const AudioClip& sourceLoop,
     if (outputFrames <= 0) return fail ("arrangement output length is invalid");
     output = AudioClip::silent (sourceLoop.numChannels(), outputFrames, sourceLoop.sampleRate);
     const auto slicesPerBar = plan.slicesPerBar;
+    std::vector<int64_t> eventStarts;
+    eventStarts.reserve (arrangement.events.size());
+    // A map with no structural change rebuilds the loop itself, so it must stay
+    // sample-exact: no fades and no re-levelling.
+    const bool structuralIdentity = arrangement.structuralChange <= 1.0e-9;
+    bool previousWasIdentity = true;
+
     for (size_t eventIndex = 0; eventIndex < arrangement.events.size(); ++eventIndex)
     {
         if ((eventIndex & 15u) == 0u && cancelled (cancel)) return fail ("cancelled");
@@ -412,24 +446,53 @@ bool renderIntelligentArrangementAudio (const AudioClip& sourceLoop,
         const auto destinationLength = destinationEnd - destinationStart;
         if (sourceLength <= 0 || destinationLength <= 0 || destinationStart < 0 || destinationEnd > outputFrames)
             return fail ("arrangement contains an invalid slice duration");
+
+        // An event that keeps the source slot in place and at its own length is
+        // a straight copy. Faithful Flow is made of those only, so it stays
+        // sample-exact and is not softened by fades or re-levelled.
+        const auto expectedSlice = sourceBar + event.destinationSlice;
+        const bool identity = event.sourceSlice == expectedSlice
+                              && sourceLength == destinationLength
+                              && destinationStart == sourceStart;
+
+        // Only a join that actually moves audio needs the anti-click fade.
+        if (destinationStart > 0 && ! (identity && previousWasIdentity))
+            eventStarts.push_back (destinationStart);
+
+        previousWasIdentity = identity;
+
         for (int channel = 0; channel < output.numChannels(); ++channel)
         {
             const auto& input = sourceLoop.chans[static_cast<size_t> (channel)];
             auto& target = output.chans[static_cast<size_t> (channel)];
+            const auto slice = std::vector<float> (input.begin() + sourceStart,
+                                                  input.begin() + sourceStart + sourceLength);
+
             for (int64_t frame = 0; frame < destinationLength; ++frame)
             {
                 const auto position = (static_cast<double> (frame) + 0.5) * static_cast<double> (sourceLength)
                                     / static_cast<double> (destinationLength) - 0.5;
                 const auto clamped = std::clamp (position, 0.0, static_cast<double> (sourceLength - 1));
-                const auto first = static_cast<int64_t> (clamped);
-                const auto second = std::min (sourceLength - 1, first + 1);
-                const auto fraction = static_cast<float> (clamped - static_cast<double> (first));
-                const auto a = input[static_cast<size_t> (sourceStart + first)];
-                const auto b = input[static_cast<size_t> (sourceStart + second)];
-                target[static_cast<size_t> (destinationStart + frame)] = a + (b - a) * fraction;
+                target[static_cast<size_t> (destinationStart + frame)]
+                    = readCubic (slice, sourceLength, clamped);
             }
         }
     }
+
+    // Every event boundary is a join between two slices, so each one gets the
+    // same short equal-power fade the other renderers use. Without it the
+    // rearranged loop clicks at every slot.
+    if (! structuralIdentity)
+    {
+        if (! eventStarts.empty())
+        {
+            const auto fadeFrames = std::max<int64_t> (1, static_cast<int64_t> (0.002 * output.sampleRate));
+            arrangement::applySpliceFades (output, eventStarts, fadeFrames);
+        }
+
+        matchLoudness (output);
+    }
+
     return true;
 }
 

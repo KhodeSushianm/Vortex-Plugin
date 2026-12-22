@@ -43,7 +43,8 @@ struct ChopsRequest
     /** Empty means defaultChops(plan); otherwise must be a full permutation. */
     std::vector<ChopEdit> edits;
     double spliceFadeMs = 3.0;
-    float targetPeak = 0.891f;
+    float targetPeak = kLoopPeakCeiling;  // -1 dBFS ceiling
+    float targetRms = kLoopTargetRms;     // common level with the main loop
     bool removeDc = true;
     bool normalize = true;
 };
@@ -55,7 +56,8 @@ struct ChopsRequest
     Pitch edits are rendered with the supplied stretcher at timeRatio 1.0 and
     cached per (slice, pitch), so repeats and reorders never retrigger the
     same pitch shift. Slot joins and loop edges receive short equal-power
-    splice fades; the final loop is normalised to `targetPeak` when requested.
+    splice fades; the final loop is matched to `targetRms` and kept under
+    `targetPeak` when requested.
     Cancellation never returns partial audio.
 */
 bool renderChops (const AudioClip& loop,

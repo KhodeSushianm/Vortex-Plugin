@@ -337,6 +337,15 @@ void testAudioClip()
     vortex::normalizePeak (clip, 0.9f);
     checkNear (clipPeak (clip), 0.9, 1.0e-4, "normalizePeak hits the target");
 
+    // Common output level: RMS first, peak as a ceiling.
+    {
+        auto level = makeSine (48000.0, 0.5, 220.0, 0.8f, 2);
+        vortex::matchLoudness (level);
+        checkNear (clipRms (level), vortex::kLoopTargetRms, 1.0e-3, "matchLoudness hits the common level");
+        check (clipPeak (level) <= vortex::kLoopPeakCeiling + 1.0e-6f,
+               "matchLoudness keeps the peak under the ceiling");
+    }
+
     const auto mono = vortex::toMono (makeSine (44100.0, 0.1, 220.0, 0.8f, 2));
     check (mono.numChannels() == 1, "toMono returns one channel");
     checkNear (clipPeak (mono), 0.8, 0.01, "toMono keeps the level of identical channels");
@@ -789,6 +798,9 @@ void testTimeMap()
 
     const auto snapped = makeLoopPlan (source, 96.0, settings, &onsets);
     check (snapped.valid, "snapped plan is valid");
+    check (plan.sourceStartFrame == 0, "a plan without onsets starts at the head");
+    check (snapped.sourceStartFrame == 576, "the loop starts on the first detected hit (12 ms)",
+           "start " + std::to_string (snapped.sourceStartFrame));
     check (snapped.snappedSliceCount > 0,
            "slice markers snap to detected transients",
            "snapped " + std::to_string (snapped.snappedSliceCount));
@@ -887,7 +899,11 @@ void testRenderer()
     {
         check (rendered.audio.numFrames() == plan.loopFrames, "rendered loop is exactly the planned length");
         check (rendered.audio.numChannels() == 2, "channel count is preserved");
-        checkNear (clipPeak (rendered.audio), renderSettings.targetPeak, 2.0e-3, "loop is normalised to -1 dBFS");
+        checkNear (clipRms (rendered.audio), renderSettings.targetRms, 2.0e-3,
+                   "loop is matched to the common output level");
+        check (clipPeak (rendered.audio) <= renderSettings.targetPeak + 1.0e-3f,
+               "loop stays under the -1 dBFS ceiling",
+               "peak " + std::to_string (clipPeak (rendered.audio)));
         check (std::abs (rendered.audio.sample (0, 0)) < 0.01f, "loop starts at silence (fade)");
         check (std::abs (rendered.audio.sample (0, rendered.audio.numFrames() - 1)) < 0.01f, "loop ends at silence (fade)");
 
@@ -1177,6 +1193,15 @@ void testEngine()
                                      && audio.sampleRate == result.loopAudio.sampleRate;
         check (arrangementAudioShapes,
                "offline arrangement audio preserves loop length, channel count and sample rate");
+
+        bool arrangementLevels = result.arrangementAudio.size() == 4;
+
+        for (const auto& audio : result.arrangementAudio)
+            arrangementLevels = arrangementLevels
+                                && std::abs (vortex::clipRms (audio) - vortex::kLoopTargetRms) <= 0.01
+                                && vortex::clipPeak (audio) <= vortex::kLoopPeakCeiling + 1.0e-3f;
+
+        check (arrangementLevels, "offline arrangement outputs share the common level");
 
         bool arrangementShapes = result.arrangements.size() == 4;
         for (const auto& arrangement : result.arrangements)
@@ -1626,7 +1651,8 @@ void testArrangement()
                 finite = finite && std::isfinite (variation.audio.sample (ch, frame));
 
         finiteOk = finiteOk && finite;
-        peaksOk = peaksOk && std::abs (clipPeak (variation.audio) - request.targetPeak) <= 0.01f;
+        peaksOk = peaksOk && std::abs (clipRms (variation.audio) - request.targetRms) <= 0.01
+                  && clipPeak (variation.audio) <= request.targetPeak + 1.0e-3f;
 
         const auto step = maxAdjacentStep (variation.audio);
         worstStepRatio = std::max (worstStepRatio, naturalStep > 0.0 ? step / naturalStep : 0.0);
@@ -1636,7 +1662,7 @@ void testArrangement()
     check (metadataOk, "variation specs carry seed, transposition and ACID root note (A = MIDI 69)");
     check (lengthsOk, "every variation is exactly loopFrames long with the original channel count");
     check (finiteOk, "no variation contains NaN or Inf");
-    check (peaksOk, "every variation is normalised to -1 dBFS");
+    check (peaksOk, "every variation sits at the common level under the -1 dBFS ceiling");
     check (worstStepRatio <= 1.5, "no splice step exceeds 1.5x the natural waveform slope",
            "worst ratio " + std::to_string (worstStepRatio));
 
@@ -2173,7 +2199,8 @@ void testArrangementDimensions()
             for (const auto& variation : variations)
             {
                 allLengths = allLengths && variation.audio.numFrames() == plan.loopFrames;
-                allPeaks = allPeaks && std::abs (vortex::clipPeak (variation.audio) - 0.891f) <= 0.01f;
+                allPeaks = allPeaks && std::abs (vortex::clipRms (variation.audio) - vortex::kLoopTargetRms) <= 0.01
+                           && vortex::clipPeak (variation.audio) <= vortex::kLoopPeakCeiling + 1.0e-3f;
                 allFinite = allFinite && ! variation.audio.isEmpty()
                             && std::isfinite (variation.audio.sample (0, variation.audio.numFrames() / 2));
             }
@@ -2204,7 +2231,8 @@ void testArrangementDimensions()
         for (const auto& variation : variations)
         {
             allLengths = allLengths && variation.audio.numFrames() == plan.loopFrames;
-            allPeaks = allPeaks && std::abs (vortex::clipPeak (variation.audio) - 0.891f) <= 0.01f;
+            allPeaks = allPeaks && std::abs (vortex::clipRms (variation.audio) - vortex::kLoopTargetRms) <= 0.01
+                       && vortex::clipPeak (variation.audio) <= vortex::kLoopPeakCeiling + 1.0e-3f;
         }
 
         ++cells;
@@ -2214,7 +2242,7 @@ void testArrangementDimensions()
     check (allValid, "every bar/grid cell renders");
     check (allSix, "all six styles are produced for every bar/grid cell");
     check (allLengths, "every style x bars x grid keeps exactly loopFrames");
-    check (allPeaks, "every variation is normalised to -1 dBFS across the matrix");
+    check (allPeaks, "every variation sits at the common level across the matrix");
     check (allFinite, "every variation contains finite samples across the matrix");
 }
 
@@ -2391,11 +2419,18 @@ void testChops()
         const auto pitchedLength = plan.sliceMarkers[6] - pitchedStart;
         const auto segmentLength = pitchedLength / edits[5].repeat;
 
+        // Repeat seams get a 3 ms anti-click fade, so the first frames of each
+        // repeat are not sample-exact by design.
+        const auto seamFade = static_cast<int64_t> (0.003 * sr);
+
         for (int64_t i = 0; i < segmentLength; i += 37)
         {
             const auto expected = 0.5f * pitchedSource.sample (0, i);
             pitchedSamplesOk = pitchedSamplesOk
                 && std::abs (pitched.sample (0, pitchedStart + i) - expected) < 1.0e-6f;
+
+            if (i < seamFade)
+                continue;
 
             for (int r = 1; r < edits[5].repeat; ++r)
                 pitchedSamplesOk = pitchedSamplesOk
@@ -2423,8 +2458,9 @@ void testChops()
         AudioClip fadedOutput;
         check (chops::renderChops (steps, plan, faded, linearStretcher, fadedOutput, &error),
                "normalised chops with splice fades render", error);
-        check (std::abs (clipPeak (fadedOutput) - faded.targetPeak) <= 0.001f,
-               "chop render is normalised to -1 dBFS");
+        check (std::abs (clipRms (fadedOutput) - faded.targetRms) <= 0.01
+                   && clipPeak (fadedOutput) <= faded.targetPeak + 1.0e-3f,
+               "chop render is matched to the common level under the ceiling");
         const auto marker = plan.sliceMarkers[4];
 
         chops::ChopsRequest noFade = faded;

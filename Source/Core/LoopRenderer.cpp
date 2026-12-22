@@ -40,17 +40,20 @@ bool renderLoop (const AudioClip& source,
     if (plan.loopFrames <= 0)
         return fail ("loop length is zero");
 
-    // 1. Material: repeat the source if it is shorter than the loop needs.
+    // 1. Material: start on the planned hit and repeat the source if it is
+    //    shorter than the loop needs.
+    const auto startFrame = std::clamp<int64_t> (plan.sourceStartFrame, 0, source.numFrames());
+    const auto tail = extractRange (source, startFrame, source.numFrames() - startFrame);
     AudioClip material;
 
-    if (plan.sourceFramesNeeded > source.numFrames())
+    if (plan.sourceFramesNeeded > tail.numFrames())
     {
         const auto crossfade = static_cast<int64_t> (settings.tileCrossfadeMs * 0.001 * source.sampleRate);
-        material = tileToLength (source, plan.sourceFramesNeeded, crossfade);
+        material = tileToLength (tail, plan.sourceFramesNeeded, crossfade);
     }
     else
     {
-        material = extractRange (source, 0, plan.sourceFramesNeeded);
+        material = extractRange (tail, 0, plan.sourceFramesNeeded);
     }
 
     if (cancelled())
@@ -59,22 +62,33 @@ bool renderLoop (const AudioClip& source,
     if (material.isEmpty())
         return fail ("could not build source material");
 
-    // 2. One single stretch pass for the whole loop.
-    StretchSettings stretchSettings;
-    stretchSettings.timeRatio = plan.timeRatio;
-    stretchSettings.pitchScale = tempo::pitchScaleForSemitones (static_cast<double> (plan.pitchSemitones));
-    stretchSettings.quality = StretchQuality::Finer;
-    stretchSettings.preserveFormants = settings.preserveFormants;
-
-    std::string stretchError;
+    // 2. One single stretch pass for the whole loop. A ratio that is already
+    //    within half a percent stays untouched: every stretch costs some
+    //    definition, so there is no point paying it for a rounding difference.
     AudioClip stretched;
+    const bool needsStretch = std::abs (plan.timeRatio - 1.0) > 0.005 || plan.pitchSemitones != 0;
 
-    if (! stretcher.stretch (material, stretchSettings, stretched, &stretchError, cancel))
+    if (! needsStretch)
     {
-        if (cancelled())
-            return fail ("cancelled");
+        stretched = std::move (material);
+    }
+    else
+    {
+        StretchSettings stretchSettings;
+        stretchSettings.timeRatio = plan.timeRatio;
+        stretchSettings.pitchScale = tempo::pitchScaleForSemitones (static_cast<double> (plan.pitchSemitones));
+        stretchSettings.quality = StretchQuality::Finer;
+        stretchSettings.preserveFormants = settings.preserveFormants;
 
-        return fail (stretchError.empty() ? "time stretch failed" : stretchError);
+        std::string stretchError;
+
+        if (! stretcher.stretch (material, stretchSettings, stretched, &stretchError, cancel))
+        {
+            if (cancelled())
+                return fail ("cancelled");
+
+            return fail (stretchError.empty() ? "time stretch failed" : stretchError);
+        }
     }
 
     if (cancelled())
@@ -107,8 +121,10 @@ bool renderLoop (const AudioClip& source,
     if (fadeFrames > 0)
         fadeEdges (stretched, fadeFrames, fadeFrames);
 
+    // Common output level: RMS first so every loop sits at the same loudness,
+    // then a ceiling for the loudest transient.
     if (settings.normalize)
-        normalizePeak (stretched, settings.targetPeak);
+        matchLoudness (stretched, settings.targetRms, settings.targetPeak);
 
     if (cancelled())
         return fail ("cancelled");

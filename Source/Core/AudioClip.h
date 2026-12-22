@@ -51,11 +51,26 @@ void applyGain (AudioClip& clip, float gain) noexcept;
 void removeDcOffset (AudioClip& clip);
 void normalizePeak (AudioClip& clip, float targetPeak);
 
+/**
+    Common output level. Every loop, variation, arrangement and chops render is
+    brought to the same RMS so switching between them does not jump in level.
+    The ceiling keeps the loudest transient under -1 dBFS.
+*/
+inline constexpr float kLoopTargetRms = 0.115f;    // about -18.8 dBFS
+inline constexpr float kLoopPeakCeiling = 0.891f;  // -1 dBFS
+
+/** Matches the clip to a common RMS, then scales down only if the peak exceeds the ceiling. */
+void matchLoudness (AudioClip& clip, float targetRms = kLoopTargetRms, float peakCeiling = kLoopPeakCeiling);
+
 /** Copies `count` frames starting at `start`; the range is clamped to the clip. */
 AudioClip extractRange (const AudioClip& clip, int64_t start, int64_t count);
 
 /** Equal-power fade over the first/last N frames (no-op when the fade is longer than the clip). */
 void fadeEdges (AudioClip& clip, int64_t fadeInFrames, int64_t fadeOutFrames);
+
+/** Equal-power fade in/out over a frame range inside a clip (clamped to the clip). */
+void fadeRangeIn (AudioClip& clip, int64_t start, int64_t frames);
+void fadeRangeOut (AudioClip& clip, int64_t start, int64_t frames);
 
 /** True when every sample is below `threshold` in absolute value. */
 bool isSilent (const AudioClip& clip, float threshold = 1.0e-6f) noexcept;

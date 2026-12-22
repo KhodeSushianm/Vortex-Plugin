@@ -11,12 +11,13 @@ namespace vortex::loop
 
 struct RenderSettings
 {
-    float targetPeak = 0.891f;       // -1 dBFS
-    double edgeFadeMs = 4.0;         // click-free loop boundaries
-    double tileCrossfadeMs = 8.0;    // cross-fade when the source has to be repeated
+    float targetPeak = kLoopPeakCeiling;  // -1 dBFS ceiling
+    float targetRms = kLoopTargetRms;     // common level for every output
+    double edgeFadeMs = 1.5;              // kills the click, keeps the downbeat attack
+    double tileCrossfadeMs = 8.0;         // cross-fade when the source has to be repeated
     bool removeDc = true;
     bool normalize = true;
-    bool preserveFormants = true;    // Rubber Band formant preservation
+    bool preserveFormants = false;        // only wanted for vocals
 };
 
 struct RenderedLoop
@@ -27,7 +28,7 @@ struct RenderedLoop
 
 /**
     Renders the loop: tile (if needed) -> stretch to the target length ->
-    DC-remove -> fade edges -> normalise.
+    DC-remove -> fade edges -> match the common output level.
 
     The stretch is applied to the whole loop in one pass rather than per slice,
     which avoids the phase discontinuities you get when each slice is stretched

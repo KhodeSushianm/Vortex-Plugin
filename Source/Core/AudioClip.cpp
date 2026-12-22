@@ -129,6 +129,68 @@ void normalizePeak (AudioClip& clip, float targetPeak)
     applyGain (clip, targetPeak / peak);
 }
 
+void matchLoudness (AudioClip& clip, float targetRms, float peakCeiling)
+{
+    if (clip.isEmpty() || targetRms <= 0.0f || peakCeiling <= 0.0f)
+        return;
+
+    const auto rms = clipRms (clip);
+
+    if (rms <= 1.0e-9)
+        return;
+
+    applyGain (clip, static_cast<float> (static_cast<double> (targetRms) / rms));
+
+    // A loud transient can push the peak over the ceiling after the RMS gain, so
+    // trim the whole clip rather than clipping it.
+    const auto peak = clipPeak (clip);
+
+    if (peak > peakCeiling)
+        applyGain (clip, peakCeiling / peak);
+}
+
+void fadeRangeIn (AudioClip& clip, int64_t start, int64_t frames)
+{
+    if (frames <= 0 || clip.isEmpty())
+        return;
+
+    const auto from = std::clamp<int64_t> (start, 0, clip.numFrames());
+    const auto count = std::min (frames, clip.numFrames() - from);
+
+    if (count <= 0)
+        return;
+
+    for (auto& channel : clip.chans)
+    {
+        for (int64_t i = 0; i < count; ++i)
+        {
+            const auto x = (static_cast<double> (i) + 0.5) / static_cast<double> (count);
+            channel[static_cast<size_t> (from + i)] *= static_cast<float> (std::sin (x * 1.5707963267948966));
+        }
+    }
+}
+
+void fadeRangeOut (AudioClip& clip, int64_t start, int64_t frames)
+{
+    if (frames <= 0 || clip.isEmpty())
+        return;
+
+    const auto from = std::clamp<int64_t> (start, 0, clip.numFrames());
+    const auto count = std::min (frames, clip.numFrames() - from);
+
+    if (count <= 0)
+        return;
+
+    for (auto& channel : clip.chans)
+    {
+        for (int64_t i = 0; i < count; ++i)
+        {
+            const auto x = (static_cast<double> (i) + 0.5) / static_cast<double> (count);
+            channel[static_cast<size_t> (from + i)] *= static_cast<float> (std::cos (x * 1.5707963267948966));
+        }
+    }
+}
+
 AudioClip extractRange (const AudioClip& clip, int64_t start, int64_t count)
 {
     AudioClip out;

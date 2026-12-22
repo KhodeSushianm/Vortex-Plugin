@@ -20,7 +20,7 @@ struct LoopSettings
     int transposeSemitones = 0;      // in-key transposition, baked in at stretch time (-24..+24)
 
     bool quantizeSlices = true;      // snap slice markers onto detected transients
-    double quantizeToleranceMs = 35.0;
+    double quantizeToleranceMs = 8.0; // small window: a marker may not leave its beat
 
     double minTimeRatio = 0.5;       // guard rails: at most 2x faster ...
     double maxTimeRatio = 2.0;       // ... or 2x slower than the source
@@ -45,6 +45,10 @@ struct LoopPlan
 
     int64_t sourceFrames = 0;        // frames actually consumed from the source
     double sourceSeconds = 0.0;
+
+    // Source frame where the material starts: the first detected onset when it
+    // is close to the head, so the loop begins on a hit instead of a pickup.
+    int64_t sourceStartFrame = 0;
 
     int bars = 0;
     int beatsPerBar = 4;
@@ -77,7 +81,8 @@ struct LoopPlan
     @param sourceBpm   tempo of the source material
     @param settings    bar count, grid, target tempo
     @param onsetTimes  optional detected onsets (seconds, source domain) used for
-                       transient snapping when `quantizeSlices` is on
+                       transient snapping and for starting the loop on the first
+                       hit when `quantizeSlices` is on
 */
 LoopPlan makeLoopPlan (const AudioClip& source,
                        double sourceBpm,

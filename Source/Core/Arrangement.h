@@ -96,7 +96,8 @@ struct VariationRequest
     std::vector<VariationStyle> styles;   // empty => every style
     std::uint32_t baseSeed = 1;
     double spliceFadeMs = 3.0;            // equal-power fade at artificial splices
-    float targetPeak = 0.891f;            // -1 dBFS
+    float targetPeak = kLoopPeakCeiling;  // -1 dBFS ceiling
+    float targetRms = kLoopTargetRms;     // common level with the main loop
     bool removeDc = true;
     bool normalize = true;
 };

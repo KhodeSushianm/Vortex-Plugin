@@ -43,18 +43,24 @@ bool RubberBandClipStretcher::stretch (const AudioClip& input,
     const auto pitchScale = std::clamp (settings.pitchScale, 0.25, 4.0);
     const auto totalOut = std::max<int64_t> (1, static_cast<int64_t> (std::llround (static_cast<double> (totalIn) * timeRatio)));
 
+    // Option set follows the library's own guidance: offline + Finer +
+    // ChannelsTogether is the highest-quality stretch. The transient and
+    // detector flags do nothing on the R3 engine, so they are not set. Formant
+    // preservation shifts the timbre and is only wanted for vocals.
     int options = RubberBand::RubberBandStretcher::OptionProcessOffline
-                | RubberBand::RubberBandStretcher::OptionTransientsSmooth
-                | RubberBand::RubberBandStretcher::OptionDetectorSoft
-                | RubberBand::RubberBandStretcher::OptionPitchHighQuality
                 | RubberBand::RubberBandStretcher::OptionChannelsTogether;
 
     options |= (settings.quality == StretchQuality::Finer)
                    ? RubberBand::RubberBandStretcher::OptionEngineFiner
                    : RubberBand::RubberBandStretcher::OptionEngineFaster;
 
-    if (settings.preserveFormants)
-        options |= RubberBand::RubberBandStretcher::OptionFormantPreserved;
+    if (std::abs (pitchScale - 1.0) > 1.0e-9)
+    {
+        options |= RubberBand::RubberBandStretcher::OptionPitchHighQuality;
+
+        if (settings.preserveFormants)
+            options |= RubberBand::RubberBandStretcher::OptionFormantPreserved;
+    }
 
     constexpr int blockSize = 8192;
 

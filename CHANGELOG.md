@@ -4,6 +4,46 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.2.1] - 2026-12-22
+
+Quality and interface pass on top of v1.2.0. No new features.
+
+### Fixed
+
+- `ARRANGE` is always part of the mode switch. It used to be hidden until a
+  render was ready, which left an empty gap in the segmented track and made the
+  mode impossible to find.
+- Arrange tiles now describe what each structure does (for example "Slices swap
+  inside each bar") instead of two percentages.
+- Arrange mode shows a short explanation when no loop has been rendered yet.
+- The display meta line shows the stretch factor when the loop had to be
+  stretched, and turns red beyond 1.15x.
+
+### Changed
+
+- Rubber Band options follow the library's guidance: offline + Finer +
+  ChannelsTogether, with high-quality pitch only when pitch changes and formant
+  preservation only when it is requested. The smooth-transient and soft-detector
+  flags are gone: they do nothing on the R3 engine and dulled the attacks.
+- The loop starts on the first detected hit inside the first beat, so a pickup
+  no longer moves the downbeat off the loop point.
+- A stretch within 0.5 % of 1.0 is skipped entirely.
+- Slice markers may snap by at most 8 ms (was 35 ms), so an edit can no longer
+  cut across the beat it belongs to.
+- Loop edge fades are 1.5 ms (was 4 ms) to keep the downbeat attack.
+- Chop repeats and truncated chops receive short fades, so they no longer click.
+- Arrange rendering uses cubic interpolation and a 2 ms equal-power fade at each
+  join instead of linear interpolation and hard cuts.
+- Every loop, variation, arrangement and chops output is matched to one RMS
+  level (`kLoopTargetRms`, about -18.8 dBFS) with a -1 dBFS peak ceiling, so
+  switching between outputs no longer jumps in level.
+
+### Verified
+
+- CoreTests updated for the common output level and for the musical start
+  frame; new checks cover the level matcher, the arrangement level and the
+  start-on-hit rule.
+
 ## [1.2.0] - 2026-12-22
 
 Phase 5 — intelligent arrangement. Feature release on top of v1.1.1.

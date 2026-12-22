@@ -19,7 +19,7 @@ struct StretchSettings
     double timeRatio = 1.0;      // output length / input length
     double pitchScale = 1.0;     // 2^(semitones/12)
     StretchQuality quality = StretchQuality::Finer;
-    bool preserveFormants = true;
+    bool preserveFormants = false; // only wanted for vocals
 };
 
 /**

@@ -241,6 +241,13 @@ bool renderChops (const AudioClip& loop,
 
                 // The slot length is fixed: trim or pad any backend rounding.
                 resizeTo (stretched, slice.numFrames());
+
+                // A trimmed tail is a hard cut; close it with a short fade.
+                const auto tailFade = std::min<int64_t> (fadeFrames, stretched.numFrames() / 4);
+
+                if (tailFade > 0)
+                    fadeRangeOut (stretched, stretched.numFrames() - tailFade, tailFade);
+
                 slice = std::move (stretched);
             }
 
@@ -270,6 +277,21 @@ bool renderChops (const AudioClip& loop,
 
             const auto copyLength = std::min (segmentLength, source->numFrames());
             copyPrefix (*source, 0, result, segmentStart, copyLength);
+
+            // Repeats restart the slice inside the slot, so each seam is a hard
+            // cut unless a short fade closes it. Slot edges get the regular
+            // splice fade below; these cover the repeat seams and the cut that
+            // appears when the slice is longer than the segment.
+            const auto regionFade = std::min ({ fadeFrames, segmentLength / 2, copyLength });
+
+            if (regionFade > 0)
+            {
+                if (r > 0)
+                    fadeRangeIn (result, segmentStart, regionFade);
+
+                if (copyLength < segmentLength)
+                    fadeRangeOut (result, segmentStart + copyLength - regionFade, regionFade);
+            }
         }
     }
 
@@ -286,7 +308,7 @@ bool renderChops (const AudioClip& loop,
     arrangement::applySpliceFades (result, splices, fadeFrames);
 
     if (request.normalize)
-        normalizePeak (result, request.targetPeak);
+        matchLoudness (result, request.targetRms, request.targetPeak);
 
     if (cancelled())
         return fail ("cancelled");
