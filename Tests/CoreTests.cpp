@@ -641,8 +641,8 @@ void testSliceFeatureExtractor()
         ordered = ordered && analysed.sliceFeatures[i].startSeconds >= analysed.sliceFeatures[i - 1].endSeconds;
     check (ordered, "integrated feature regions remain ordered and non-overlapping");
 
-    auto padded = makeSilence (44100.0, 0.2, 1);
     const auto source = makeClickTrain (44100.0, 120.0, 4);
+    auto padded = makeSilence (44100.0, source.durationSeconds() + 0.2, 1);
     for (int64_t i = 0; i < source.numFrames(); ++i)
         padded.getWrite (0)[i + 8820] = source.sample (0, i);
     const auto trimmedAnalysis = vortex::analysis::analyzeClip (padded);
