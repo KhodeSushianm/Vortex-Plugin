@@ -135,6 +135,10 @@ void VortexIconButton::setPlaying (bool shouldShowPause)
     setDescription (playing ? "Stop the selected audio preview." : "Play the selected audio preview.");
     juce::AccessibilityHandler::postAnnouncement (playing ? "Preview playing" : "Preview stopped",
         juce::AccessibilityHandler::AnnouncementPriority::low);
+
+    if (! isShowing())
+        playT = playing ? 1.0f : 0.0f;
+
     startAnimating();
     repaint();
 }
@@ -154,12 +158,18 @@ void VortexIconButton::timerCallback()
     const bool enabled = isEnabled();
     const float hoverTarget = (enabled && isMouseOver (true)) ? 1.0f : 0.0f;
     const float pressTarget = (enabled && isMouseButtonDown()) ? 1.0f : 0.0f;
+    const float playTarget = (kind == Kind::Preview && playing) ? 1.0f : 0.0f;
+    const float enabledTarget = enabled ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldPress = pressT;
+    const float oldPlay = playT;
+    const float oldEnabled = enabledT;
     const float oldGlow = glowPhase;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
     onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
+    onyx::easeTowards (playT, playTarget, dt, 0.07f);
+    onyx::easeTowards (enabledT, enabledTarget, dt, 0.08f);
 
     const bool glowActive = kind == Kind::Preview && playing;
     if (glowActive)
@@ -170,10 +180,12 @@ void VortexIconButton::timerCallback()
             glowPhase -= juce::MathConstants<float>::twoPi;
     }
 
-    if (hoverT == hoverTarget && pressT == pressTarget && ! glowActive)
+    if (hoverT == hoverTarget && pressT == pressTarget && playT == playTarget
+        && enabledT == enabledTarget && ! glowActive)
         stopTimer();
 
-    if (hoverT != oldHover || pressT != oldPress || glowPhase != oldGlow)
+    if (hoverT != oldHover || pressT != oldPress || playT != oldPlay
+        || enabledT != oldEnabled || glowPhase != oldGlow)
         repaint();
 }
 
@@ -204,6 +216,10 @@ void VortexIconButton::mouseUp (const juce::MouseEvent& e)
 void VortexIconButton::enablementChanged()
 {
     juce::Button::enablementChanged();
+
+    if (! isShowing())
+        enabledT = isEnabled() ? 1.0f : 0.0f;
+
     repaint();
     startAnimating();
 }
@@ -236,19 +252,21 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     const bool enabled = isEnabled();
     const float hover = enabled ? hoverT : 0.0f;
     const float press = enabled ? pressT : 0.0f;
-    const bool fade = ! enabled;
+    const float play = kind == Kind::Preview ? playT : 0.0f;
+    const float opacity = 0.45f + 0.55f * enabledT;
+    const bool fade = opacity < 0.999f;
 
     if (fade)
-        g.beginTransparencyLayer (0.45f);
+        g.beginTransparencyLayer (opacity);
 
     const auto circle = body.reduced (0.5f).translated (0.0f, press * 1.1f);
 
-    if (kind == Kind::Preview && playing)
+    if (kind == Kind::Preview && play > 0.001f)
     {
         const float breath = 0.5f + 0.5f * std::sin (glowPhase);
-        g.setColour (onyx::white.withAlpha (0.055f + 0.035f * breath + 0.02f * hover));
+        g.setColour (onyx::white.withAlpha ((0.055f + 0.035f * breath + 0.02f * hover) * play));
         g.fillEllipse (circle.expanded (3.5f + 1.5f * breath + 1.0f * hover));
-        g.setColour (onyx::white.withAlpha (0.03f + 0.015f * breath));
+        g.setColour (onyx::white.withAlpha ((0.03f + 0.015f * breath) * play));
         g.fillEllipse (circle.expanded (6.5f + 1.0f * breath));
     }
 
@@ -275,8 +293,8 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 
     auto border = onyx::line.interpolatedWith (juce::Colour::fromRGB (70, 77, 88), hover);
 
-    if (kind == Kind::Preview && playing)
-        border = onyx::white.withAlpha (0.52f + 0.16f * (0.5f + 0.5f * std::sin (glowPhase)));
+    if (kind == Kind::Preview && play > 0.001f)
+        border = border.interpolatedWith (onyx::white.withAlpha (0.52f + 0.16f * (0.5f + 0.5f * std::sin (glowPhase))), play);
 
     g.setColour (border);
     g.drawEllipse (circle.reduced (0.5f), 1.0f);
@@ -286,22 +304,28 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     if (kind == Kind::Preview)
     {
         const auto iconBox = circle.withSizeKeepingCentre (12.0f, 12.0f);
-        g.setColour (iconColour);
 
-        if (playing)
+        if (play < 0.999f)
         {
-            const float barW = iconBox.getWidth() * 0.21f;
-            g.fillRoundedRectangle (iconBox.getX(), iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
-            g.fillRoundedRectangle (iconBox.getRight() - barW, iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
-        }
-        else
-        {
+            const float scale = 0.86f + 0.14f * (1.0f - play);
+            const auto triangleBox = iconBox.withSizeKeepingCentre (iconBox.getWidth() * scale,
+                                                                   iconBox.getHeight() * scale);
             juce::Path triangle;
-            triangle.startNewSubPath (iconBox.getX() + 2.0f, iconBox.getY() + 0.6f);
-            triangle.lineTo (iconBox.getRight() - 0.4f, iconBox.getCentreY());
-            triangle.lineTo (iconBox.getX() + 2.0f, iconBox.getBottom() - 0.6f);
+            triangle.startNewSubPath (triangleBox.getX() + 2.0f, triangleBox.getY() + 0.6f);
+            triangle.lineTo (triangleBox.getRight() - 0.4f, triangleBox.getCentreY());
+            triangle.lineTo (triangleBox.getX() + 2.0f, triangleBox.getBottom() - 0.6f);
             triangle.closeSubPath();
+            g.setColour (iconColour.withAlpha (iconColour.getFloatAlpha() * (1.0f - play)));
             g.fillPath (triangle);
+        }
+
+        if (play > 0.001f)
+        {
+            const float barW = iconBox.getWidth() * 0.21f * (0.86f + 0.14f * play);
+            const float gapCenter = iconBox.getCentreX();
+            g.setColour (iconColour.withAlpha (iconColour.getFloatAlpha() * play));
+            g.fillRoundedRectangle (gapCenter - 3.0f - barW * 0.5f, iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
+            g.fillRoundedRectangle (gapCenter + 3.0f - barW * 0.5f, iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
         }
     }
     else
@@ -408,18 +432,22 @@ void VortexGhostButton::timerCallback()
     const float hoverTarget = (isEnabled() && isMouseOver (true)) ? 1.0f : 0.0f;
     const float pressTarget = (isEnabled() && isMouseButtonDown()) ? 1.0f : 0.0f;
     const float selectedTarget = selected ? 1.0f : 0.0f;
+    const float enabledTarget = isEnabled() ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldPress = pressT;
     const float oldSelected = selectedT;
+    const float oldEnabled = enabledT;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
     onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
     onyx::easeTowards (selectedT, selectedTarget, dt, 0.09f);
+    onyx::easeTowards (enabledT, enabledTarget, dt, 0.08f);
 
-    if (hoverT == hoverTarget && pressT == pressTarget && selectedT == selectedTarget)
+    if (hoverT == hoverTarget && pressT == pressTarget && selectedT == selectedTarget
+        && enabledT == enabledTarget)
         stopTimer();
 
-    if (hoverT != oldHover || pressT != oldPress || selectedT != oldSelected)
+    if (hoverT != oldHover || pressT != oldPress || selectedT != oldSelected || enabledT != oldEnabled)
         repaint();
 }
 
@@ -450,6 +478,10 @@ void VortexGhostButton::mouseUp (const juce::MouseEvent& e)
 void VortexGhostButton::enablementChanged()
 {
     juce::Button::enablementChanged();
+
+    if (! isShowing())
+        enabledT = isEnabled() ? 1.0f : 0.0f;
+
     repaint();
     startAnimating();
 }
@@ -481,10 +513,11 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
     const float hover = enabled ? hoverT : 0.0f;
     const float press = enabled ? pressT : 0.0f;
     const float sel = juce::jlimit (0.0f, 1.0f, selectedT);
-    const bool fade = ! enabled;
+    const float opacity = 0.45f + 0.55f * enabledT;
+    const bool fade = opacity < 0.999f;
 
     if (fade)
-        g.beginTransparencyLayer (0.45f);
+        g.beginTransparencyLayer (opacity);
 
     const auto layout = getLocalBounds().toFloat()
                             .withTrimmedLeft (static_cast<float> (horizontalMargin))
@@ -613,8 +646,21 @@ void VortexInputButton::setPlaying (bool shouldShowPause)
     setDescription (playing ? "Stop the original imported sample." : "Play the original imported sample.");
     juce::AccessibilityHandler::postAnnouncement (playing ? "Input sample playing" : "Input sample stopped",
         juce::AccessibilityHandler::AnnouncementPriority::low);
+
+    if (! isShowing())
+        playingT = playing ? 1.0f : 0.0f;
+
     startAnimating();
     repaint();
+}
+
+void VortexInputButton::visibilityChanged()
+{
+    if (isVisible() && isShowing())
+    {
+        appearT = 0.0f;
+        startAnimating();
+    }
 }
 
 void VortexInputButton::startAnimating()
@@ -631,16 +677,23 @@ void VortexInputButton::timerCallback()
     const float dt = onyx::tickSeconds (lastTickMs);
     const float hoverTarget = (isMouseOver (true) || hovered) ? 1.0f : 0.0f;
     const float pressTarget = (pressed || isMouseButtonDown()) ? 1.0f : 0.0f;
+    const float playTarget = playing ? 1.0f : 0.0f;
+    const float appearTarget = isVisible() ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldPress = pressT;
+    const float oldPlay = playingT;
+    const float oldAppear = appearT;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
     onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
+    onyx::easeTowards (playingT, playTarget, dt, 0.08f);
+    onyx::easeTowards (appearT, appearTarget, dt, 0.075f);
 
-    if (hoverT == hoverTarget && pressT == pressTarget)
+    if (hoverT == hoverTarget && pressT == pressTarget && playingT == playTarget
+        && appearT == appearTarget)
         stopTimer();
 
-    if (hoverT != oldHover || pressT != oldPress)
+    if (hoverT != oldHover || pressT != oldPress || playingT != oldPlay || appearT != oldAppear)
         repaint();
 }
 
@@ -706,10 +759,17 @@ void VortexInputButton::focusLost (juce::Component::FocusChangeType)
 
 void VortexInputButton::paint (juce::Graphics& g)
 {
+    const float appear = juce::jlimit (0.0f, 1.0f, appearT);
+    const bool appearFade = appear < 0.999f;
+
+    if (appearFade)
+        g.beginTransparencyLayer (std::max (0.001f, appear));
+
     const auto layout = getLocalBounds().toFloat().reduced (static_cast<float> (paintMargin));
     const float hover = hoverT;
     const float press = pressT;
-    const auto body = layout.translated (0.0f, press * 0.8f);
+    const float play = juce::jlimit (0.0f, 1.0f, playingT);
+    const auto body = layout.translated (0.0f, press * 0.8f + (1.0f - appear) * 2.5f);
 
     // Soft shadow so the pill lifts off the waveform.
     g.setColour (juce::Colours::black.withAlpha (0.45f));
@@ -719,13 +779,12 @@ void VortexInputButton::paint (juce::Graphics& g)
     const auto bottom = juce::Colour::fromRGB (11, 13, 16).interpolatedWith (juce::Colour::fromRGB (17, 19, 24), hover);
     onyx::fillRoundedGradient (g, body, body.getHeight() * 0.5f, top, bottom);
 
-    const auto border = playing
-                            ? onyx::white.withAlpha (0.46f)
-                            : juce::Colour::fromRGB (46, 51, 60).interpolatedWith (juce::Colour::fromRGB (86, 94, 107), hover);
+    const auto idleBorder = juce::Colour::fromRGB (46, 51, 60).interpolatedWith (juce::Colour::fromRGB (86, 94, 107), hover);
+    const auto border = idleBorder.interpolatedWith (onyx::white.withAlpha (0.46f), play);
 
-    if (playing)
+    if (play > 0.001f)
     {
-        g.setColour (onyx::white.withAlpha (0.06f));
+        g.setColour (onyx::white.withAlpha (0.06f * play));
         g.fillRoundedRectangle (body.expanded (2.5f), body.getHeight() * 0.5f + 2.5f);
     }
 
@@ -736,31 +795,40 @@ void VortexInputButton::paint (juce::Graphics& g)
     const float iconX = body.getX() + 11.5f;
     const float iconW = 8.0f;
     const float iconH = 9.0f;
-    const auto iconColour = playing ? onyx::white : onyx::silver.interpolatedWith (onyx::white, hover);
+    const auto iconColour = onyx::silver.interpolatedWith (onyx::white, std::max (hover * 0.5f, play));
 
-    g.setColour (iconColour);
-
-    if (playing)
+    if (play < 0.999f)
     {
-        const float barW = 2.1f;
-        g.fillRoundedRectangle (iconX + 1.0f, cy - iconH * 0.5f, barW, iconH, 0.7f);
-        g.fillRoundedRectangle (iconX + 4.9f, cy - iconH * 0.5f, barW, iconH, 0.7f);
-    }
-    else
-    {
-        juce::Path play;
-        play.startNewSubPath (iconX + 1.2f, cy - iconH * 0.5f);
-        play.lineTo (iconX + 1.2f + iconW - 1.0f, cy);
-        play.lineTo (iconX + 1.2f, cy + iconH * 0.5f);
-        play.closeSubPath();
-        g.fillPath (play);
+        const float scale = 0.88f + 0.12f * (1.0f - play);
+        juce::Path triangle;
+        const float halfH = iconH * 0.5f * scale;
+        const float halfW = (iconW - 1.0f) * 0.5f * scale;
+        triangle.startNewSubPath (iconX + 1.2f, cy - halfH);
+        triangle.lineTo (iconX + 1.2f + halfW * 2.0f, cy);
+        triangle.lineTo (iconX + 1.2f, cy + halfH);
+        triangle.closeSubPath();
+        g.setColour (iconColour.withAlpha ((1.0f - play) * (0.75f + 0.25f * hover)));
+        g.fillPath (triangle);
     }
 
-    g.setColour (playing ? onyx::white : onyx::silver.interpolatedWith (onyx::text, 0.5f + 0.5f * hover));
+    if (play > 0.001f)
+    {
+        const float barW = 2.1f * (0.88f + 0.12f * play);
+        g.setColour (onyx::white.withAlpha (play));
+        g.fillRoundedRectangle (iconX + 1.0f, cy - iconH * 0.5f * play, barW, iconH * play, 0.7f);
+        g.fillRoundedRectangle (iconX + 4.9f, cy - iconH * 0.5f * play, barW, iconH * play, 0.7f);
+    }
+
+    const auto textColour = onyx::silver.interpolatedWith (onyx::text, 0.5f + 0.5f * hover)
+                                .interpolatedWith (onyx::white, play);
+    g.setColour (textColour);
     g.setFont (onyx::uiFont (10.0f, true, 0.10f));
-    g.drawText (playing ? "PLAYING" : "INPUT",
+    g.drawText (play > 0.5f ? "PLAYING" : "INPUT",
                 juce::Rectangle<float> (body.getX() + 27.0f, body.getY(), body.getWidth() - 31.0f, body.getHeight()),
                 juce::Justification::centredLeft, false);
+
+    if (appearFade)
+        g.endTransparencyLayer();
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
@@ -854,8 +922,9 @@ void VortexKnob::setInteractive (bool shouldBeInteractive)
 
     setMouseCursor (interactive ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 
-    if (! interactive)
+    if (! isShowing())
     {
+        enabledT = interactive ? 1.0f : 0.0f;
         hoverT = 0.0f;
         pressT = 0.0f;
     }
@@ -878,22 +947,25 @@ void VortexKnob::timerCallback()
     const float dt = onyx::tickSeconds (lastTickMs);
     const float hoverTarget = (interactive && isMouseOver (true)) ? 1.0f : 0.0f;
     const float pressTarget = (interactive && (pressed || dragging)) ? 1.0f : 0.0f;
+    const float enabledTarget = interactive ? 1.0f : 0.0f;
     const float oldIndex = animatedIndex;
     const float oldHover = hoverT;
     const float oldPress = pressT;
+    const float oldEnabled = enabledT;
 
     if (! dragging)
         onyx::easeTowards (animatedIndex, static_cast<float> (index), dt, 0.065f, 0.0005f);
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.075f);
     onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
+    onyx::easeTowards (enabledT, enabledTarget, dt, 0.08f);
 
     const bool indexSettled = dragging || animatedIndex == static_cast<float> (index);
 
-    if (indexSettled && hoverT == hoverTarget && pressT == pressTarget)
+    if (indexSettled && hoverT == hoverTarget && pressT == pressTarget && enabledT == enabledTarget)
         stopTimer();
 
-    if (animatedIndex != oldIndex || hoverT != oldHover || pressT != oldPress)
+    if (animatedIndex != oldIndex || hoverT != oldHover || pressT != oldPress || enabledT != oldEnabled)
         repaint();
 }
 
@@ -1073,10 +1145,11 @@ void VortexKnob::paint (juce::Graphics& g)
     const float width = bounds.getWidth();
     const float hover = interactive ? hoverT : 0.0f;
     const float press = interactive ? pressT : 0.0f;
-    const bool fade = ! interactive;
+    const float opacity = 0.45f + 0.55f * enabledT;
+    const bool fade = opacity < 0.999f;
 
     if (fade)
-        g.beginTransparencyLayer (0.45f);
+        g.beginTransparencyLayer (opacity);
 
     // Label.
     g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.55f + 0.45f * hover));
@@ -1339,11 +1412,19 @@ void VortexHeroButton::setContent (const juce::String& labelText, const juce::St
     if (label == labelText && sub == subText)
         return;
 
+    const bool wasShowing = isShowing();
     label = labelText;
     sub = subText;
     setTitle (labelText);
     setDescription (subText + ". Press Enter or Space to render when enabled.");
     notifyAccessibleTitleChanged (*this);
+
+    if (wasShowing)
+    {
+        contentT = 0.0f;
+        startAnimating();
+    }
+
     repaint();
 }
 
@@ -1366,7 +1447,10 @@ void VortexHeroButton::setLook (Look newLook)
                                                                       : juce::MouseCursor::NormalCursor);
 
         if (! isShowing())
+        {
             progressShown = progress;
+            enabledT = isEnabled() ? 1.0f : 0.0f;
+        }
 
         startAnimating();
         repaint();
@@ -1412,15 +1496,21 @@ void VortexHeroButton::timerCallback()
     const bool active = look == Look::Active || look == Look::Pulse;
     const float hoverTarget = (active && isMouseOver (true)) ? 1.0f : 0.0f;
     const float pressTarget = (active && isMouseButtonDown()) ? 1.0f : 0.0f;
+    const float enabledTarget = isEnabled() ? 1.0f : 0.0f;
+    const float contentTarget = 1.0f;
     const float oldHover = hoverT;
     const float oldPress = pressT;
     const float oldSpin = spinRadians;
     const float oldPulse = pulsePhase;
     const float oldProgress = progressShown;
+    const float oldEnabled = enabledT;
+    const float oldContent = contentT;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
     onyx::easeTowards (pressT, pressTarget, dt, 0.05f);
     onyx::easeTowards (progressShown, progress, dt, 0.08f, 0.0004f);
+    onyx::easeTowards (enabledT, enabledTarget, dt, 0.09f);
+    onyx::easeTowards (contentT, contentTarget, dt, 0.07f);
 
     if (look == Look::Rendering)
     {
@@ -1440,11 +1530,13 @@ void VortexHeroButton::timerCallback()
 
     const bool continuous = look == Look::Rendering || look == Look::Pulse;
 
-    if (hoverT == hoverTarget && pressT == pressTarget && progressShown == progress && ! continuous)
+    if (hoverT == hoverTarget && pressT == pressTarget && progressShown == progress
+        && enabledT == enabledTarget && contentT == contentTarget && ! continuous)
         stopTimer();
 
     if (hoverT != oldHover || pressT != oldPress || spinRadians != oldSpin
-        || pulsePhase != oldPulse || progressShown != oldProgress)
+        || pulsePhase != oldPulse || progressShown != oldProgress
+        || enabledT != oldEnabled || contentT != oldContent)
         repaint();
 }
 
@@ -1482,9 +1574,11 @@ void VortexHeroButton::mouseUp (const juce::MouseEvent& e)
 bool VortexHeroButton::hitTest (int x, int y)
 {
     const auto centre = getLocalBounds().toFloat().getCentre();
+    const float bodySize = std::max (1.0f, static_cast<float> (getWidth()) - 2.0f * paintMargin);
+    const float radius = bodySize * 0.5f * (85.0f / 104.0f);
     const float dx = static_cast<float> (x) - centre.x;
     const float dy = static_cast<float> (y) - centre.y;
-    return dx * dx + dy * dy <= 85.0f * 85.0f;
+    return dx * dx + dy * dy <= radius * radius;
 }
 
 bool VortexHeroButton::keyPressed (const juce::KeyPress& key)
@@ -1565,13 +1659,17 @@ void VortexHeroButton::paint (juce::Graphics& g)
     }
 
     // ---- Silver disc ----
-    const float discRadius = 83.0f * (pressed ? 0.994f : 1.0f);
+    const float discScale = std::min (body.getWidth(), body.getHeight()) / 208.0f;
+    const float discRadius = 83.0f * discScale * (pressed ? 0.994f : 1.0f);
     const float discCy = centre.y + pressT * 1.0f;
     const float hover = active ? hoverT : 0.0f;
     const juce::Rectangle<float> disc (centre.x - discRadius, discCy - discRadius, discRadius * 2.0f, discRadius * 2.0f);
 
-    if (disabled)
-        g.beginTransparencyLayer (0.35f);
+    const float discOpacity = 0.35f + 0.65f * enabledT;
+    const bool discFade = discOpacity < 0.999f;
+
+    if (discFade)
+        g.beginTransparencyLayer (discOpacity);
 
     // Soft drop shadow.
     {
@@ -1678,8 +1776,9 @@ void VortexHeroButton::paint (juce::Graphics& g)
         clip.addEllipse (disc.reduced (2.0f));
         g.reduceClipRegion (clip);
 
-        const float top = discCy - 34.0f;
-        const auto iconBox = juce::Rectangle<float> (centre.x - 12.0f, top, 24.0f, 24.0f);
+        const float top = discCy - 34.0f * discScale;
+        const auto iconBox = juce::Rectangle<float> (centre.x - 12.0f * discScale, top,
+                                                     24.0f * discScale, 24.0f * discScale);
         const auto ink = juce::Colour::fromRGB (16, 18, 22);
 
         g.setColour (ink.withAlpha (0.86f));
@@ -1688,22 +1787,24 @@ void VortexHeroButton::paint (juce::Graphics& g)
                                             juce::PathStrokeType::curved,
                                             juce::PathStrokeType::rounded));
 
-        g.setColour (ink);
+        const float content = juce::jlimit (0.0f, 1.0f, contentT);
+        const float contentY = (1.0f - content) * 4.0f * discScale;
+        g.setColour (ink.withAlpha (content));
         const auto labelFont = onyx::textWidth (onyx::uiFont (16.5f, true, 0.24f), label) <= 148.0f
                                    ? onyx::uiFont (16.5f, true, 0.24f)
                                    : onyx::uiFont (13.5f, true, 0.10f);
         g.setFont (labelFont);
         g.drawText (onyx::ellipsize (labelFont, label, 148.0f),
-                    juce::Rectangle<float> (centre.x - 76.0f, top + 29.0f, 152.0f, 19.0f),
+                    juce::Rectangle<float> (centre.x - 76.0f, top + 29.0f * discScale + contentY, 152.0f, 19.0f * discScale),
                     juce::Justification::centred, false);
 
-        g.setColour (juce::Colour::fromRGB (62, 70, 82));
+        g.setColour (juce::Colour::fromRGB (62, 70, 82).withAlpha (content));
         g.setFont (onyx::uiFont (9.5f, true, 0.14f));
-        g.drawText (sub.toUpperCase(), juce::Rectangle<float> (centre.x - 76.0f, top + 52.0f, 152.0f, 13.0f),
+        g.drawText (sub.toUpperCase(), juce::Rectangle<float> (centre.x - 76.0f, top + 52.0f * discScale + contentY, 152.0f, 13.0f * discScale),
                     juce::Justification::centred, false);
     }
 
-    if (disabled)
+    if (discFade)
         g.endTransparencyLayer();
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
@@ -1718,13 +1819,125 @@ void VortexHeroButton::paint (juce::Graphics& g)
 //==============================================================================
 // Display waveform well
 //==============================================================================
+void VortexWaveView::visibilityChanged()
+{
+    if (isVisible() && isShowing())
+        startAnimating();
+    else if (isTimerRunning())
+        stopTimer();
+}
+
+void VortexWaveView::parentHierarchyChanged()
+{
+    visibilityChanged();
+}
+
+void VortexWaveView::snapAnimations()
+{
+    peaks = targetPeaks;
+    emptyAlpha = showEmpty ? 1.0f : 0.0f;
+    waveOpacity = targetWaveOpacity;
+    dropT = dropHighlight ? 1.0f : 0.0f;
+    gridT = (regions || gridlines) ? 1.0f : 0.0f;
+
+    const bool validPlayhead = targetPlayhead >= 0.0f && targetPlayhead <= 1.0f;
+    playheadShown = validPlayhead ? targetPlayhead : -1.0f;
+    playheadAlpha = validPlayhead ? 1.0f : 0.0f;
+
+    if (isTimerRunning())
+        stopTimer();
+
+    repaint();
+}
+
+void VortexWaveView::startAnimating()
+{
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    if (! isTimerRunning())
+    {
+        lastTickMs = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
+}
+
+void VortexWaveView::timerCallback()
+{
+    const float dt = onyx::tickSeconds (lastTickMs);
+
+    if (peaks.size() != targetPeaks.size())
+        peaks = targetPeaks;
+
+    for (size_t i = 0; i < peaks.size() && i < targetPeaks.size(); ++i)
+        onyx::easeTowards (peaks[i], targetPeaks[i], dt, 0.09f, 0.0005f);
+
+    const float oldEmpty = emptyAlpha;
+    const float oldOpacity = waveOpacity;
+    const float oldDrop = dropT;
+    const float oldGrid = gridT;
+    const float oldPlayheadX = playheadShown;
+    const float oldPlayheadAlpha = playheadAlpha;
+
+    onyx::easeTowards (emptyAlpha, showEmpty ? 1.0f : 0.0f, dt, 0.085f);
+    onyx::easeTowards (waveOpacity, targetWaveOpacity, dt, 0.075f);
+    onyx::easeTowards (dropT, dropHighlight ? 1.0f : 0.0f, dt, 0.06f);
+    onyx::easeTowards (gridT, (regions || gridlines) ? 1.0f : 0.0f, dt, 0.07f);
+
+    const bool validPlayhead = targetPlayhead >= 0.0f && targetPlayhead <= 1.0f;
+    onyx::easeTowards (playheadAlpha, validPlayhead ? 1.0f : 0.0f, dt, 0.07f);
+
+    if (validPlayhead)
+    {
+        if (playheadShown < 0.0f)
+            playheadShown = targetPlayhead;
+
+        onyx::easeTowards (playheadShown, targetPlayhead, dt, 0.035f, 0.0004f);
+    }
+
+    if (showEmpty)
+    {
+        emptyPhase += dt * juce::MathConstants<float>::twoPi / 3.6f;
+
+        if (emptyPhase > juce::MathConstants<float>::twoPi)
+            emptyPhase -= juce::MathConstants<float>::twoPi;
+    }
+
+    const bool stillSettling = peaks != targetPeaks || emptyAlpha != (showEmpty ? 1.0f : 0.0f)
+                            || waveOpacity != targetWaveOpacity || dropT != (dropHighlight ? 1.0f : 0.0f)
+                            || gridT != ((regions || gridlines) ? 1.0f : 0.0f)
+                            || playheadAlpha != (validPlayhead ? 1.0f : 0.0f)
+                            || (validPlayhead && playheadShown != targetPlayhead);
+
+    if (! stillSettling && ! showEmpty)
+        stopTimer();
+
+    if (stillSettling || showEmpty || emptyAlpha != oldEmpty || waveOpacity != oldOpacity
+        || dropT != oldDrop || gridT != oldGrid || playheadShown != oldPlayheadX
+        || playheadAlpha != oldPlayheadAlpha)
+        repaint();
+}
+
 void VortexWaveView::setPeaks (std::vector<float> newPeaks)
 {
-    if (peaks == newPeaks)
+    if (targetPeaks == newPeaks)
         return;
 
-    peaks = std::move (newPeaks);
-    repaint();
+    targetPeaks = std::move (newPeaks);
+
+    if (peaks.size() != targetPeaks.size())
+        peaks = targetPeaks;
+
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexWaveView::setStructure (int barCount, int totalSlices, int slicesPerBarCount, bool showRegions, bool showGridlines)
@@ -1742,7 +1955,14 @@ void VortexWaveView::setStructure (int barCount, int totalSlices, int slicesPerB
     slicesPerBar = slicesPerBarCount;
     regions = showRegions;
     gridlines = showGridlines;
-    repaint();
+
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexWaveView::setShowEmpty (bool shouldShowEmpty)
@@ -1751,30 +1971,53 @@ void VortexWaveView::setShowEmpty (bool shouldShowEmpty)
         return;
 
     showEmpty = shouldShowEmpty;
-    repaint();
+
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexWaveView::setWaveOpacity (float opacity)
 {
     opacity = juce::jlimit (0.0f, 1.0f, opacity);
 
-    if (std::abs (waveOpacity - opacity) < 0.001f)
+    if (std::abs (targetWaveOpacity - opacity) < 0.001f)
         return;
 
-    waveOpacity = opacity;
-    repaint();
+    targetWaveOpacity = opacity;
+
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexWaveView::setPlayhead (float phase)
 {
-    if (phase == playhead)
+    const bool valid = phase >= 0.0f && phase <= 1.0f;
+
+    if (valid && targetPlayhead >= 0.0f && std::abs (phase - targetPlayhead) < 0.0010f)
         return;
 
-    if (phase >= 0.0f && playhead >= 0.0f && std::abs (phase - playhead) < 0.0015f)
+    if (! valid && (targetPlayhead < 0.0f || targetPlayhead > 1.0f))
         return;
 
-    playhead = phase;
-    repaint();
+    targetPlayhead = valid ? phase : -1.0f;
+
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexWaveView::setDropHighlight (bool shouldHighlight)
@@ -1783,7 +2026,14 @@ void VortexWaveView::setDropHighlight (bool shouldHighlight)
         return;
 
     dropHighlight = shouldHighlight;
-    repaint();
+
+    if (! isShowing())
+    {
+        snapAnimations();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexWaveView::paint (juce::Graphics& g)
@@ -1808,25 +2058,37 @@ void VortexWaveView::paint (juce::Graphics& g)
             g.fillRect (bounds.withHeight (26.0f));
         }
 
-        if (showEmpty)
-        {
-            const auto drop = bounds.reduced (8.0f);
-            onyx::drawDashedRoundedRect (g, drop, 8.0f, juce::Colour::fromRGB (36, 39, 45), 1.0f, 4.0f, 3.0f);
+        const float empty = juce::jlimit (0.0f, 1.0f, emptyAlpha);
 
-            g.setColour (onyx::muted);
+        if (empty > 0.001f)
+        {
+            onyx::ScopedOpacity opacity (g, empty);
+            const float breath = 0.5f + 0.5f * std::sin (emptyPhase);
+            const auto drop = bounds.reduced (8.0f);
+            onyx::drawDashedRoundedRect (g, drop, 8.0f,
+                                         juce::Colour::fromRGB (36, 40, 47).interpolatedWith (juce::Colour::fromRGB (54, 60, 70), breath * 0.8f),
+                                         1.0f, 4.0f, 3.0f);
+
+            g.setColour (onyx::muted.interpolatedWith (onyx::silver, 0.18f * breath));
             g.setFont (onyx::uiFont (13.0f, true, 0.10f));
             g.drawText ("DROP A MELODIC SAMPLE",
-                        juce::Rectangle<float> (drop.getX(), bounds.getCentreY() - 18.0f, drop.getWidth(), 16.0f),
+                        juce::Rectangle<float> (drop.getX(), bounds.getCentreY() - 18.0f - 1.5f * (1.0f - empty), drop.getWidth(), 16.0f),
                         juce::Justification::centred, false);
 
-            g.setColour (onyx::ghost);
+            g.setColour (onyx::ghost.interpolatedWith (onyx::muted, 0.25f * breath));
             g.setFont (onyx::uiFont (11.0f, false, 0.10f));
             g.drawText ("OR PRESS LOAD SAMPLE",
                         juce::Rectangle<float> (drop.getX(), bounds.getCentreY() + 4.0f, drop.getWidth(), 14.0f),
                         juce::Justification::centred, false);
         }
-        else
+
+        const float waveAlpha = juce::jlimit (0.0f, 1.0f, waveOpacity * (1.0f - empty));
+
+        if (waveAlpha > 0.001f && ! peaks.empty())
         {
+            onyx::ScopedOpacity opacity (g, waveAlpha);
+            const float grid = juce::jlimit (0.0f, 1.0f, gridT);
+
             // Bar regions behind the waveform. Alternating bars are shaded so
             // every region has the same weight instead of accumulating layers.
             if (regions && bars > 1)
@@ -1835,16 +2097,14 @@ void VortexWaveView::paint (juce::Graphics& g)
                 {
                     const float x0 = bounds.getX() + bounds.getWidth() * static_cast<float> (bar) / static_cast<float> (bars);
                     const float x1 = bounds.getX() + bounds.getWidth() * static_cast<float> (bar + 1) / static_cast<float> (bars);
+                    const float regionAlpha = ((bar >> 1) + bar) % 2 == 0 ? 0.024f : 0.010f;
 
-                    if ((bar & 1) != 0)
-                    {
-                        g.setColour (juce::Colours::white.withAlpha (0.022f));
-                        g.fillRect (x0, bounds.getY(), x1 - x0, bounds.getHeight());
-                    }
+                    g.setColour (juce::Colours::white.withAlpha (regionAlpha * grid));
+                    g.fillRect (x0, bounds.getY(), x1 - x0, bounds.getHeight());
 
                     if (bar > 0)
                     {
-                        g.setColour (juce::Colours::white.withAlpha (0.12f));
+                        g.setColour (juce::Colours::white.withAlpha (0.11f * grid));
                         g.fillRect (x0, bounds.getY(), 1.0f, bounds.getHeight());
                     }
                 }
@@ -1853,7 +2113,7 @@ void VortexWaveView::paint (juce::Graphics& g)
             // Thin slice gridlines inside the bars.
             if (gridlines && slices > 1)
             {
-                g.setColour (juce::Colours::white.withAlpha (0.018f));
+                g.setColour (juce::Colours::white.withAlpha (0.018f * grid));
 
                 for (int s = 1; s < slices; ++s)
                 {
@@ -1870,17 +2130,18 @@ void VortexWaveView::paint (juce::Graphics& g)
             g.fillRect (bounds.getX(), bounds.getCentreY(), bounds.getWidth(), 1.0f);
 
             // Waveform.
-            onyx::fillWaveGradient (g, peaks, bounds, waveOpacity, 0.94f);
+            onyx::fillWaveGradient (g, peaks, bounds, 1.0f, 0.94f);
 
-            // Synced playhead.
-            if (! peaks.empty() && playhead >= 0.0f && playhead <= 1.0f)
+            // Synced playhead, gently eased and faded in/out.
+            if (playheadAlpha > 0.001f && playheadShown >= 0.0f && playheadShown <= 1.0f)
             {
-                const float x = bounds.getX() + bounds.getWidth() * playhead;
-                g.setColour (onyx::white.withAlpha (0.07f));
+                const float x = bounds.getX() + bounds.getWidth() * playheadShown;
+                const float pa = juce::jlimit (0.0f, 1.0f, playheadAlpha);
+                g.setColour (onyx::white.withAlpha (0.07f * pa));
                 g.fillRect (x - 6.0f, bounds.getY(), 12.0f, bounds.getHeight());
-                g.setColour (onyx::white.withAlpha (0.12f));
+                g.setColour (onyx::white.withAlpha (0.12f * pa));
                 g.fillRect (x - 3.0f, bounds.getY(), 6.0f, bounds.getHeight());
-                g.setColour (onyx::white.withAlpha (0.92f));
+                g.setColour (onyx::white.withAlpha (0.92f * pa));
                 g.fillRect (x - 0.5f, bounds.getY(), 1.0f, bounds.getHeight());
             }
         }
@@ -1890,10 +2151,13 @@ void VortexWaveView::paint (juce::Graphics& g)
     g.setColour (juce::Colour::fromRGB (23, 26, 31));
     g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
 
-    if (dropHighlight)
+    if (dropT > 0.001f)
     {
-        g.setColour (onyx::silver.withAlpha (0.85f));
-        g.drawRoundedRectangle (bounds.reduced (0.75f), radius, 1.5f);
+        const float dt01 = juce::jlimit (0.0f, 1.0f, dropT);
+        g.setColour (onyx::silver.withAlpha (0.85f * dt01));
+        g.drawRoundedRectangle (bounds.reduced (0.75f), radius, 1.0f + 0.5f * dt01);
+        g.setColour (onyx::white.withAlpha (0.08f * dt01));
+        g.drawRoundedRectangle (bounds.reduced (3.0f), std::max (1.0f, radius - 2.0f), 1.0f);
     }
 }
 
@@ -1921,6 +2185,17 @@ void VortexMainRow::setPeaks (std::vector<float> newPeaks)
         return;
 
     peaks = std::move (newPeaks);
+
+    if (isShowing())
+    {
+        contentT = 0.0f;
+        startAnimating();
+    }
+    else
+    {
+        contentT = 1.0f;
+    }
+
     repaint();
 }
 
@@ -1949,7 +2224,17 @@ void VortexMainRow::setPlayhead (float phase)
         return;
 
     playhead = phase;
-    repaint();
+
+    if (! isShowing())
+    {
+        const bool valid = phase >= 0.0f && phase <= 1.0f;
+        playheadShown = valid ? phase : -1.0f;
+        playheadAlpha = valid ? 1.0f : 0.0f;
+        repaint();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexMainRow::setSelected (bool shouldBeSelected)
@@ -2002,19 +2287,36 @@ void VortexMainRow::timerCallback()
     const float dt = onyx::tickSeconds (lastTickMs);
     const float hoverTarget = (interactive && hovered) ? 1.0f : 0.0f;
     const float selectedTarget = selected ? 1.0f : 0.0f;
+    const bool validPlayhead = playhead >= 0.0f && playhead <= 1.0f;
+    const float playheadAlphaTarget = validPlayhead ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldSelected = selectedT;
     const float oldOpacity = rowOpacityShown;
+    const float oldPlayheadX = playheadShown;
+    const float oldPlayheadAlpha = playheadAlpha;
+    const float oldContent = contentT;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
     onyx::easeTowards (selectedT, selectedTarget, dt, 0.10f);
     onyx::easeTowards (rowOpacityShown, rowOpacity, dt, 0.10f);
+    onyx::easeTowards (playheadAlpha, playheadAlphaTarget, dt, 0.07f);
+    onyx::easeTowards (contentT, 1.0f, dt, 0.075f);
+
+    if (validPlayhead)
+    {
+        if (playheadShown < 0.0f)
+            playheadShown = playhead;
+
+        onyx::easeTowards (playheadShown, playhead, dt, 0.035f, 0.0004f);
+    }
 
     if (hoverT == hoverTarget && selectedT == selectedTarget
-        && rowOpacityShown == rowOpacity)
+        && rowOpacityShown == rowOpacity && playheadAlpha == playheadAlphaTarget
+        && contentT == 1.0f && (! validPlayhead || playheadShown == playhead))
         stopTimer();
 
-    if (hoverT != oldHover || selectedT != oldSelected || rowOpacityShown != oldOpacity)
+    if (hoverT != oldHover || selectedT != oldSelected || rowOpacityShown != oldOpacity
+        || playheadShown != oldPlayheadX || playheadAlpha != oldPlayheadAlpha || contentT != oldContent)
         repaint();
 }
 
@@ -2235,15 +2537,16 @@ void VortexMainRow::paint (juce::Graphics& g)
         }
         else
         {
-            onyx::fillWaveGradient (g, peaks, waveArea, 0.55f, 0.90f);
+            onyx::fillWaveGradient (g, peaks, waveArea, 0.55f * juce::jlimit (0.0f, 1.0f, contentT), 0.90f);
         }
 
-        if (! peaks.empty() && playhead >= 0.0f && playhead <= 1.0f)
+        if (! peaks.empty() && playheadAlpha > 0.001f && playheadShown >= 0.0f && playheadShown <= 1.0f)
         {
-            const float x = waveArea.getX() + waveArea.getWidth() * playhead;
-            g.setColour (onyx::white.withAlpha (0.12f));
+            const float x = waveArea.getX() + waveArea.getWidth() * playheadShown;
+            const float pa = juce::jlimit (0.0f, 1.0f, playheadAlpha);
+            g.setColour (onyx::white.withAlpha (0.12f * pa));
             g.fillRect (x - 3.0f, waveArea.getY(), 6.0f, waveArea.getHeight());
-            g.setColour (onyx::white.withAlpha (0.92f));
+            g.setColour (onyx::white.withAlpha (0.92f * pa));
             g.fillRect (x - 0.5f, waveArea.getY(), 1.0f, waveArea.getHeight());
         }
     }
@@ -2274,6 +2577,7 @@ void VortexResultTile::setContent (const juce::String& newTitle,
                                    const juce::String& newSubtitle,
                                    std::vector<float> newPeaks)
 {
+    const bool peaksChanged = peaks != newPeaks;
     title = newTitle;
     subtitle = newSubtitle;
     peaks = std::move (newPeaks);
@@ -2282,6 +2586,21 @@ void VortexResultTile::setContent (const juce::String& newTitle,
     setDescription (newSubtitle + ". Enter or Space auditions; E reveals the WAV in your file manager.");
     setTooltip (newTitle + ": click to audition or pause, drag into FL Studio, press E to reveal the WAV.");
     notifyAccessibleTitleChanged (*this);
+
+    if (isShowing())
+    {
+        if (peaksChanged)
+            contentT = 0.0f;
+
+        startAnimating();
+    }
+    else
+    {
+        contentT = 1.0f;
+        playheadShown = -1.0f;
+        playheadAlpha = 0.0f;
+    }
+
     repaint();
 }
 
@@ -2303,7 +2622,17 @@ void VortexResultTile::setPlayhead (float phase)
         return;
 
     playhead = phase;
-    repaint();
+
+    if (! isShowing())
+    {
+        const bool valid = phase >= 0.0f && phase <= 1.0f;
+        playheadShown = valid ? phase : -1.0f;
+        playheadAlpha = valid ? 1.0f : 0.0f;
+        repaint();
+        return;
+    }
+
+    startAnimating();
 }
 
 void VortexResultTile::setDimmed (bool shouldDim)
@@ -2351,18 +2680,36 @@ void VortexResultTile::timerCallback()
     const float hoverTarget = (interactive && hovered) ? 1.0f : 0.0f;
     const float selectedTarget = selected ? 1.0f : 0.0f;
     const float dimTarget = dimmed ? 1.0f : 0.0f;
+    const bool validPlayhead = playhead >= 0.0f && playhead <= 1.0f;
+    const float playheadAlphaTarget = validPlayhead ? 1.0f : 0.0f;
     const float oldHover = hoverT;
     const float oldSelected = selectedT;
     const float oldDim = dimT;
+    const float oldPlayheadX = playheadShown;
+    const float oldPlayheadAlpha = playheadAlpha;
+    const float oldContent = contentT;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
     onyx::easeTowards (selectedT, selectedTarget, dt, 0.10f);
     onyx::easeTowards (dimT, dimTarget, dt, 0.10f);
+    onyx::easeTowards (playheadAlpha, playheadAlphaTarget, dt, 0.07f);
+    onyx::easeTowards (contentT, 1.0f, dt, 0.075f);
 
-    if (hoverT == hoverTarget && selectedT == selectedTarget && dimT == dimTarget)
+    if (validPlayhead)
+    {
+        if (playheadShown < 0.0f)
+            playheadShown = playhead;
+
+        onyx::easeTowards (playheadShown, playhead, dt, 0.035f, 0.0004f);
+    }
+
+    if (hoverT == hoverTarget && selectedT == selectedTarget && dimT == dimTarget
+        && playheadAlpha == playheadAlphaTarget && contentT == 1.0f
+        && (! validPlayhead || playheadShown == playhead))
         stopTimer();
 
-    if (hoverT != oldHover || selectedT != oldSelected || dimT != oldDim)
+    if (hoverT != oldHover || selectedT != oldSelected || dimT != oldDim
+        || playheadShown != oldPlayheadX || playheadAlpha != oldPlayheadAlpha || contentT != oldContent)
         repaint();
 }
 
@@ -2536,24 +2883,26 @@ void VortexResultTile::paint (juce::Graphics& g)
 
     // Waveform strip (bottom, 26px high).
     const juce::Rectangle<float> waveArea (innerX, body.getBottom() - 8.0f - 26.0f, innerW, 26.0f);
+    const float content = juce::jlimit (0.0f, 1.0f, contentT);
 
     if (peaks.empty())
     {
-        g.setColour (juce::Colour::fromRGB (36, 39, 45).withAlpha (0.7f));
+        g.setColour (juce::Colour::fromRGB (36, 39, 45).withAlpha (0.7f * content));
         g.fillRect (waveArea.getX(), waveArea.getCentreY(), waveArea.getWidth(), 1.0f);
     }
     else
     {
-        onyx::fillWaveGradient (g, peaks, waveArea, 1.0f, 0.94f);
+        onyx::fillWaveGradient (g, peaks, waveArea, content, 0.94f);
     }
 
     // Playhead for the tile being auditioned.
-    if (playhead >= 0.0f && playhead <= 1.0f)
+    if (playheadAlpha > 0.001f && playheadShown >= 0.0f && playheadShown <= 1.0f)
     {
-        const float x = waveArea.getX() + waveArea.getWidth() * playhead;
-        g.setColour (onyx::white.withAlpha (0.12f));
+        const float x = waveArea.getX() + waveArea.getWidth() * playheadShown;
+        const float pa = juce::jlimit (0.0f, 1.0f, playheadAlpha);
+        g.setColour (onyx::white.withAlpha (0.12f * pa));
         g.fillRect (x - 3.0f, waveArea.getY(), 6.0f, waveArea.getHeight());
-        g.setColour (onyx::white.withAlpha (0.92f));
+        g.setColour (onyx::white.withAlpha (0.92f * pa));
         g.fillRect (x - 0.5f, waveArea.getY(), 1.0f, waveArea.getHeight());
     }
 
@@ -2602,6 +2951,17 @@ void VortexChopTile::setContent (int newNumber,
     setDescription (newTitle + ": " + detail + ". Drag onto another chop to swap; right-click for Reverse, Pitch, Repeat, Mute or Reset.");
     setTooltip (newTitle + ": drag onto another chop to swap, right-click for Reverse, Pitch, Repeat, Mute or Reset.");
     notifyAccessibleTitleChanged (*this);
+
+    if (isShowing())
+    {
+        contentT = 0.0f;
+        startAnimating();
+    }
+    else
+    {
+        contentT = 1.0f;
+    }
+
     repaint();
 }
 
@@ -2686,11 +3046,13 @@ void VortexChopTile::timerCallback()
     const float oldDrag = dragT;
     const float oldSwap = swapT;
     const float oldFlash = flashT;
+    const float oldContent = contentT;
 
     onyx::easeTowards (hoverT, hoverTarget, dt, 0.085f);
     onyx::easeTowards (pressT, pressTarget, dt, 0.045f);
     onyx::easeTowards (dimT, dimTarget, dt, 0.10f);
     onyx::easeTowards (dragT, dragTarget, dt, 0.07f);
+    onyx::easeTowards (contentT, 1.0f, dt, 0.075f);
 
     if (swapT < 1.0f)
     {
@@ -2713,11 +3075,11 @@ void VortexChopTile::timerCallback()
         onyx::easeTowards (flashT, 0.0f, dt, 0.18f, 0.002f);
 
     if (hoverT == hoverTarget && pressT == pressTarget && dimT == dimTarget
-        && dragT == dragTarget && swapT >= 1.0f && flashT == 0.0f)
+        && dragT == dragTarget && swapT >= 1.0f && flashT == 0.0f && contentT == 1.0f)
         stopTimer();
 
     if (hoverT != oldHover || pressT != oldPress || dimT != oldDim || dragT != oldDrag
-        || swapT != oldSwap || flashT != oldFlash)
+        || swapT != oldSwap || flashT != oldFlash || contentT != oldContent)
         repaint();
 }
 
@@ -2869,8 +3231,9 @@ void VortexChopTile::paint (juce::Graphics& g)
         g.beginTransparencyLayer (opacity);
 
     // 4px paint margin keeps the hover lift, drop halo and swap flash inside
-    // the component bounds while the visual tile keeps its 172 x 82 cell.
+    // the component bounds while the visual tile keeps its 188 x 91 cell.
     const auto body = bounds.reduced (4.0f).translated (0.0f, -1.5f * hover + 0.8f * press);
+    const float content = juce::jlimit (0.0f, 1.0f, contentT);
 
     if (dropTarget || hover > 0.001f || flash > 0.001f)
     {
@@ -2942,22 +3305,22 @@ void VortexChopTile::paint (juce::Graphics& g)
     }
 
     const auto detailFont = onyx::uiFont (8.5f, false, 0.07f);
-    g.setColour (muted ? onyx::err.withAlpha (0.85f) : onyx::muted);
+    g.setColour ((muted ? onyx::err.withAlpha (0.85f) : onyx::muted).withAlpha (content));
     g.setFont (detailFont);
     g.drawText (onyx::ellipsize (detailFont, detail.toUpperCase(), innerW),
-                juce::Rectangle<float> (innerX, body.getY() + 23.0f, innerW, 12.0f),
+                juce::Rectangle<float> (innerX, body.getY() + 23.0f + (1.0f - content) * 2.0f, innerW, 12.0f),
                 juce::Justification::centredLeft, false);
 
     const juce::Rectangle<float> waveArea (innerX, body.getBottom() - 8.0f - 25.0f, innerW, 25.0f);
 
     if (peaks.empty())
     {
-        g.setColour (juce::Colour::fromRGB (36, 39, 45).withAlpha (0.7f));
+        g.setColour (juce::Colour::fromRGB (36, 39, 45).withAlpha (0.7f * content));
         g.fillRect (waveArea.getX(), waveArea.getCentreY(), waveArea.getWidth(), 1.0f);
     }
     else
     {
-        onyx::fillWaveGradient (g, peaks, waveArea, muted ? 0.22f : 1.0f, 0.94f);
+        onyx::fillWaveGradient (g, peaks, waveArea, (muted ? 0.22f : 1.0f) * content, 0.94f);
     }
 
     if (muted)

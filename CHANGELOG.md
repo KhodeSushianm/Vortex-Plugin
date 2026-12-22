@@ -34,8 +34,8 @@ UI consistency pass and Chops swap fix.
   pager uses matching compact pills with a clear gap from the track.
 - Grid spacing was rebalanced: the main-loop row is slimmer, the grid header
   gets its own band with breathing room, tile rows grew from a 4px to a 10px
-  gutter, and the `Renders` button now lives in the footer band between the
-  seed line and version label instead of touching the window edge.
+  gutter, and the `Renders` button moved up into the top bar beside the preview
+  button so the footer is reserved for the seed and version readouts.
 - The footer/hint spacing was rebalanced, the display panel gained a soft drop
   shadow and sheen, and rows/tiles received subtle top highlights and bottom
   shading so the chrome reads as one cohesive Onyx surface.
@@ -45,6 +45,25 @@ UI consistency pass and Chops swap fix.
 - Knobs no longer paint a faint hover box, and focus outlines across the custom
   controls are shown only for keyboard focus (Tab) so clicking or dragging with
   the mouse never draws a white rectangle around a control.
+
+### Changed
+
+- The editor window grew from 900 x 620 to 980 x 680 and every region was
+  re-laid out around it: a taller top bar holding the HUD, preview and
+  `Renders`, a wider display panel with a larger waveform well, roomier 188 x 91
+  tiles in the 3 x 2 grid, a larger hero disc, evenly spaced knobs and a slim
+  footer band, with no overlaps or clipping.
+- The flat background gradient was replaced with a cached procedural Onyx
+  backdrop (brushed hatch, fine dot grid, film grain, vignette and soft light
+  pools) plus a slow ambient layer of drifting light and dust motes painted on
+  its own child layer below the chrome, so background motion never repaints the
+  interactive controls.
+- Micro-animations were added across even the smallest details: status LED
+  glow and busy pulse, crossfaded status/file/caption/pager text, eased enable
+  and playing fades on buttons and knobs, play/pause glyph morphs, input-pill
+  appear transitions, hero disc/content slide-fades, waveform and tile peak
+  morphs, breathing empty-state hints, eased grid/playhead/drop-highlight
+  fades and chop-tile content fades. Per-control timers stop once settled.
 
 ## [1.1.0] - 2026-12-22
 

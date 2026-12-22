@@ -12,7 +12,8 @@
     Vortex Onyx theme: palette, typography and small vector helpers shared by
     the editor and its custom controls.
 
-    Pixel reference: Designs/vortex-onyx.html (900 x 620 fixed window).
+    Pixel reference: Designs/vortex-onyx.html (900 x 620) scaled up to the
+    980 x 680 fixed window used by the editor.
 */
 namespace onyx
 {

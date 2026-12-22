@@ -17,6 +17,8 @@
 
 class VortexEngineJob;
 class VortexChopsJob;
+class VortexBackdrop;
+class VortexChromeLayer;
 
 /** Dark Onyx popup-menu styling. */
 class VortexLookAndFeel : public juce::LookAndFeel_V4
@@ -65,6 +67,8 @@ private:
     bool playing = false;
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    float playT = 0.0f;
+    float enabledT = 1.0f;
     float glowPhase = 0.0f;
     double lastTickMs = 0.0;
 };
@@ -111,6 +115,7 @@ private:
     float hoverT = 0.0f;
     float pressT = 0.0f;
     float selectedT = 0.0f;
+    float enabledT = 1.0f;
     bool selected = false;
     bool pill = false;
     bool segment = false;
@@ -133,6 +138,7 @@ public:
     std::function<void()> onClick;
 
     void paint (juce::Graphics&) override;
+    void visibilityChanged() override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -154,6 +160,8 @@ private:
     bool pressed = false;
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    float playingT = 0.0f;
+    float appearT = 1.0f;
     double lastTickMs = 0.0;
 };
 
@@ -208,10 +216,11 @@ private:
     float dragStartIndex = 0.0f;
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    float enabledT = 1.0f;
     double lastTickMs = 0.0;
 };
 
-/** The 208x208 hero block: progress ring + 166px silver SLICE / RE-SLICE disc. */
+/** The hero block: progress ring + silver SLICE / RE-SLICE disc (scales with its body). */
 class VortexHeroButton : public juce::Component,
                          public juce::SettableTooltipClient,
                          private juce::Timer
@@ -257,12 +266,15 @@ private:
     float pulsePhase = 0.0f;
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    float enabledT = 1.0f;
+    float contentT = 1.0f;
     bool pressed = false;
     double lastTickMs = 0.0;
 };
 
 /** Recessed display waveform well: source / loop peaks, regions, slice grid and playhead. */
-class VortexWaveView : public juce::Component
+class VortexWaveView : public juce::Component,
+                       private juce::Timer
 {
 public:
     void setPeaks (std::vector<float> newPeaks);
@@ -273,19 +285,35 @@ public:
     void setDropHighlight (bool shouldHighlight);
 
     void paint (juce::Graphics&) override;
+    void visibilityChanged() override;
+    void parentHierarchyChanged() override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
+    void timerCallback() override;
+    void startAnimating();
+    void snapAnimations();
+
     std::vector<float> peaks;
+    std::vector<float> targetPeaks;
     int bars = 0;
     int slices = 0;
     int slicesPerBar = 0;
     bool regions = false;
     bool gridlines = false;
     bool showEmpty = true;
+    float emptyAlpha = 1.0f;
+    float emptyPhase = 0.0f;
     float waveOpacity = 1.0f;
+    float targetWaveOpacity = 1.0f;
     float playhead = -1.0f;
+    float targetPlayhead = -1.0f;
+    float playheadShown = -1.0f;
+    float playheadAlpha = 0.0f;
     bool dropHighlight = false;
+    float dropT = 0.0f;
+    float gridT = 0.0f;
+    double lastTickMs = 0.0;
 };
 
 /** Main loop row: click to preview/stop, drag (>3px) to export into FL Studio. */
@@ -336,6 +364,9 @@ private:
     float hoverT = 0.0f;
     float selectedT = 0.0f;
     float rowOpacityShown = 1.0f;
+    float playheadShown = -1.0f;
+    float playheadAlpha = 0.0f;
+    float contentT = 1.0f;
     double lastTickMs = 0.0;
 };
 
@@ -385,6 +416,9 @@ private:
     bool dragStarted = false;
     float hoverT = 0.0f;
     float selectedT = 0.0f;
+    float playheadShown = -1.0f;
+    float playheadAlpha = 0.0f;
+    float contentT = 1.0f;
     double lastTickMs = 0.0;
 };
 
@@ -451,6 +485,7 @@ private:
     float dimT = 0.0f;
     float dragT = 0.0f;
     float flashT = 0.0f;
+    float contentT = 1.0f;
     juce::Rectangle<int> homeBounds;
     juce::Point<float> swapOffsetFrom;
     float swapT = 1.0f;
@@ -459,7 +494,7 @@ private:
 };
 
 /**
-    Phase 3b editor - "Onyx" 900x620 redesign + synced in-plugin preview.
+    Phase 3b editor - "Onyx" 980x680 redesign + synced in-plugin preview.
 
     Import a melodic sample, read the analysis, slice it into a tempo-matched
     loop plus six seeded in-key variations, audition any of them through the
@@ -488,6 +523,8 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
+    friend class VortexChromeLayer;
+
     enum class ViewState { Empty, Analysed, Rendering, Stale, Ready };
 
     void timerCallback() override;
@@ -583,8 +620,9 @@ private:
     juce::String baseNameForFile() const;
     vortex::engine::EngineRequest makeRequest() const;
 
-    // Helpers for the painted chrome.
-    void paintBackground (juce::Graphics&) const;
+    // Helpers for the painted chrome (rendered by the chrome layer above the
+    // animated backdrop, below the interactive child controls).
+    void paintChrome (juce::Graphics&) const;
     void paintTopBar (juce::Graphics&) const;
     void paintDisplay (juce::Graphics&) const;
     void paintGridHeader (juce::Graphics&) const;
@@ -685,6 +723,12 @@ private:
 
     VortexLookAndFeel lookAndFeel;
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
+    std::unique_ptr<VortexBackdrop> backdrop;
+    std::unique_ptr<VortexChromeLayer> chromeLayer;
+    float ledPhase = 0.0f;
+    float ledGlowT = 0.0f;
+    float chromeTextT = 1.0f;
+    double lastLedTickMs = 0.0;
 
     VortexWaveView waveView;
     VortexInputButton inputButton;

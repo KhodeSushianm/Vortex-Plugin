@@ -241,12 +241,12 @@ void drawHudItem (juce::Graphics& g,
 
     g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.45f));
     g.setFont (labelFont);
-    g.drawText (label.toUpperCase(), juce::Rectangle<float> (x, 8.0f, 100.0f, 11.0f),
+    g.drawText (label.toUpperCase(), juce::Rectangle<float> (x, 10.0f, 100.0f, 11.0f),
                 juce::Justification::centredLeft, false);
 
     g.setColour (onyx::text);
     g.setFont (valueFont);
-    g.drawText (value, juce::Rectangle<float> (x, 19.0f, valueW + 4.0f, 18.0f),
+    g.drawText (value, juce::Rectangle<float> (x, 21.0f, valueW + 4.0f, 18.0f),
                 juce::Justification::centredLeft, false);
 
     if (unit.isNotEmpty())
@@ -254,7 +254,7 @@ void drawHudItem (juce::Graphics& g,
         g.setColour (onyx::muted);
         g.setFont (unitFont);
         g.drawText (unit.toUpperCase(),
-                    juce::Rectangle<float> (x + valueW + 4.0f, 21.0f, unitW + 6.0f, 16.0f),
+                    juce::Rectangle<float> (x + valueW + 4.0f, 23.0f, unitW + 6.0f, 16.0f),
                     juce::Justification::centredLeft, false);
     }
 }
@@ -266,7 +266,273 @@ float hudItemWidth (const juce::String& value, const juce::String& unit)
                                        : onyx::textWidth (onyx::uiFont (11.5f, false, 0.06f), unit) + 4.0f;
     return std::max (44.0f, valueW + unitW);
 }
+
+std::uint32_t hashNoise (int x, int y, std::uint32_t seed)
+{
+    std::uint32_t n = static_cast<std::uint32_t> (x) * 374761393u
+                    + static_cast<std::uint32_t> (y) * 668265263u
+                    + seed;
+    n = (n ^ (n >> 13)) * 1274126177u;
+    return n ^ (n >> 16);
+}
 } // namespace
+
+//==============================================================================
+/** Cached procedural Onyx backdrop: brushed hatch, fine dot grid, film grain,
+    vignette and slowly drifting ambient light with dust motes. */
+class VortexBackdrop final : public juce::Component,
+                             private juce::Timer
+{
+public:
+    VortexBackdrop()
+    {
+        setInterceptsMouseClicks (false, false);
+        setOpaque (true);
+    }
+
+    void resized() override
+    {
+        texture = {};
+        buildTexture();
+    }
+
+    void visibilityChanged() override { updateAnimation(); }
+    void parentHierarchyChanged() override { updateAnimation(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (getWidth() <= 0 || getHeight() <= 0)
+            return;
+
+        if (texture.getWidth() != getWidth() || texture.getHeight() != getHeight())
+            buildTexture();
+
+        g.drawImageAt (texture, 0, 0);
+        paintAmbient (g);
+    }
+
+private:
+    void updateAnimation()
+    {
+        if (isVisible() && isShowing())
+        {
+            if (! isTimerRunning())
+            {
+                lastTickMs = juce::Time::getMillisecondCounterHiRes();
+                startTimerHz (24);
+            }
+        }
+        else
+        {
+            stopTimer();
+        }
+    }
+
+    void timerCallback() override
+    {
+        ambientTime += onyx::tickSeconds (lastTickMs);
+
+        if (ambientTime > 7200.0f)
+            ambientTime -= 7200.0f;
+
+        repaint();
+    }
+
+    void buildTexture()
+    {
+        const int w = std::max (1, getWidth());
+        const int h = std::max (1, getHeight());
+        texture = juce::Image (juce::Image::ARGB, w, h, true);
+
+        {
+            juce::Graphics g (texture);
+
+            juce::ColourGradient wash (onyx::bg1, 0.0f, 0.0f, onyx::bg2, 0.0f, static_cast<float> (h), false);
+            wash.addColour (0.58, onyx::bg0);
+            g.setGradientFill (wash);
+            g.fillRect (0, 0, w, h);
+
+            // Broad cool steel pools give the surface depth before the grain.
+            {
+                const auto poolA = juce::Colour::fromRGB (62, 72, 88);
+                const auto poolB = juce::Colour::fromRGB (40, 46, 58);
+                juce::ColourGradient a (poolA.withAlpha (0.16f), w * 0.18f, h * 0.06f,
+                                        poolA.withAlpha (0.0f), w * 0.18f + h * 0.62f, h * 0.06f, true);
+                g.setGradientFill (a);
+                g.fillRect (0.0f, 0.0f, static_cast<float> (w), static_cast<float> (h) * 0.72f);
+
+                juce::ColourGradient b (poolB.withAlpha (0.16f), w * 0.88f, h * 0.92f,
+                                        poolB.withAlpha (0.0f), w * 0.88f - h * 0.58f, h * 0.92f, true);
+                g.setGradientFill (b);
+                g.fillRect (0.0f, static_cast<float> (h) * 0.34f, static_cast<float> (w), static_cast<float> (h) * 0.66f);
+            }
+
+            // Diagonal brushed hatch (two crossing families of hairline etch).
+            {
+                for (int i = -h, index = 0; i < w + h; i += 8, ++index)
+                {
+                    const auto n = hashNoise (index, 3, 0x9E3779B9u);
+                    const float alpha = 0.008f + 0.014f * static_cast<float> (n & 0xFFu) / 255.0f;
+                    g.setColour (juce::Colours::white.withAlpha (alpha));
+                    g.drawLine (static_cast<float> (i), 0.0f,
+                                static_cast<float> (i) + static_cast<float> (h) * 0.58f, static_cast<float> (h), 1.0f);
+                }
+
+                for (int i = -h, index = 0; i < w + h; i += 19, ++index)
+                {
+                    const auto n = hashNoise (index, 11, 0x85EBCA6Bu);
+                    const float alpha = 0.006f + 0.010f * static_cast<float> (n & 0xFFu) / 255.0f;
+                    g.setColour (juce::Colours::black.withAlpha (alpha));
+                    g.drawLine (static_cast<float> (i), static_cast<float> (h),
+                                static_cast<float> (i) + static_cast<float> (h) * 0.58f, 0.0f, 1.0f);
+                }
+            }
+
+            // Fine horizontal brushed streaks.
+            for (int y = 0; y < h; y += 3)
+            {
+                const auto n = hashNoise (y, 7, 0xC2B2AE35u);
+                const float alpha = static_cast<float> (n & 0xFFu) / 255.0f * 0.022f;
+                g.setColour ((n & 0x100u) != 0 ? juce::Colours::white.withAlpha (alpha)
+                                                : juce::Colours::black.withAlpha (alpha * 1.4f));
+                g.fillRect (0, y, w, 1);
+            }
+
+            // Engraved micro-dot grid.
+            {
+                constexpr int step = 28;
+                for (int y = 14, row = 0; y < h; y += step, ++row)
+                {
+                    for (int x = 14 + (row & 1) * (step / 2), col = 0; x < w; x += step, ++col)
+                    {
+                        const auto n = hashNoise (col, row, 0x27D4EB2Fu);
+                        const float alpha = 0.018f + 0.026f * static_cast<float> (n & 0xFFu) / 255.0f;
+                        g.setColour (juce::Colours::white.withAlpha (alpha));
+                        g.fillEllipse (static_cast<float> (x), static_cast<float> (y), 1.4f, 1.4f);
+                    }
+                }
+            }
+
+            // Vignette: darken the outer frame so the centre reads as lit.
+            {
+                const float cx = static_cast<float> (w) * 0.5f;
+                const float cy = static_cast<float> (h) * 0.44f;
+                const float radius = std::sqrt (static_cast<float> (w * w + h * h)) * 0.62f;
+                juce::ColourGradient vignette (juce::Colours::black.withAlpha (0.0f), cx, cy,
+                                               juce::Colours::black.withAlpha (0.44f), cx + radius, cy, true);
+                g.setGradientFill (vignette);
+                g.fillRect (0, 0, w, h);
+            }
+
+            // Faint top gloss + top edge highlight.
+            {
+                juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.030f), 0.0f, 0.0f,
+                                            juce::Colours::white.withAlpha (0.0f), 0.0f, static_cast<float> (h) * 0.22f, false);
+                g.setGradientFill (sheen);
+                g.fillRect (0.0f, 0.0f, static_cast<float> (w), static_cast<float> (h) * 0.22f);
+            }
+        }
+
+        // Per-pixel film grain, baked once into the cached texture.
+        {
+            juce::Image::BitmapData data (texture, juce::Image::BitmapData::readWrite);
+
+            for (int y = 0; y < h; ++y)
+            {
+                auto* line = data.data + y * data.lineStride;
+
+                for (int x = 0; x < w; ++x)
+                {
+                    auto* px = line + x * data.pixelStride;
+                    const auto n = hashNoise (x, y, 0x165667B1u);
+                    const int delta = static_cast<int> (n & 0x0Fu) - 6;
+
+                    for (int channel = 0; channel < 3; ++channel)
+                        px[channel] = static_cast<std::uint8_t> (juce::jlimit (0, 255, static_cast<int> (px[channel]) + delta));
+                }
+            }
+        }
+    }
+
+    void paintAmbient (juce::Graphics& g) const
+    {
+        const float w = static_cast<float> (getWidth());
+        const float h = static_cast<float> (getHeight());
+        const float t = ambientTime;
+
+        auto drawGlow = [&g] (float cx, float cy, float radius, juce::Colour colour, float alpha)
+        {
+            juce::ColourGradient glow (colour.withAlpha (alpha), cx, cy, colour.withAlpha (0.0f), cx + radius, cy, true);
+            g.setGradientFill (glow);
+            g.fillRect (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+        };
+
+        // Two slow counter-drifting light pools.
+        drawGlow (w * 0.26f + std::sin (t * 0.17f) * w * 0.05f,
+                  h * 0.16f + std::cos (t * 0.13f) * h * 0.04f,
+                  h * 0.62f, juce::Colour::fromRGB (205, 216, 235), 0.050f);
+
+        drawGlow (w * 0.80f + std::cos (t * 0.12f + 1.4f) * w * 0.045f,
+                  h * 0.72f + std::sin (t * 0.15f + 0.6f) * h * 0.045f,
+                  h * 0.54f, juce::Colour::fromRGB (150, 162, 182), 0.038f);
+
+        // A very slow sheen band sweeping diagonally across the surface.
+        {
+            const float phase = std::fmod (t * 0.035f, 1.0f);
+            const float sweepX = -w * 0.35f + phase * (w * 1.7f);
+            const juce::ColourGradient sweep (juce::Colours::white.withAlpha (0.0f), sweepX - w * 0.16f, 0.0f,
+                                              juce::Colours::white.withAlpha (0.030f), sweepX, h * 0.45f, false);
+            g.setGradientFill (sweep);
+            g.fillRect (0.0f, 0.0f, w, h);
+        }
+
+        // A handful of slow dust motes catch the light.
+        constexpr int moteCount = 26;
+        for (int i = 0; i < moteCount; ++i)
+        {
+            const auto n1 = hashNoise (i, 1, 0xA511E9B3u);
+            const auto n2 = hashNoise (i, 2, 0x63D83595u);
+            const float fx = static_cast<float> (n1 & 0xFFFFu) / 65535.0f;
+            const float fy = static_cast<float> (n2 & 0xFFFFu) / 65535.0f;
+            const float phase = fx * 6.2831853f + fy * 4.0f;
+            const float drift = std::fmod (t * (0.008f + fy * 0.010f), 1.0f);
+            const float x = fx * w + std::sin (t * 0.21f + phase) * 10.0f;
+            const float y = std::fmod (fy + drift, 1.0f) * h + std::cos (t * 0.17f + phase) * 8.0f;
+            const float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (t * (0.6f + fx * 0.8f) + phase));
+            const float size = 1.0f + fy * 1.4f;
+            g.setColour (onyx::silver.withAlpha (0.10f * twinkle));
+            g.fillEllipse (x, y, size, size);
+        }
+    }
+
+    juce::Image texture;
+    float ambientTime = 0.0f;
+    double lastTickMs = 0.0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VortexBackdrop)
+};
+
+//==============================================================================
+/** Transparent layer that paints every piece of chrome above the backdrop and
+    below the interactive controls. */
+class VortexChromeLayer final : public juce::Component
+{
+public:
+    explicit VortexChromeLayer (VortexAudioProcessorEditor& owner) : editor (owner)
+    {
+        setInterceptsMouseClicks (false, false);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        editor.paintChrome (g);
+    }
+
+private:
+    VortexAudioProcessorEditor& editor;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VortexChromeLayer)
+};
 
 //==============================================================================
 /** Runs the offline engine without touching the message thread. */
@@ -442,13 +708,19 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 {
     setOpaque (true);
     setResizable (false, false);
-    setSize (900, 620);
+    setSize (980, 680);
     setLookAndFeel (&lookAndFeel);
     setTitle ("Vortex audio loop slicer");
     setDescription ("Import a melodic sample, adjust loop settings, render a tempo-matched loop and variations, audition results, and access exported WAV files.");
     setWantsKeyboardFocus (true);
     setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
     tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 700);
+
+    backdrop = std::make_unique<VortexBackdrop>();
+    addAndMakeVisible (*backdrop);
+
+    chromeLayer = std::make_unique<VortexChromeLayer> (*this);
+    addAndMakeVisible (*chromeLayer);
 
     addAndMakeVisible (waveView);
     waveView.setTitle ("Sample waveform");
@@ -690,9 +962,14 @@ VortexAudioProcessorEditor::~VortexAudioProcessorEditor()
 //==============================================================================
 // Painted chrome
 //==============================================================================
-void VortexAudioProcessorEditor::paint (juce::Graphics& g)
+void VortexAudioProcessorEditor::paint (juce::Graphics&)
 {
-    paintBackground (g);
+    // The animated backdrop and all painted chrome live in dedicated child
+    // layers so background motion never forces the controls to repaint.
+}
+
+void VortexAudioProcessorEditor::paintChrome (juce::Graphics& g) const
+{
     paintTopBar (g);
     paintDisplay (g);
     paintRightColumn (g);
@@ -702,64 +979,28 @@ void VortexAudioProcessorEditor::paint (juce::Graphics& g)
     paintFooter (g);
 }
 
-void VortexAudioProcessorEditor::paintBackground (juce::Graphics& g) const
-{
-    const auto width = static_cast<float> (getWidth());
-    const auto height = static_cast<float> (getHeight());
-
-    juce::ColourGradient wash (onyx::bg1, 0.0f, 0.0f, onyx::bg2, 0.0f, height, false);
-    wash.addColour (0.58, onyx::bg0);
-    g.setGradientFill (wash);
-    g.fillAll();
-
-    // Soft top glow (680 x 220 at 50% / -60px, white 5.5% fading out).
-    {
-        constexpr int layers = 14;
-
-        for (int i = layers; i >= 1; --i)
-        {
-            const float t = static_cast<float> (i) / static_cast<float> (layers);
-            const float rx = 680.0f * t;
-            const float ry = 220.0f * t;
-            g.setColour (juce::Colours::white.withAlpha (0.055f / static_cast<float> (layers)));
-            g.fillEllipse (width * 0.5f - rx, -60.0f - ry, rx * 2.0f, ry * 2.0f);
-        }
-    }
-
-    // Faint top sheen.
-    {
-        const float sheenHeight = height * 0.18f;
-        juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.018f), 0.0f, 0.0f,
-                                    juce::Colours::white.withAlpha (0.0f), 0.0f, sheenHeight, false);
-        g.setGradientFill (sheen);
-        g.fillRect (0.0f, 0.0f, width, sheenHeight);
-    }
-
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.fillRect (0.0f, 0.0f, width, 1.0f);
-}
-
 void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
 {
     const auto width = static_cast<float> (getWidth());
+    constexpr float barHeight = 52.0f;
 
     g.setColour (juce::Colours::black.withAlpha (0.22f));
-    g.fillRect (0.0f, 0.0f, width, 48.0f);
+    g.fillRect (0.0f, 0.0f, width, barHeight);
     g.setColour (onyx::lineSoft);
-    g.fillRect (0.0f, 47.0f, width, 1.0f);
+    g.fillRect (0.0f, barHeight - 1.0f, width, 1.0f);
 
     // Brand.
-    drawVortexMark (g, { 22.0f, 11.0f, 26.0f, 26.0f }, onyx::silver);
+    drawVortexMark (g, { 24.0f, 13.0f, 26.0f, 26.0f }, onyx::silver);
 
     const auto wordFont = onyx::uiFont (15.5f, true, 0.30f);
     const float wordW = onyx::textWidth (wordFont, "VORTEX");
     g.setColour (onyx::text);
     g.setFont (wordFont);
-    g.drawText ("VORTEX", juce::Rectangle<float> (59.0f, 7.0f, wordW + 8.0f, 34.0f),
+    g.drawText ("VORTEX", juce::Rectangle<float> (61.0f, 11.0f, wordW + 8.0f, 34.0f),
                 juce::Justification::centredLeft, false);
 
     // HUD: tempo / key.
-    const float brandRight = 22.0f + 26.0f + 11.0f + std::max (0.0f, wordW - 2.0f);
+    const float brandRight = 24.0f + 26.0f + 11.0f + std::max (0.0f, wordW - 2.0f);
     float hudX = brandRight + 26.0f + 10.0f;
 
     const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
@@ -770,7 +1011,7 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
 
     hudX += 22.0f;
     g.setColour (onyx::lineSoft);
-    g.fillRect (std::round (hudX), 13.0f, 1.0f, 22.0f);
+    g.fillRect (std::round (hudX), 15.0f, 1.0f, 24.0f);
     hudX += 1.0f + 22.0f;
 
     const auto keyRoot = keyRootText();
@@ -781,29 +1022,33 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
     {
         const float sourceX = sourceBpmX();
         g.setColour (onyx::lineSoft);
-        g.fillRect (std::round (sourceX - 14.0f), 13.0f, 1.0f, 22.0f);
+        g.fillRect (std::round (sourceX - 14.0f), 15.0f, 1.0f, 24.0f);
 
         const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
         g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.45f));
         g.setFont (labelFont);
-        g.drawText ("SOURCE BPM", juce::Rectangle<float> (sourceX, 7.0f, 120.0f, 11.0f),
+        g.drawText ("SOURCE BPM", juce::Rectangle<float> (sourceX, 9.0f, 120.0f, 11.0f),
                     juce::Justification::centredLeft, false);
     }
 
-    // Top-right: LED + status label (the preview button is a child component).
+    // Top-right: LED + status label (the preview and renders buttons are child
+    // components flanking the label on the left).
     const auto state = viewState();
     const auto label = statusLabel().toUpperCase();
     const auto statusFont = onyx::uiFont (10.0f, true, 0.16f);
     const float statusW = onyx::textWidth (statusFont, label);
-    const float rightEdge = static_cast<float> (getWidth()) - 22.0f;
+    const float rightEdge = static_cast<float> (getWidth()) - 24.0f;
     const float textX = rightEdge - statusW;
+    const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
+    const float textAlpha = 0.35f + 0.65f * textIn;
+    const float textShift = (1.0f - textIn) * 2.0f;
 
-    g.setColour (statusWarning ? onyx::err : onyx::muted);
+    g.setColour ((statusWarning ? onyx::err : onyx::muted).withMultipliedAlpha (textAlpha));
     g.setFont (statusFont);
-    g.drawText (label, juce::Rectangle<float> (textX - 2.0f, 0.0f, statusW + 4.0f, 48.0f),
+    g.drawText (label, juce::Rectangle<float> (textX - 2.0f, textShift, statusW + 4.0f, barHeight),
                 juce::Justification::centredLeft, false);
 
-    const juce::Point<float> led (textX - 7.0f - 5.0f, 24.0f);
+    const juce::Point<float> led (textX - 7.0f - 5.0f, 26.0f);
     juce::Colour ledColour = juce::Colour::fromRGB (111, 119, 131);
     bool glow = false;
 
@@ -814,8 +1059,7 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
     }
     else if (chopsRendering)
     {
-        const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (static_cast<float> (
-            juce::Time::getMillisecondCounterHiRes()) * juce::MathConstants<float>::twoPi / 1100.0f));
+        const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (ledPhase));
         ledColour = onyx::silver.withAlpha (pulse);
     }
     else switch (state)
@@ -831,8 +1075,7 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
 
         case ViewState::Rendering:
         {
-            const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (static_cast<float> (
-                juce::Time::getMillisecondCounterHiRes()) * juce::MathConstants<float>::twoPi / 1100.0f));
+            const float pulse = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (ledPhase));
             ledColour = onyx::silver.withAlpha (pulse);
             break;
         }
@@ -849,11 +1092,17 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
 
     if (glow && ledColour.getAlpha() > 0.4f)
     {
-        const auto haloColour = statusWarning ? onyx::err : onyx::white;
-        g.setColour (haloColour.withAlpha (0.16f));
-        g.fillEllipse (led.x - 4.5f, led.y - 4.5f, 14.0f, 14.0f);
-        g.setColour (haloColour.withAlpha (0.08f));
-        g.fillEllipse (led.x - 7.0f, led.y - 7.0f, 19.0f, 19.0f);
+        const float halo = juce::jlimit (0.0f, 1.0f, ledGlowT);
+
+        if (halo > 0.001f)
+        {
+            const auto haloColour = statusWarning ? onyx::err : onyx::white;
+            const float spread = halo * 1.5f;
+            g.setColour (haloColour.withAlpha (0.16f * halo));
+            g.fillEllipse (led.x - 4.5f - spread, led.y - 4.5f - spread, 14.0f + spread * 2.0f, 14.0f + spread * 2.0f);
+            g.setColour (haloColour.withAlpha (0.08f * halo));
+            g.fillEllipse (led.x - 7.0f - spread, led.y - 7.0f - spread, 19.0f + spread * 2.0f, 19.0f + spread * 2.0f);
+        }
     }
 
     g.setColour (ledColour);
@@ -862,9 +1111,12 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
 
 void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 {
-    const juce::Rectangle<float> panel (22.0f, 64.0f, 536.0f, 236.0f);
+    const juce::Rectangle<float> panel (24.0f, 70.0f, 588.0f, 256.0f);
     const auto state = viewState();
     const auto session = processorRef.getSessionState();
+    const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
+    const float textAlpha = 0.35f + 0.65f * textIn;
+    const float textShift = (1.0f - textIn) * 2.0f;
 
     // Panel.
     {
@@ -902,12 +1154,12 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
     // Header: note badge, file name, file sub-line (load button is a child).
     {
-        const juce::Rectangle<float> note (38.0f, 81.0f, 26.0f, 26.0f);
+        const juce::Rectangle<float> note (40.0f, 87.0f, 26.0f, 26.0f);
         g.setColour (juce::Colour::fromRGB (20, 22, 26));
         g.fillEllipse (note);
         g.setColour (juce::Colour::fromRGB (42, 46, 53));
         g.drawEllipse (note.reduced (0.5f), 1.0f);
-        onyx::drawNoteGlyph (g, { 45.5f, 87.5f, 11.0f, 13.0f }, onyx::silver);
+        onyx::drawNoteGlyph (g, { 47.5f, 93.5f, 11.0f, 13.0f }, onyx::silver);
     }
 
     juce::String fileName;
@@ -937,14 +1189,14 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
         const auto nameFont = onyx::uiFont (13.5f, true, 0.01f);
         const auto subFont = onyx::uiFont (10.5f, false, 0.06f);
 
-        g.setColour (state == ViewState::Empty ? onyx::muted : onyx::text);
+        g.setColour ((state == ViewState::Empty ? onyx::muted : onyx::text).withMultipliedAlpha (textAlpha));
         g.setFont (nameFont);
-        g.drawText (fileName, juce::Rectangle<float> (74.0f, 77.0f, 346.0f, 18.0f),
+        g.drawText (fileName, juce::Rectangle<float> (76.0f, 83.0f + textShift, 392.0f, 18.0f),
                     juce::Justification::centredLeft, true);
 
-        g.setColour (onyx::muted);
+        g.setColour (onyx::muted.withMultipliedAlpha (textAlpha));
         g.setFont (subFont);
-        g.drawText (fileSub.toUpperCase(), juce::Rectangle<float> (74.0f, 97.0f, 346.0f, 14.0f),
+        g.drawText (fileSub.toUpperCase(), juce::Rectangle<float> (76.0f, 103.0f + textShift, 392.0f, 14.0f),
                     juce::Justification::centredLeft, true);
     }
 
@@ -1026,29 +1278,29 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
     if (! statusWarning)
         displayState = displayState.toUpperCase();
 
-    displayState = onyx::ellipsize (displayStateFont, displayState, 250.0f);
+    displayState = onyx::ellipsize (displayStateFont, displayState, 290.0f);
 
     const float stateW = onyx::textWidth (displayStateFont, displayState);
-    const float footY = 270.0f;
+    const float footY = 296.0f;
     const float footH = 18.0f;
-    g.setColour (displayStateColour);
+    g.setColour (displayStateColour.withMultipliedAlpha (textAlpha));
     g.setFont (displayStateFont);
-    g.drawText (displayState, juce::Rectangle<float> (542.0f - stateW - 4.0f, footY, stateW + 4.0f, footH),
+    g.drawText (displayState, juce::Rectangle<float> (596.0f - stateW - 4.0f, footY + textShift, stateW + 4.0f, footH),
                 juce::Justification::centredRight, true);
 
     // Meta line.
     {
         const auto regular = onyx::uiFont (10.5f, false, 0.02f);
         const auto bold = onyx::uiFont (10.5f, true, 0.02f);
-        float x = 38.0f;
+        float x = 40.0f;
 
         juce::Graphics::ScopedSaveState clipState (g);
-        const float metaMaxW = std::max (0.0f, 542.0f - stateW - 14.0f - 38.0f);
+        const float metaMaxW = std::max (0.0f, 596.0f - stateW - 14.0f - 40.0f);
 
         if (metaMaxW < 24.0f)
             return;
 
-        g.reduceClipRegion (juce::Rectangle<int> (38, 267, static_cast<int> (metaMaxW), 24));
+        g.reduceClipRegion (juce::Rectangle<int> (40, 293, static_cast<int> (metaMaxW), 24));
 
         auto drawSeg = [&] (const juce::String& text, const juce::Font& font, juce::Colour colour)
         {
@@ -1152,18 +1404,18 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 void VortexAudioProcessorEditor::paintGridHeader (juce::Graphics& g) const
 {
     // Recessed track behind the Variations / Chops segmented switch.
-    const juce::Rectangle<float> track (22.0f, 374.0f, 192.0f, 26.0f);
+    const juce::Rectangle<float> track (24.0f, 406.0f, 210.0f, 28.0f);
     g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillRoundedRectangle (track.translated (0.0f, 1.0f), 13.0f);
+    g.fillRoundedRectangle (track.translated (0.0f, 1.0f), 14.0f);
 
     g.setColour (juce::Colour::fromRGB (8, 9, 11));
-    g.fillRoundedRectangle (track, 13.0f);
+    g.fillRoundedRectangle (track, 14.0f);
 
     g.setColour (juce::Colour::fromRGB (30, 33, 39));
-    g.drawRoundedRectangle (track.reduced (0.5f), 13.0f, 1.0f);
+    g.drawRoundedRectangle (track.reduced (0.5f), 14.0f, 1.0f);
 
     g.setColour (juce::Colours::white.withAlpha (0.025f));
-    g.fillRect (track.getX() + 13.0f, track.getY() + 1.0f, track.getWidth() - 26.0f, 1.0f);
+    g.fillRect (track.getX() + 14.0f, track.getY() + 1.0f, track.getWidth() - 28.0f, 1.0f);
 }
 
 void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
@@ -1176,7 +1428,7 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
     if (chopsMode && state == ViewState::Ready)
         return;
 
-    const juce::Rectangle<float> area (22.0f, 408.0f, 536.0f, 174.0f);
+    const juce::Rectangle<float> area (24.0f, 444.0f, 588.0f, 194.0f);
     onyx::drawDashedRoundedRect (g, area.reduced (0.5f), 12.0f, juce::Colour::fromRGB (32, 36, 42), 1.0f, 4.0f, 3.0f);
 
     juce::String title;
@@ -1261,30 +1513,39 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
     const float bodyH = static_cast<float> (lineCount) * bodyLineH;
     const float top = area.getCentreY() - (titleH + gap + bodyH) * 0.5f;
 
-    g.setColour (onyx::muted);
+    const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
+    const float textAlpha = 0.35f + 0.65f * textIn;
+    const float textShift = (1.0f - textIn) * 2.0f;
+
+    g.setColour (onyx::muted.withMultipliedAlpha (textAlpha));
     g.setFont (titleFont);
-    g.drawText (title.toUpperCase(), juce::Rectangle<float> (area.getX(), top, area.getWidth(), titleH),
+    g.drawText (title.toUpperCase(), juce::Rectangle<float> (area.getX(), top + textShift, area.getWidth(), titleH),
                 juce::Justification::centred, false);
 
-    onyx::drawWrappedCentredText (g, body, stateBodyFont, juce::Colour::fromRGB (112, 118, 128), area.getCentreX(),
-                                  top + titleH + gap, maxBodyW, bodyLineH, 2);
+    onyx::drawWrappedCentredText (g, body, stateBodyFont,
+                                  juce::Colour::fromRGB (112, 118, 128).withMultipliedAlpha (textAlpha), area.getCentreX(),
+                                  top + titleH + gap + textShift, maxBodyW, bodyLineH, 2);
 }
 
 void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
 {
+    const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
+    const float textAlpha = 0.35f + 0.65f * textIn;
+    const float textShift = (1.0f - textIn) * 2.0f;
+
     // Hero caption.
     {
         const auto captionFont = onyx::uiFont (10.0f, true, 0.18f);
-        g.setColour (onyx::muted.interpolatedWith (onyx::faint, 0.55f));
+        g.setColour (onyx::muted.interpolatedWith (onyx::faint, 0.55f).withMultipliedAlpha (textAlpha));
         g.setFont (captionFont);
-        g.drawText (heroCaptionText().toUpperCase(), juce::Rectangle<float> (578.0f, 288.0f, 300.0f, 16.0f),
+        g.drawText (heroCaptionText().toUpperCase(), juce::Rectangle<float> (636.0f, 306.0f + textShift, 320.0f, 18.0f),
                     juce::Justification::centred, false);
     }
 
     // Seed row.
     {
         g.setColour (onyx::lineSoft);
-        g.fillRect (578.0f, 429.0f, 300.0f, 1.0f);
+        g.fillRect (636.0f, 442.0f, 320.0f, 1.0f);
 
         const auto labelFont = onyx::uiFont (9.0f, true, 0.18f);
         const auto valueFont = onyx::uiFont (12.5f, true, 0.08f);
@@ -1293,16 +1554,16 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
         const float labelW = onyx::textWidth (labelFont, label);
         const float valueW = onyx::textWidth (valueFont, value);
         const float total = labelW + 9.0f + valueW + 9.0f + 26.0f;
-        const float startX = 578.0f + (300.0f - total) * 0.5f;
+        const float startX = 636.0f + (320.0f - total) * 0.5f;
 
         g.setColour (onyx::muted);
         g.setFont (labelFont);
-        g.drawText (label, juce::Rectangle<float> (startX, 440.0f, labelW + 4.0f, 26.0f),
+        g.drawText (label, juce::Rectangle<float> (startX, 454.0f, labelW + 4.0f, 26.0f),
                     juce::Justification::centredLeft, false);
 
         g.setColour (onyx::text);
         g.setFont (valueFont);
-        g.drawText (value, juce::Rectangle<float> (startX + labelW + 9.0f, 440.0f, valueW + 4.0f, 26.0f),
+        g.drawText (value, juce::Rectangle<float> (startX + labelW + 9.0f, 454.0f, valueW + 4.0f, 26.0f),
                     juce::Justification::centredLeft, false);
     }
 
@@ -1310,17 +1571,17 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
     {
         const auto hintFont = onyx::uiFont (10.0f, true, 0.12f);
         const auto line1Font = onyx::uiFont (10.0f, false, 0.07f);
-        constexpr float lineH = 16.5f;
-        const float top = 549.0f;
+        constexpr float lineH = 17.0f;
+        const float top = 596.0f;
 
         g.setColour (juce::Colour::fromRGB (114, 120, 130));
         g.setFont (line1Font);
-        g.drawText ("CLICK A TILE TO AUDITION", juce::Rectangle<float> (578.0f, top, 300.0f, lineH),
+        g.drawText ("CLICK A TILE TO AUDITION", juce::Rectangle<float> (636.0f, top, 320.0f, lineH),
                     juce::Justification::centred, false);
 
         g.setColour (juce::Colour::fromRGB (100, 106, 116));
         g.setFont (hintFont);
-        g.drawText ("DRAG IT INTO FL STUDIO", juce::Rectangle<float> (578.0f, top + lineH, 300.0f, lineH),
+        g.drawText ("DRAG IT INTO FL STUDIO", juce::Rectangle<float> (636.0f, top + lineH, 320.0f, lineH),
                     juce::Justification::centred, false);
     }
 }
@@ -1328,8 +1589,8 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
 void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
 {
     const auto width = static_cast<float> (getWidth());
-    constexpr float footerTop = 590.0f;
-    constexpr float footerHeight = 30.0f;
+    constexpr float footerTop = 646.0f;
+    constexpr float footerHeight = 34.0f;
 
     // Faint footer band with a hairline on top.
     {
@@ -1346,18 +1607,18 @@ void VortexAudioProcessorEditor::paintFooter (juce::Graphics& g) const
     g.setColour (juce::Colour::fromRGB (105, 111, 121));
     g.setFont (footerFont);
     g.drawText ("SEED " + seedHex() + "  " + onyx::midDot() + "  48 KHZ / 24-BIT WAV + ACID",
-                juce::Rectangle<float> (22.0f, footerTop, 500.0f, footerHeight),
+                juce::Rectangle<float> (24.0f, footerTop, 620.0f, footerHeight),
                 juce::Justification::centredLeft, false);
 
     g.setColour (juce::Colour::fromRGB (92, 98, 108));
     g.drawText ("V" VORTEX_VERSION "  " + onyx::midDot() + "  ONYX",
-                juce::Rectangle<float> (width - 22.0f - 130.0f, footerTop, 130.0f, footerHeight),
+                juce::Rectangle<float> (width - 24.0f - 150.0f, footerTop, 150.0f, footerHeight),
                 juce::Justification::centredRight, false);
 }
 
 juce::Rectangle<int> VortexAudioProcessorEditor::loadButtonBounds() const
 {
-    return VortexGhostButton::layoutBounds ({ 436, 80, 106, 28 });
+    return VortexGhostButton::layoutBounds ({ 484, 86, 112, 30 });
 }
 
 juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
@@ -1367,8 +1628,8 @@ juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
     const float labelW = onyx::textWidth (labelFont, "SEED");
     const float valueW = onyx::textWidth (valueFont, seedHex());
     const float total = labelW + 9.0f + valueW + 9.0f + 26.0f;
-    const float startX = 578.0f + (300.0f - total) * 0.5f;
-    const juce::Rectangle<int> body { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 440, 26, 26 };
+    const float startX = 636.0f + (320.0f - total) * 0.5f;
+    const juce::Rectangle<int> body { juce::roundToInt (startX + labelW + 9.0f + valueW + 9.0f), 454, 26, 26 };
     return VortexIconButton::layoutBounds (body);
 }
 
@@ -1376,7 +1637,7 @@ float VortexAudioProcessorEditor::sourceBpmX() const
 {
     const auto wordFont = onyx::uiFont (15.5f, true, 0.30f);
     const float wordW = onyx::textWidth (wordFont, "VORTEX");
-    const float brandRight = 22.0f + 26.0f + 11.0f + std::max (0.0f, wordW - 2.0f);
+    const float brandRight = 24.0f + 26.0f + 11.0f + std::max (0.0f, wordW - 2.0f);
     float hudX = brandRight + 26.0f + 10.0f;
     const double bpm = processorRef.hasHostTempo() ? processorRef.getHostBpm() : effectiveTargetBpm();
     const juce::String bpmText (bpm, 1);
@@ -1422,42 +1683,52 @@ void VortexAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
 
 void VortexAudioProcessorEditor::resized()
 {
-    waveView.setBounds (38, 120, 504, 145);
-    inputButton.setBounds (VortexInputButton::layoutBounds ({ 418, 129, 114, 26 }));
-    loadButton.setBounds (loadButtonBounds());
-    previewButton.setBounds (VortexIconButton::layoutBounds ({ getWidth() - 22 - 74 - 16 - 28, 10, 28, 28 }));
-    heroButton.setBounds (VortexHeroButton::layoutBounds ({ 624, 68, 208, 208 }));
+    const auto bounds = getLocalBounds();
 
-    barsKnob.setBounds (578, 317, 93, 98);
-    gridKnob.setBounds (681, 317, 94, 98);
-    transposeKnob.setBounds (785, 317, 93, 98);
+    if (backdrop != nullptr)
+        backdrop->setBounds (bounds);
+
+    if (chromeLayer != nullptr)
+        chromeLayer->setBounds (bounds);
+
+    waveView.setBounds (40, 126, 556, 150);
+    inputButton.setBounds (VortexInputButton::layoutBounds ({ 464, 135, 122, 28 }));
+    loadButton.setBounds (loadButtonBounds());
+
+    const int previewBodyX = getWidth() - 24 - 74 - 12 - 28;
+    previewButton.setBounds (VortexIconButton::layoutBounds ({ previewBodyX, 12, 28, 28 }));
+    renderFolderButton.setBounds (VortexGhostButton::layoutBounds ({ previewBodyX - 12 - 92, 14, 92, 24 }));
+    heroButton.setBounds (VortexHeroButton::layoutBounds ({ 684, 74, 224, 224 }));
+
+    barsKnob.setBounds (636, 330, 100, 98);
+    gridKnob.setBounds (746, 330, 100, 98);
+    transposeKnob.setBounds (856, 330, 100, 98);
 
     seedButton.setBounds (seedButtonBounds());
-    mainRow.setBounds (18, 306, 544, 60);
-    sourceBpmEditor.setBounds (juce::roundToInt (sourceBpmX()), 21, 62, 19);
-    renderFolderButton.setBounds (VortexGhostButton::layoutBounds ({ 636, 595, 100, 20 }));
+    mainRow.setBounds (20, 332, 596, 64);
+    sourceBpmEditor.setBounds (juce::roundToInt (sourceBpmX()), 23, 62, 19);
 
     // Grid header: segmented mode switch on the left, pager on the right.
-    variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 25, 377, 110, 20 }));
-    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 139, 377, 72, 20 }));
-    chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 462, 377, 44, 20 }));
-    chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 514, 377, 44, 20 }));
+    variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 27, 409, 120, 22 }));
+    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 151, 409, 80, 22 }));
+    chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 508, 409, 48, 22 }));
+    chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 564, 409, 48, 22 }));
 
     // Tiles keep a 4px paint margin for hover lifts, halos and swap flashes.
-    // Visual cells are 172 x 82 with a 10px column gutter and a 10px row
+    // Visual cells are 188 x 91 with a 12px column gutter and a 12px row
     // gutter, giving the grid room to breathe above the footer.
     constexpr int tilePad = 4;
-    constexpr int tileW = 172;
-    constexpr int tileH = 82;
-    constexpr int tileGapX = 10;
-    constexpr int tileGapY = 10;
+    constexpr int tileW = 188;
+    constexpr int tileH = 91;
+    constexpr int tileGapX = 12;
+    constexpr int tileGapY = 12;
 
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
         const int col = static_cast<int> (i % 3);
         const int row = static_cast<int> (i / 3);
-        variationTiles[i]->setBounds (22 - tilePad + col * (tileW + tileGapX),
-                                      408 - tilePad + row * (tileH + tileGapY),
+        variationTiles[i]->setBounds (24 - tilePad + col * (tileW + tileGapX),
+                                      444 - tilePad + row * (tileH + tileGapY),
                                       tileW + tilePad * 2, tileH + tilePad * 2);
     }
 
@@ -1465,8 +1736,8 @@ void VortexAudioProcessorEditor::resized()
     {
         const int col = static_cast<int> (i % 3);
         const int row = static_cast<int> (i / 3);
-        const juce::Rectangle<int> cell (22 - tilePad + col * (tileW + tileGapX),
-                                         408 - tilePad + row * (tileH + tileGapY),
+        const juce::Rectangle<int> cell (24 - tilePad + col * (tileW + tileGapX),
+                                         444 - tilePad + row * (tileH + tileGapY),
                                          tileW + tilePad * 2, tileH + tilePad * 2);
         chopTiles[i]->setHomeBounds (cell);
     }
@@ -1861,19 +2132,23 @@ void VortexAudioProcessorEditor::applyStateToUi()
     if (statusKey != lastStatusKey)
     {
         lastStatusKey = statusKey;
-        repaint (0, 0, getWidth(), 48);
-        repaint (22, 64, 536, 236);
+        chromeTextT = 0.0f;
+        repaint (0, 0, getWidth(), 52);
+        repaint (24, 70, 588, 256);
+        repaint (636, 302, 320, 28);
     }
 
     if (lastChopUiRevision != chopUiRevision)
     {
         lastChopUiRevision = chopUiRevision;
-        repaint (22, 374, 536, 216);
+        chromeTextT = 0.0f;
+        repaint (24, 406, 588, 236);
     }
 
     if (state != currentState)
     {
         currentState = state;
+        chromeTextT = 0.0f;
         repaint();
     }
 }
@@ -1901,6 +2176,8 @@ void VortexAudioProcessorEditor::updateControls()
 //==============================================================================
 void VortexAudioProcessorEditor::timerCallback()
 {
+    const float dt = onyx::tickSeconds (lastLedTickMs);
+
     reapRetiredJobs();
     reapRetiredChopsJobs();
     reapRetiredPreviews();
@@ -1916,7 +2193,7 @@ void VortexAudioProcessorEditor::timerCallback()
         {
             lastTopBarBpmTenths = bpmTenths;
             lastTopBarWaveRevision = waveRevision;
-            repaint (0, 0, getWidth(), 48);
+            repaint (0, 0, getWidth(), 52);
         }
     }
 
@@ -1925,6 +2202,53 @@ void VortexAudioProcessorEditor::timerCallback()
     // otherwise skip it so an idle tick is nearly free.
     const auto state = viewState();
     const bool busy = job != nullptr || chopsRendering;
+
+    // Smooth status LED halo, busy pulse and chrome text transitions.
+    {
+        float glowTarget = 0.0f;
+
+        if (! busy)
+        {
+            if (statusWarning)
+                glowTarget = 1.0f;
+            else if (state == ViewState::Ready)
+                glowTarget = 1.0f;
+            else if (state == ViewState::Analysed && previewOn)
+                glowTarget = 1.0f;
+        }
+
+        const float oldGlow = ledGlowT;
+        const float oldText = chromeTextT;
+        const float oldPhase = ledPhase;
+
+        onyx::easeTowards (ledGlowT, glowTarget, dt, 0.09f);
+
+        if (busy)
+        {
+            ledPhase += dt * juce::MathConstants<float>::twoPi / 1.1f;
+
+            if (ledPhase > juce::MathConstants<float>::twoPi)
+                ledPhase -= juce::MathConstants<float>::twoPi;
+        }
+        else
+        {
+            ledPhase = 0.0f;
+        }
+
+        if (chromeTextT < 1.0f)
+            onyx::easeTowards (chromeTextT, 1.0f, dt, 0.085f);
+
+        if (ledGlowT != oldGlow || ledPhase != oldPhase)
+            repaint (0, 0, getWidth(), 52);
+
+        if (chromeTextT != oldText)
+        {
+            repaint (0, 0, getWidth(), 52);
+            repaint (24, 70, 588, 256);
+            repaint (636, 302, 320, 28);
+            repaint (24, 406, 588, 236);
+        }
+    }
 
     const std::uint64_t uiSig = static_cast<std::uint64_t> (static_cast<int> (state) & 0xF)
                               | (busy ? std::uint64_t { 1 } << 4 : std::uint64_t { 0 })
@@ -1951,22 +2275,13 @@ void VortexAudioProcessorEditor::timerCallback()
         if (percent != heroPercent)
         {
             heroPercent = percent;
-            repaint (578, 286, 300, 18);
+            repaint (636, 304, 320, 24);
         }
     }
     else if (heroPercent != -1)
     {
         heroPercent = -1;
-        repaint (578, 286, 300, 18);
-    }
-
-    if (job != nullptr || chopsRendering)
-    {
-        // LED pulse + progress caption while the engine works. The 30 Hz top
-        // strip repaint is throttled to every other tick: the pulse period is
-        // over a second, so 15 Hz is visually identical and halves the paint.
-        if (((++timerTick) & 1) == 0)
-            repaint (0, 0, getWidth(), 48);
+        repaint (636, 304, 320, 24);
     }
 
     if (job == nullptr && rendered.ok && std::abs (effectiveTargetBpm() - rendered.plan.targetBpm) > 0.01)
@@ -2416,8 +2731,8 @@ void VortexAudioProcessorEditor::setStatus (const juce::String& text, bool isWar
     juce::AccessibilityHandler::postAnnouncement (line, isWarning
         ? juce::AccessibilityHandler::AnnouncementPriority::high
         : juce::AccessibilityHandler::AnnouncementPriority::medium);
-    repaint (0, 0, getWidth(), 48);
-    repaint (22, 64, 536, 236);
+    repaint (0, 0, getWidth(), 52);
+    repaint (24, 70, 588, 256);
 }
 
 void VortexAudioProcessorEditor::togglePreview()
@@ -3218,8 +3533,8 @@ void VortexAudioProcessorEditor::updatePreviewVisuals()
     if (! previewOn)
         updatePlayheads (-1.0f);
 
-    repaint (0, 0, getWidth(), 48);
-    repaint (22, 64, 536, 236);
+    repaint (0, 0, getWidth(), 52);
+    repaint (24, 70, 588, 256);
 }
 
 void VortexAudioProcessorEditor::updatePlayheads (float phase)
@@ -3631,12 +3946,15 @@ void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
         label << juce::String (total) << " chops";
 
     const auto font = onyx::uiFont (9.0f, true, 0.12f);
-    constexpr float maxWidth = 232.0f;
+    constexpr float maxWidth = 256.0f;
     label = onyx::ellipsize (font, label.toUpperCase(), maxWidth);
+    const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
+    const float textAlpha = 0.35f + 0.65f * textIn;
+    const float textShift = (1.0f - textIn) * 2.0f;
 
-    g.setColour (onyx::faint);
+    g.setColour (onyx::faint.withMultipliedAlpha (textAlpha));
     g.setFont (font);
-    g.drawText (label, juce::Rectangle<float> (224.0f, 376.0f, maxWidth, 22.0f),
+    g.drawText (label, juce::Rectangle<float> (240.0f, 408.0f + textShift, maxWidth, 24.0f),
                 juce::Justification::centredRight, false);
 }
 
