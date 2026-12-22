@@ -300,6 +300,29 @@ EngineResult OfflineEngine::run (const EngineRequest& request,
 
     result.renderMs = elapsedMs (renderStart);
 
+    if (request.generateIntelligentArrangements)
+    {
+        if (cancel != nullptr && cancel->load())
+        {
+            result.ok = false;
+            result.error = "cancelled";
+            return result;
+        }
+
+        report (progress, EngineStage::Rendering, 0.96f, "building intelligent arrangements");
+        std::string arrangementError;
+
+        if (! arrangement::generateIntelligentArrangements (result.plan, result.analysis.sliceFeatures,
+                                                             request.arrangementRequest, result.arrangements,
+                                                             &arrangementError, cancel))
+        {
+            result.ok = false;
+            result.error = arrangementError.empty() ? "intelligent arrangement planning failed" : arrangementError;
+            report (progress, EngineStage::Failed, 0.0f, result.error);
+            return result;
+        }
+    }
+
     if (cancel != nullptr && cancel->load())
     {
         result.ok = false;

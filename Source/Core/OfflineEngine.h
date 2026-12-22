@@ -2,6 +2,7 @@
 
 #include "Core/Analysis/AudioAnalyzer.h"
 #include "Core/Arrangement.h"
+#include "Core/ArrangementEngine.h"
 #include "Core/AudioClip.h"
 #include "Core/Stretcher.h"
 #include "Core/TimeMap.h"
@@ -40,6 +41,10 @@ struct EngineRequest
     /** Empty generates every style; otherwise only the requested styles. */
     std::vector<arrangement::VariationStyle> variationStyles;
     std::uint32_t variationSeed = 1;
+
+    /** Intelligent structural plans generated from the same analysis features. */
+    arrangement::ArrangementRequest arrangementRequest;
+    bool generateIntelligentArrangements = true;
 
     int maxInputSeconds = 120;   // matches the decoder's 2-minute guard rail
     int maxChannels = 2;
@@ -80,6 +85,9 @@ struct EngineResult
 
     /** Deterministic variations of `loopAudio` on the same slice grid. */
     std::vector<arrangement::LoopVariation> variations;
+
+    /** Feature-aware event maps; audio rendering is handled by the next DSP stage. */
+    std::vector<arrangement::IntelligentArrangement> arrangements;
 
     std::vector<std::string> warnings;
 

@@ -5,6 +5,7 @@
 
 #include "Core/Analysis/AudioAnalyzer.h"
 #include "Core/Arrangement.h"
+#include "Core/ArrangementEngine.h"
 #include "Core/AudioClip.h"
 #include "Core/Chops.h"
 #include "Core/Dsp/Fft.h"
@@ -1163,6 +1164,10 @@ void testEngine()
         check (result.decodeMs >= 0.0 && result.renderMs >= 0.0, "timings are filled in");
         check (! stages.empty() && stages.back() == "done", "progress reports the done stage");
         check (result.variations.size() == 6, "engine builds all six variations by default");
+        check (result.arrangements.size() == 4, "engine builds four intelligent arrangement plans by default");
+        check (result.arrangements.size() == 4 && result.arrangements[0].events.size()
+                   == static_cast<size_t> (result.arrangements[0].bars * result.plan.slicesPerBar),
+               "engine arrangement plans cover every destination grid slot");
 
         bool variationShapes = result.variations.size() == 6;
 
@@ -1921,6 +1926,142 @@ void testArrangement()
 //==============================================================================
 // Phase 2: every style x bars x grid keeps the exact loop length
 //==============================================================================
+
+void testIntelligentArrangementEngine()
+{
+    section ("Intelligent Arrangement Engine");
+
+    using namespace vortex;
+
+    loop::LoopSettings settings;
+    settings.bars = 4;
+    settings.slicesPerBar = 8;
+    settings.targetBpm = 120.0;
+    settings.quantizeSlices = false;
+
+    const auto source = makeSliceTones (48000.0, 32, 6000);
+    const auto plan = loop::makeLoopPlan (source, 120.0, settings);
+    check (plan.valid, "intelligent arrangement fixture plan is valid", plan.error);
+
+    std::vector<analysis::SliceFeatures> features (32);
+    for (size_t i = 0; i < features.size(); ++i)
+    {
+        auto& feature = features[i];
+        feature.valid = true;
+        feature.rmsDb = -38.0 + static_cast<double> ((i * 7) % 13) * 2.2;
+        feature.transientStrength = static_cast<float> ((i * 5) % 10) / 10.0f;
+    }
+
+    arrangement::ArrangementRequest request;
+    request.bars = 8;
+    request.creativity = 0.9f;
+    request.fidelity = 0.2f;
+    request.seed = 12345;
+
+    std::vector<arrangement::IntelligentArrangement> generated;
+    std::string error;
+    const auto ok = arrangement::generateIntelligentArrangements (plan, features, request, generated, &error);
+    check (ok, "four feature-aware arrangement plans generate", error);
+    check (generated.size() == 4, "planner returns Faithful Flow, Energy Arc, Broken Groove and Breakdown Return");
+
+    if (! ok || generated.size() != 4)
+        return;
+
+    bool dimensions = true;
+    bool coordinates = true;
+    bool sourceBounds = true;
+    bool downbeats = true;
+    bool metrics = true;
+
+    for (const auto& arrangement : generated)
+    {
+        dimensions = dimensions && arrangement.bars == request.bars
+                     && arrangement.events.size() == static_cast<size_t> (request.bars * plan.slicesPerBar);
+        for (size_t i = 0; i < arrangement.events.size(); ++i)
+        {
+            const auto& event = arrangement.events[i];
+            const auto expectedBar = static_cast<int> (i / static_cast<size_t> (plan.slicesPerBar));
+            const auto expectedSlot = static_cast<int> (i % static_cast<size_t> (plan.slicesPerBar));
+            coordinates = coordinates && event.destinationBar == expectedBar && event.destinationSlice == expectedSlot;
+            sourceBounds = sourceBounds && (event.rest ? event.sourceSlice == -1
+                                                       : event.sourceSlice >= 0 && event.sourceSlice < plan.sliceCount);
+            if ((arrangement.kind == arrangement::ArrangementKind::BrokenGroove
+                 || arrangement.kind == arrangement::ArrangementKind::BreakdownReturn)
+                && expectedSlot == 0)
+                downbeats = downbeats && ! event.rest;
+        }
+        metrics = metrics && std::abs (arrangement.fidelityScore + arrangement.structuralChange - 1.0) < 1.0e-12;
+    }
+
+    check (dimensions, "all arrangements have the requested bar count and exact grid size");
+    check (coordinates, "destination event coordinates are complete and ordered");
+    check (sourceBounds, "all source references are valid and rests use sourceSlice -1");
+    check (downbeats, "Broken Groove and Breakdown Return preserve every downbeat");
+    check (metrics, "fidelity and structural-change metrics are complementary");
+
+    check (generated[0].structuralChange == 0.0 && generated[0].fidelityScore == 1.0,
+           "Faithful Flow preserves the original slice order");
+    check (generated[1].structuralChange > 0.0,
+           "Energy Arc changes source-bar selection using the feature energy contour");
+    check (generated[2].structuralChange > 0.0,
+           "Broken Groove introduces offbeat-only structural edits");
+    check (generated[3].structuralChange > 0.0,
+           "Breakdown Return introduces explicit rests");
+
+    std::vector<arrangement::IntelligentArrangement> repeated;
+    check (arrangement::generateIntelligentArrangements (plan, features, request, repeated, &error),
+           "same-seed arrangement generation succeeds", error);
+    bool deterministic = repeated.size() == generated.size();
+    for (size_t i = 0; deterministic && i < generated.size(); ++i)
+    {
+        deterministic = repeated[i].seed == generated[i].seed
+                        && repeated[i].events.size() == generated[i].events.size();
+        for (size_t j = 0; deterministic && j < generated[i].events.size(); ++j)
+        {
+            const auto& a = repeated[i].events[j];
+            const auto& b = generated[i].events[j];
+            deterministic = a.sourceSlice == b.sourceSlice && a.destinationBar == b.destinationBar
+                            && a.destinationSlice == b.destinationSlice && a.rest == b.rest;
+        }
+    }
+    check (deterministic, "identical request and seed produce byte-stable event maps");
+
+    auto otherSeed = request;
+    otherSeed.seed += 1;
+    std::vector<arrangement::IntelligentArrangement> reseeded;
+    check (arrangement::generateIntelligentArrangements (plan, features, otherSeed, reseeded, &error),
+           "different-seed generation succeeds", error);
+    bool seedChangesPattern = reseeded.size() == generated.size();
+    bool anyPatternDifference = false;
+    for (size_t i = 0; seedChangesPattern && i < generated.size(); ++i)
+        for (size_t j = 0; j < generated[i].events.size(); ++j)
+            anyPatternDifference = anyPatternDifference
+                || reseeded[i].events[j].sourceSlice != generated[i].events[j].sourceSlice
+                || reseeded[i].events[j].rest != generated[i].events[j].rest;
+    check (seedChangesPattern && anyPatternDifference, "changing the seed can produce a different structural plan");
+
+    std::vector<arrangement::IntelligentArrangement> noFeatures;
+    check (arrangement::generateIntelligentArrangements (plan, {}, request, noFeatures, &error)
+               && noFeatures.size() == 4,
+           "planner remains deterministic and usable when analysis features are unavailable", error);
+
+    auto invalid = request;
+    invalid.creativity = 1.5f;
+    check (! arrangement::generateIntelligentArrangements (plan, features, invalid, repeated, &error)
+               && repeated.empty(),
+           "invalid creativity is rejected without partial output", error);
+
+    invalid = request;
+    invalid.bars = 65;
+    check (! arrangement::generateIntelligentArrangements (plan, features, invalid, repeated, &error)
+               && repeated.empty(),
+           "arrangement length is bounded to 64 bars", error);
+
+    std::atomic<bool> cancel { true };
+    check (! arrangement::generateIntelligentArrangements (plan, features, request, repeated, &error, &cancel)
+               && repeated.empty() && error == "cancelled",
+           "cancellation is observed before planning");
+}
 
 void testArrangementDimensions()
 {
@@ -2846,6 +2987,7 @@ int main()
     testEngine();
     testArrangementMath();
     testArrangement();
+    testIntelligentArrangementEngine();
     testArrangementDimensions();
     testChops();
     testEdgeCasesAndGolden();
