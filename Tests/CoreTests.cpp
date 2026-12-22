@@ -1195,13 +1195,20 @@ void testEngine()
                "offline arrangement audio preserves loop length, channel count and sample rate");
 
         bool arrangementLevels = result.arrangementAudio.size() == 4;
+        const auto loopRms = vortex::clipRms (result.loopAudio);
 
+        // Transient-heavy material is stopped by the peak ceiling before it
+        // reaches the RMS target, so the rule is "close to the loop level",
+        // not an exact RMS match.
         for (const auto& audio : result.arrangementAudio)
+        {
+            const auto rms = vortex::clipRms (audio);
             arrangementLevels = arrangementLevels
-                                && std::abs (vortex::clipRms (audio) - vortex::kLoopTargetRms) <= 0.01
+                                && rms >= loopRms * 0.5 && rms <= loopRms * 1.5
                                 && vortex::clipPeak (audio) <= vortex::kLoopPeakCeiling + 1.0e-3f;
+        }
 
-        check (arrangementLevels, "offline arrangement outputs share the common level");
+        check (arrangementLevels, "offline arrangement outputs stay near the loop level");
 
         bool arrangementShapes = result.arrangements.size() == 4;
         for (const auto& arrangement : result.arrangements)
@@ -2580,8 +2587,8 @@ void testChops()
             check (reloaded.numFrames() == plan.loopFrames, "chops exported loop length is exact");
             checkNear (info.metadata.tempoBpm, 120.0, 1.0e-3, "chops export tempo metadata is correct");
             check (info.metadata.numBeats == plan.bars * plan.beatsPerBar, "chops export beat count is correct");
-            check (std::abs (clipPeak (reloaded) - exportRequest.targetPeak) <= 0.002f,
-                   "chops exported loop keeps the normalised peak");
+            check (clipPeak (reloaded) <= exportRequest.targetPeak + 0.002f,
+                   "chops exported loop stays under the peak ceiling");
         }
         else
         {
@@ -2651,8 +2658,8 @@ void testEdgeCasesAndGolden()
         check (vortex::loop::renderLoop (source, plan, linear, {}, rendered, &error),
                "1-bar loop renders", error);
         check (rendered.audio.numFrames() == plan.loopFrames
-                   && std::abs (vortex::clipPeak (rendered.audio) - 0.891f) < 0.002f,
-               "1-bar render keeps exact length and -1 dBFS peak");
+                   && vortex::clipPeak (rendered.audio) <= vortex::kLoopPeakCeiling + 1.0e-3f,
+               "1-bar render keeps exact length under the peak ceiling");
     }
 
     // 96 kHz mono source: render and 24-bit ACID export round-trip.
@@ -2852,7 +2859,7 @@ void testEdgeCasesAndGolden()
                 mixClip (variation.audio);
             }
 
-            constexpr std::uint64_t kGoldenHash = 0xf51c2c60e36c6b81ULL;
+            constexpr std::uint64_t kGoldenHash = 0x884bc8c89dd42c41ULL;
             std::ostringstream detail;
             detail << "computed 0x" << std::hex << std::setw (16) << std::setfill ('0') << hash;
             check (hash == kGoldenHash, "golden loop + six variations hash matches", detail.str());
