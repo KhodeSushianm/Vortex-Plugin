@@ -56,6 +56,11 @@ void notifyAccessibleTitleChanged (juce::Component& component)
         handler->notifyAccessibilityEvent (juce::AccessibilityEvent::titleChanged);
 }
 
+bool showsFocusRing (juce::Component::FocusChangeType cause) noexcept
+{
+    return cause != juce::Component::FocusChangeType::focusChangedByMouseClick;
+}
+
 }
 
 //==============================================================================
@@ -209,8 +214,19 @@ std::unique_ptr<juce::AccessibilityHandler> VortexIconButton::createAccessibilit
                              [this] { triggerClick(); });
 }
 
-void VortexIconButton::focusGained (juce::Component::FocusChangeType cause) { juce::Button::focusGained (cause); repaint(); }
-void VortexIconButton::focusLost (juce::Component::FocusChangeType cause) { juce::Button::focusLost (cause); repaint(); }
+void VortexIconButton::focusGained (juce::Component::FocusChangeType cause)
+{
+    juce::Button::focusGained (cause);
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexIconButton::focusLost (juce::Component::FocusChangeType cause)
+{
+    juce::Button::focusLost (cause);
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 
@@ -316,7 +332,7 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     if (fade)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawEllipse (circle.expanded (2.25f), 2.0f);
@@ -434,8 +450,19 @@ std::unique_ptr<juce::AccessibilityHandler> VortexGhostButton::createAccessibili
     return makePressHandler (*this, juce::AccessibilityRole::button, [this] { triggerClick(); });
 }
 
-void VortexGhostButton::focusGained (juce::Component::FocusChangeType cause) { juce::Button::focusGained (cause); repaint(); }
-void VortexGhostButton::focusLost (juce::Component::FocusChangeType cause) { juce::Button::focusLost (cause); repaint(); }
+void VortexGhostButton::focusGained (juce::Component::FocusChangeType cause)
+{
+    juce::Button::focusGained (cause);
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexGhostButton::focusLost (juce::Component::FocusChangeType cause)
+{
+    juce::Button::focusLost (cause);
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 
@@ -491,7 +518,7 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
     if (fade)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawRoundedRectangle (layout.reduced (1.5f), std::max (2.0f, (pill ? layout.getHeight() * 0.5f : 8.0f) - 1.5f), 2.0f);
@@ -603,8 +630,17 @@ std::unique_ptr<juce::AccessibilityHandler> VortexInputButton::createAccessibili
     return makePressHandler (*this, juce::AccessibilityRole::button, [this] { if (onClick != nullptr) onClick(); });
 }
 
-void VortexInputButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
-void VortexInputButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
+void VortexInputButton::focusGained (juce::Component::FocusChangeType cause)
+{
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexInputButton::focusLost (juce::Component::FocusChangeType)
+{
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 void VortexInputButton::paint (juce::Graphics& g)
@@ -665,7 +701,7 @@ void VortexInputButton::paint (juce::Graphics& g)
                 juce::Rectangle<float> (body.getX() + 27.0f, body.getY(), body.getWidth() - 31.0f, body.getHeight()),
                 juce::Justification::centredLeft, false);
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawRoundedRectangle (layout.reduced (1.5f), std::max (2.0f, layout.getHeight() * 0.5f - 1.5f), 2.0f);
@@ -957,8 +993,17 @@ std::unique_ptr<juce::AccessibilityHandler> VortexKnob::createAccessibilityHandl
                                                          juce::AccessibilityActions(), std::move (interfaces));
 }
 
-void VortexKnob::focusGained (juce::Component::FocusChangeType) { repaint(); }
-void VortexKnob::focusLost (juce::Component::FocusChangeType) { repaint(); }
+void VortexKnob::focusGained (juce::Component::FocusChangeType cause)
+{
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexKnob::focusLost (juce::Component::FocusChangeType)
+{
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 void VortexKnob::paint (juce::Graphics& g)
@@ -971,12 +1016,6 @@ void VortexKnob::paint (juce::Graphics& g)
 
     if (fade)
         g.beginTransparencyLayer (0.45f);
-
-    if (hover > 0.001f)
-    {
-        g.setColour (juce::Colours::white.withAlpha (0.018f * hover));
-        g.fillRoundedRectangle (bounds.reduced (2.0f), 12.0f);
-    }
 
     // Label.
     g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.55f + 0.45f * hover));
@@ -1210,7 +1249,7 @@ void VortexKnob::paint (juce::Graphics& g)
     if (fade)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 12.0f, 2.0f);
@@ -1402,8 +1441,17 @@ std::unique_ptr<juce::AccessibilityHandler> VortexHeroButton::createAccessibilit
     });
 }
 
-void VortexHeroButton::focusGained (juce::Component::FocusChangeType) { repaint(); }
-void VortexHeroButton::focusLost (juce::Component::FocusChangeType) { repaint(); }
+void VortexHeroButton::focusGained (juce::Component::FocusChangeType cause)
+{
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexHeroButton::focusLost (juce::Component::FocusChangeType)
+{
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 void VortexHeroButton::paint (juce::Graphics& g)
@@ -1597,7 +1645,7 @@ void VortexHeroButton::paint (juce::Graphics& g)
     if (disabled)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         const float focusRadius = ringRadius + 3.25f;
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
@@ -1989,8 +2037,17 @@ std::unique_ptr<juce::AccessibilityHandler> VortexMainRow::createAccessibilityHa
     });
 }
 
-void VortexMainRow::focusGained (juce::Component::FocusChangeType) { repaint(); }
-void VortexMainRow::focusLost (juce::Component::FocusChangeType) { repaint(); }
+void VortexMainRow::focusGained (juce::Component::FocusChangeType cause)
+{
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexMainRow::focusLost (juce::Component::FocusChangeType)
+{
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 void VortexMainRow::paint (juce::Graphics& g)
@@ -2124,7 +2181,7 @@ void VortexMainRow::paint (juce::Graphics& g)
     if (fade)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawRoundedRectangle (bounds.reduced (4.0f).reduced (1.5f), 12.0f, 2.0f);
@@ -2319,8 +2376,17 @@ std::unique_ptr<juce::AccessibilityHandler> VortexResultTile::createAccessibilit
     });
 }
 
-void VortexResultTile::focusGained (juce::Component::FocusChangeType) { repaint(); }
-void VortexResultTile::focusLost (juce::Component::FocusChangeType) { repaint(); }
+void VortexResultTile::focusGained (juce::Component::FocusChangeType cause)
+{
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexResultTile::focusLost (juce::Component::FocusChangeType)
+{
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 
 void VortexResultTile::paint (juce::Graphics& g)
@@ -2415,7 +2481,7 @@ void VortexResultTile::paint (juce::Graphics& g)
     if (fade)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawRoundedRectangle (bounds.reduced (4.0f).reduced (1.5f), 12.0f, 2.0f);
@@ -2605,6 +2671,7 @@ void VortexChopTile::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isLeftButtonDown() && e.getNumberOfClicks() == 1)
     {
         grabKeyboardFocus();
+        keyboardFocusVisible = false;
         pressed = true;
         dragging = false;
         startAnimating();
@@ -2696,8 +2763,17 @@ std::unique_ptr<juce::AccessibilityHandler> VortexChopTile::createAccessibilityH
     });
 }
 
-void VortexChopTile::focusGained (juce::Component::FocusChangeType) { repaint(); }
-void VortexChopTile::focusLost (juce::Component::FocusChangeType) { repaint(); }
+void VortexChopTile::focusGained (juce::Component::FocusChangeType cause)
+{
+    keyboardFocusVisible = showsFocusRing (cause);
+    repaint();
+}
+
+void VortexChopTile::focusLost (juce::Component::FocusChangeType)
+{
+    keyboardFocusVisible = false;
+    repaint();
+}
 
 void VortexChopTile::paint (juce::Graphics& g)
 {
@@ -2820,7 +2896,7 @@ void VortexChopTile::paint (juce::Graphics& g)
     if (fade)
         g.endTransparencyLayer();
 
-    if (hasKeyboardFocus (true))
+    if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
         g.drawRoundedRectangle (bounds.reduced (4.0f).reduced (1.5f), 12.0f, 2.0f);
