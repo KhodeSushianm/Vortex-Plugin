@@ -36,9 +36,9 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path test-output.log) {
-            Select-String -Path test-output.log -Pattern ' FAIL ' -SimpleMatch | Select-Object -First 30 | ForEach-Object {
-              Write-Host ('::error::' + ($_.Line -replace '%','%%'))
-            }
+            $hits = Select-String -Path test-output.log -Pattern 'FAIL' -SimpleMatch | Select-Object -First 30
+            if ($hits) { $hits | ForEach-Object { Write-Host ('::error::' + ($_.Line -replace '%','%%')) } }
+            else { Get-Content test-output.log -Tail 40 | ForEach-Object { Write-Host ('::error::' + ($_ -replace '%','%%')) } }
           }
 
       - name: Run baseline benchmark
