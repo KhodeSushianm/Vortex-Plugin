@@ -632,6 +632,24 @@ void testSliceFeatureExtractor()
 
     const auto empty = vortex::analysis::extractSliceFeatures (vortex::AudioClip {}, {});
     check (empty.empty(), "empty clip returns no features");
+
+    const auto analysed = vortex::analysis::analyzeClip (makeClickTrain (44100.0, 120.0, 8));
+    check (analysed.valid && ! analysed.sliceFeatures.empty(),
+           "AudioAnalyzer exposes extracted per-region features");
+    bool ordered = true;
+    for (size_t i = 1; i < analysed.sliceFeatures.size(); ++i)
+        ordered = ordered && analysed.sliceFeatures[i].startSeconds >= analysed.sliceFeatures[i - 1].endSeconds;
+    check (ordered, "integrated feature regions remain ordered and non-overlapping");
+
+    auto padded = makeSilence (44100.0, 0.2, 1);
+    const auto source = makeClickTrain (44100.0, 120.0, 4);
+    for (int64_t i = 0; i < source.numFrames(); ++i)
+        padded.getWrite (0)[i + 8820] = source.sample (0, i);
+    const auto trimmedAnalysis = vortex::analysis::analyzeClip (padded);
+    check (trimmedAnalysis.valid && ! trimmedAnalysis.sliceFeatures.empty()
+               && std::abs (trimmedAnalysis.sliceFeatures.front().startSeconds
+                            - static_cast<double> (trimmedAnalysis.contentStart) / padded.sampleRate) < 1.0e-9,
+           "feature timestamps preserve the original timeline after silence trimming");
 }
 
 void testTempo()
