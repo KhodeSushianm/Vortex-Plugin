@@ -2015,7 +2015,7 @@ void testIntelligentArrangementEngine()
     check (downbeats, "Broken Groove and Breakdown Return preserve every downbeat");
     check (metrics, "fidelity and structural-change metrics are complementary");
 
-    const auto renderedBase = makeSliceTones (48000.0, plan.sliceCount, 6000);
+    const auto renderedBase = makeSliceTones (48000.0, plan.sliceCount, 12000);
     auto audioRequest = request;
     audioRequest.bars = plan.bars;
     std::vector<arrangement::IntelligentArrangement> audioPlans;
