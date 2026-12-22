@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -1883,8 +1884,8 @@ void testArrangementDimensions()
     bool allFinite = true;
     int cells = 0;
 
-    const int barOptions[] { 2, 4, 8 };
-    const int gridOptions[] { 4, 8, 16 };
+    const int barOptions[] { 2, 4, 8, 16 };
+    const int gridOptions[] { 2, 4, 8, 16 };
 
     for (const auto bars : barOptions)
     {
@@ -1947,7 +1948,7 @@ void testArrangementDimensions()
         ++cells;
     }
 
-    check (cells == 10, "ten bar/grid cells were exercised");
+    check (cells == 17, "seventeen bar/grid cells were exercised");
     check (allValid, "every bar/grid cell renders");
     check (allSix, "all six styles are produced for every bar/grid cell");
     check (allLengths, "every style x bars x grid keeps exactly loopFrames");
@@ -2291,6 +2292,276 @@ void testChops()
     }
 }
 
+void testEdgeCasesAndGolden()
+{
+    section ("Edge cases and golden render");
+
+    constexpr double sr = 48000.0;
+
+    // 1-bar loop and 16-bar/fine-grid plans keep exact lengths and grids.
+    {
+        const auto source = makeSine (sr, 8.0, 330.0, 0.4f, 2);
+        vortex::loop::LoopSettings oneBar;
+        oneBar.bars = 1;
+        oneBar.slicesPerBar = 16;
+        oneBar.targetBpm = 120.0;
+        oneBar.quantizeSlices = false;
+
+        const auto plan = vortex::loop::makeLoopPlan (source, 120.0, oneBar);
+        check (plan.valid, "1-bar plan is valid", plan.error);
+        check (plan.loopFrames == 96000, "1-bar loop at 120 BPM / 48 kHz is 96000 frames");
+        check (plan.sliceCount == 16 && plan.sliceMarkers.size() == 17, "1-bar 16-grid has 16 slices");
+        check (plan.sliceMarkers.front() == 0 && plan.sliceMarkers.back() == plan.loopFrames,
+               "1-bar grid markers span the exact loop");
+
+        vortex::loop::LoopSettings sixteenBars;
+        sixteenBars.bars = 16;
+        sixteenBars.slicesPerBar = 16;
+        sixteenBars.targetBpm = 120.0;
+        sixteenBars.quantizeSlices = false;
+        const auto bigPlan = vortex::loop::makeLoopPlan (source, 120.0, sixteenBars);
+        check (bigPlan.valid, "16-bar 16-grid plan is valid", bigPlan.error);
+        check (bigPlan.loopFrames == 1536000 && bigPlan.sliceCount == 256,
+               "16 bars x 16 slices plans the full grid");
+        check (bigPlan.sliceMarkers.size() == 257 && bigPlan.sliceMarkers.back() == bigPlan.loopFrames,
+               "16-bar grid markers span the exact loop");
+
+        // Both clamp extremes are reported and still render valid plans.
+        vortex::loop::LoopSettings fast;
+        fast.bars = 1;
+        fast.slicesPerBar = 8;
+        fast.targetBpm = 300.0;
+        fast.quantizeSlices = false;
+        const auto clampedLow = vortex::loop::makeLoopPlan (source, 120.0, fast);
+        check (clampedLow.valid && std::abs (clampedLow.timeRatio - fast.minTimeRatio) < 1.0e-9
+                   && ! clampedLow.warnings.empty(),
+               "extreme speed-up clamps to minTimeRatio with a warning");
+
+        vortex::loop::LoopSettings slow;
+        slow.bars = 1;
+        slow.slicesPerBar = 8;
+        slow.targetBpm = 20.0;
+        slow.quantizeSlices = false;
+        const auto clampedHigh = vortex::loop::makeLoopPlan (source, 120.0, slow);
+        check (clampedHigh.valid && std::abs (clampedHigh.timeRatio - slow.maxTimeRatio) < 1.0e-9
+                   && ! clampedHigh.warnings.empty(),
+               "extreme slow-down clamps to maxTimeRatio with a warning");
+
+        vortex::LinearResampleStretcher linear;
+        vortex::loop::RenderedLoop rendered;
+        std::string error;
+        check (vortex::loop::renderLoop (source, plan, linear, {}, rendered, &error),
+               "1-bar loop renders", error);
+        check (rendered.audio.numFrames() == plan.loopFrames
+                   && std::abs (vortex::clipPeak (rendered.audio) - 0.891f) < 0.002f,
+               "1-bar render keeps exact length and -1 dBFS peak");
+    }
+
+    // 96 kHz mono source: render and 24-bit ACID export round-trip.
+    {
+        const auto mono96 = makeSine (96000.0, 2.0, 440.0, 0.6f, 1);
+        vortex::loop::LoopSettings settings;
+        settings.bars = 1;
+        settings.slicesPerBar = 16;
+        settings.targetBpm = 120.0;
+        settings.quantizeSlices = false;
+        const auto plan = vortex::loop::makeLoopPlan (mono96, 120.0, settings);
+        check (plan.valid && plan.loopFrames == 192000, "96 kHz mono 1-bar plan is exact", plan.error);
+
+        vortex::LinearResampleStretcher linear;
+        vortex::loop::RenderedLoop rendered;
+        std::string error;
+        check (vortex::loop::renderLoop (mono96, plan, linear, {}, rendered, &error),
+               "96 kHz mono loop renders", error);
+        check (rendered.audio.numChannels() == 1 && rendered.audio.numFrames() == plan.loopFrames,
+               "96 kHz mono render keeps channel count and length");
+
+        const auto dir = tempDir() / "hardening_export";
+        std::filesystem::remove_all (dir);
+        vortex::analysis::KeyResult key;
+        key.valid = true;
+        key.root = 9;
+        key.minor = false;
+        key.confidence = 0.9;
+        vortex::io::ExportSettings exportSettings;
+        exportSettings.directory = dir.string();
+        exportSettings.baseName = "96k Mono";
+        exportSettings.writeSlices = false;
+        vortex::io::ExportResult exported;
+        error.clear();
+        check (vortex::io::exportLoop (rendered.audio, plan, key, exportSettings, exported, &error),
+               "96 kHz mono loop exports", error);
+
+        vortex::AudioClip reloaded;
+        vortex::io::WavInfo info;
+        error.clear();
+        if (vortex::io::readWavFile (exported.loopPath, reloaded, &info, &error))
+        {
+            check (info.bitsPerSample == 24 && info.sampleRate == 96000 && info.numChannels == 1,
+                   "96 kHz mono export keeps 24-bit, rate and mono layout");
+            check (info.hasAcidChunk && info.metadata.numBeats == 4,
+                   "96 kHz mono export carries ACID metadata");
+            check (reloaded.numFrames() == plan.loopFrames, "96 kHz mono export has exact loop length");
+        }
+        else
+        {
+            check (false, "96 kHz mono export reads back", error);
+        }
+
+        // Chops cancellation inside a pitch-stretch boundary.
+        struct FlagStretcher final : vortex::IStretcher
+        {
+            vortex::LinearResampleStretcher inner;
+            std::atomic<bool>* flag = nullptr;
+
+            bool stretch (const vortex::AudioClip& input, const vortex::StretchSettings& settingsToUse,
+                          vortex::AudioClip& output, std::string* errorOut,
+                          const std::atomic<bool>* cancel) override
+            {
+                const bool ok = inner.stretch (input, settingsToUse, output, errorOut, cancel);
+
+                if (flag != nullptr)
+                    flag->store (true);
+
+                return ok;
+            }
+        };
+
+        auto edits = vortex::chops::defaultChops (plan);
+        edits[0].pitchSemitones = 5;
+        vortex::chops::ChopsRequest chopsRequest;
+        chopsRequest.edits = edits;
+        std::atomic<bool> chopCancel { false };
+        FlagStretcher flagStretcher;
+        flagStretcher.flag = &chopCancel;
+        vortex::AudioClip cancelledChops;
+        error.clear();
+        check (! vortex::chops::renderChops (rendered.audio, plan, chopsRequest, flagStretcher,
+                                             cancelledChops, &error, &chopCancel)
+                   && error == "cancelled" && cancelledChops.isEmpty(),
+               "chops cancellation after pitch stretch returns no partial loop");
+
+        vortex::arrangement::VariationRequest varRequest;
+        vortex::analysis::KeyResult varKey;
+        varKey.valid = true;
+        varKey.root = 9;
+        varKey.minor = true;
+        varKey.confidence = 0.9;
+        std::vector<vortex::arrangement::LoopVariation> variations;
+        std::atomic<bool> variationCancel { true };
+        error.clear();
+        check (! vortex::arrangement::generateVariations (rendered.audio, plan, varKey, varRequest,
+                                                          variations, &error, &variationCancel)
+                   && error == "cancelled" && variations.empty(),
+               "variation generation honours pre-cancellation");
+    }
+
+    // Cancellation at analysis/planning stage boundaries in the offline engine.
+    {
+        InMemoryDecoder decoder;
+        decoder.clip = makeClickTrain (44100.0, 96.0, 8);
+        vortex::LinearResampleStretcher linear;
+        vortex::engine::OfflineEngine engine (decoder, linear);
+        vortex::engine::EngineRequest request;
+        request.inputPath = "fixture.wav";
+        request.loopSettings.bars = 2;
+        request.loopSettings.slicesPerBar = 4;
+        request.loopSettings.targetBpm = 120.0;
+
+        for (const auto boundary : { vortex::engine::EngineStage::Decoding,
+                                     vortex::engine::EngineStage::Analysing,
+                                     vortex::engine::EngineStage::Planning })
+        {
+            std::atomic<bool> cancelAtBoundary { false };
+            const auto result = engine.run (request, [&] (vortex::engine::EngineStage stage, float, const std::string&)
+            {
+                if (stage == boundary)
+                    cancelAtBoundary.store (true);
+            }, &cancelAtBoundary);
+            check (! result.ok && result.error == "cancelled",
+                   std::string ("cancellation at ") + vortex::engine::toString (boundary) + " boundary stops before output");
+        }
+    }
+
+    // Golden render hash: catches unintended DSP changes in the loop or variations.
+    {
+        const auto source = makeSine (48000.0, 8.0, 330.0, 0.4f, 2);
+        vortex::loop::LoopSettings settings;
+        settings.bars = 4;
+        settings.slicesPerBar = 8;
+        settings.targetBpm = 120.0;
+        settings.quantizeSlices = false;
+        const auto plan = vortex::loop::makeLoopPlan (source, 120.0, settings);
+        vortex::LinearResampleStretcher linear;
+        vortex::loop::RenderedLoop rendered;
+        std::string error;
+        const bool renderedOk = plan.valid && vortex::loop::renderLoop (source, plan, linear, {}, rendered, &error);
+
+        vortex::analysis::KeyResult key;
+        key.valid = true;
+        key.root = 9;
+        key.minor = true;
+        key.confidence = 0.9;
+        std::vector<vortex::arrangement::LoopVariation> variations;
+        const bool variationsOk = renderedOk && vortex::arrangement::generateVariations (
+            rendered.audio, plan, key, vortex::arrangement::VariationRequest {}, variations, &error);
+
+        check (renderedOk && variationsOk && variations.size() == 6, "golden fixture renders", error);
+
+        if (renderedOk && variationsOk && variations.size() == 6)
+        {
+            std::uint64_t hash = 14695981039346656037ULL;
+            const auto mixByte = [&hash] (std::uint8_t byte)
+            {
+                hash ^= byte;
+                hash *= 1099511628211ULL;
+            };
+            const auto mixU32 = [&mixByte] (std::uint32_t value)
+            {
+                for (int i = 0; i < 4; ++i)
+                    mixByte (static_cast<std::uint8_t> ((value >> (8 * i)) & 0xFFu));
+            };
+            const auto mixU64 = [&mixU32] (std::uint64_t value)
+            {
+                mixU32 (static_cast<std::uint32_t> (value & 0xFFFFFFFFu));
+                mixU32 (static_cast<std::uint32_t> (value >> 32));
+            };
+            const auto mixClip = [&mixU32, &mixU64] (const vortex::AudioClip& clip)
+            {
+                mixU32 (static_cast<std::uint32_t> (clip.numChannels()));
+                mixU64 (static_cast<std::uint64_t> (clip.numFrames()));
+                mixU64 (std::bit_cast<std::uint64_t> (clip.sampleRate));
+
+                for (int ch = 0; ch < clip.numChannels(); ++ch)
+                    for (int64_t i = 0; i < clip.numFrames(); ++i)
+                        mixU32 (std::bit_cast<std::uint32_t> (clip.sample (ch, i)));
+            };
+
+            mixU32 (static_cast<std::uint32_t> (plan.bars));
+            mixU32 (static_cast<std::uint32_t> (plan.slicesPerBar));
+            mixU32 (static_cast<std::uint32_t> (plan.sliceCount));
+            mixU64 (static_cast<std::uint64_t> (plan.loopFrames));
+            mixU64 (std::bit_cast<std::uint64_t> (plan.timeRatio));
+            mixClip (rendered.audio);
+
+            for (const auto& variation : variations)
+            {
+                for (const auto c : variation.name)
+                    mixByte (static_cast<std::uint8_t> (c));
+
+                mixU32 (static_cast<std::uint32_t> (variation.spec.seed));
+                mixU32 (static_cast<std::uint32_t> (variation.acidRootNote + 128));
+                mixClip (variation.audio);
+            }
+
+            constexpr std::uint64_t kGoldenHash = 0xf51c2c60e36c6b81ULL;
+            std::ostringstream detail;
+            detail << "computed 0x" << std::hex << std::setw (16) << std::setfill ('0') << hash;
+            check (hash == kGoldenHash, "golden loop + six variations hash matches", detail.str());
+        }
+    }
+}
+
 void testPreviewPlayback()
 {
     section ("PreviewPlayback");
@@ -2516,6 +2787,7 @@ int main()
     testArrangement();
     testArrangementDimensions();
     testChops();
+    testEdgeCasesAndGolden();
     testPreviewPlayback();
 
     std::cout << "\n" << gChecks << " checks, " << gFailures << " failed\n";

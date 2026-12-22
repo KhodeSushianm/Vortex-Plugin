@@ -27,6 +27,23 @@ pitch-shift, repeat, mute or reset them, then render and export one final loop.
 | 3 | Obsidian 3D UI + synced preview | ✅ done |
 | 3b | Onyx 900 × 620 redesign, 6-variation grid, explicit view states | ✅ done |
 | 4 | Polish, optimise, package, release | ✅ done (v1.0.0) |
+| 5-7 | Memory/CPU/UX improvements, Chops mode, test hardening | ✅ done (v1.1.0) |
+
+## What v1.1.0 does
+
+The v1.1.0 milestone completes the improvement chain on top of the 1.0.0
+release:
+
+* **Resources and performance** — bounded imports, shared decoded source,
+  idle-timer gating, cached fonts and a leaner audio-thread preview path.
+* **UX gaps** — manual source-tempo override, configurable renders folder,
+  drag-hover cleanup, stable pause selection and tooltip polish.
+* **Chops mode** — editable per-slice tiles with drag reorder and a right-click
+  Reverse/Pitch/Repeat/Mute/Reset menu, a `RENDER CHOPS` hero, final-loop-only
+  24-bit ACID export and session-state persistence (XML v4).
+* **Test hardening and release** — expanded edge-path coverage, golden render
+  hash, cancellation checks at every stage boundary, benchmark evidence and a
+  tag-driven `v1.1.0` Windows VST3 package with SHA-256 checksum.
 
 ## What Phase 4 does
 
@@ -266,8 +283,10 @@ suites are built and executed by the existing steps.
 The package step reads the version from `CMakeLists.txt` and uploads
 `Vortex-<version>-Windows-VST3.zip` (VST3 bundle + README + CHANGELOG + LICENSE)
 with a matching `.sha256` checksum in the workflow artifact
-`Vortex-VST3-Windows`. For v1.0.0 the files are
-`Vortex-1.0.0-Windows-VST3.zip` and `Vortex-1.0.0-Windows-VST3.zip.sha256`.
+`Vortex-VST3-Windows`. For v1.0.0 the files were
+`Vortex-1.0.0-Windows-VST3.zip` and `Vortex-1.0.0-Windows-VST3.zip.sha256`; for
+v1.1.0 the same package step produces `Vortex-1.1.0-Windows-VST3.zip` and its
+`.sha256` checksum.
 Pushing a `v*` tag also runs the `release` job, which attaches both files to a
 GitHub Release with generated notes. To install, extract the zip and copy
 `Vortex.vst3` to `C:\Program Files\Common Files\VST3` (or your VST3 folder),
