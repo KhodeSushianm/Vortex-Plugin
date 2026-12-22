@@ -26,7 +26,20 @@ jobs:
         run: cmake --build build --config Release --target Vortex_VST3 VortexTests VortexBenchmark --parallel
 
       - name: Run unit tests
-        run: ctest --test-dir build -C Release --output-on-failure
+        shell: pwsh
+        run: |
+          ctest --test-dir build -C Release --output-on-failure 2>&1 | Tee-Object -FilePath test-output.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Report test failures
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path test-output.log) {
+            Select-String -Path test-output.log -Pattern ' FAIL ' -SimpleMatch | Select-Object -First 30 | ForEach-Object {
+              Write-Host ('::error::' + ($_.Line -replace '%','%%'))
+            }
+          }
 
       - name: Run baseline benchmark
         if: success()
