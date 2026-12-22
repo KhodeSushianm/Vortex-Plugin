@@ -9,6 +9,7 @@
 #include "Core/Chops.h"
 #include "Core/Dsp/Fft.h"
 #include "Core/LoopExporter.h"
+#include "Core/MusicalEvent.h"
 #include "Core/LoopRenderer.h"
 #include "Core/OfflineEngine.h"
 #include "Core/PreviewPlayback.h"
@@ -2826,6 +2827,67 @@ void testPreviewPlayback()
     }
 }
 
+
+void testMusicalEventModel()
+{
+    section ("Musical Event Model");
+
+    auto clip = makeSilence (1000.0, 4.0, 1);
+    // Two energetic regions separated by a silent region; deterministic
+    // synthetic material keeps this test independent of audio hardware.
+    for (int i = 0; i < 500; ++i)
+        clip.getWrite (0)[i] = 0.4f;
+    for (int i = 2000; i < 2500; ++i)
+        clip.getWrite (0)[i] = 0.3f;
+
+    const std::vector<double> onsets { 2.0, 0.5, 0.5, -1.0, 9.0,
+                                       std::numeric_limits<double>::quiet_NaN() };
+    const std::vector<float> strengths { 0.9f, 0.8f, 0.6f, 1.0f, 1.0f, 1.0f };
+    const auto timeline = vortex::music::buildEventTimeline (clip, onsets, strengths, 120.0, 0.0);
+
+    check (timeline.valid, "valid clip produces an event timeline", timeline.error);
+    check (timeline.events.size() == 3, "unsorted and duplicate onsets are normalized");
+    if (timeline.valid && timeline.events.size() == 3)
+    {
+        check (timeline.events.front().sourceStartFrame == 0
+                   && timeline.events.back().sourceEndFrame == clip.numFrames(),
+               "event ranges cover the complete source");
+        check (timeline.events[0].sourceEndFrame == timeline.events[1].sourceStartFrame
+                   && timeline.events[1].sourceEndFrame == timeline.events[2].sourceStartFrame,
+               "event ranges are contiguous and non-overlapping");
+        check (timeline.events[0].kind == vortex::music::EventKind::Transient,
+               "strong onset is represented as a transient");
+        check (timeline.events[1].kind == vortex::music::EventKind::Silence,
+               "silent region is represented as silence");
+        checkNear (timeline.events[1].startBeat, 2.0, 1.0e-9,
+                   "beat position is derived from BPM");
+        check (timeline.events[1].barIndex == 0, "bar index is zero-based");
+        checkNear (timeline.events[2].beatInBar, 0.0, 1.0e-9,
+                   "bar-relative beat wraps at the bar boundary");
+    }
+
+    const auto repeated = vortex::music::buildEventTimeline (clip, onsets, strengths, 120.0, 0.0);
+    check (repeated.valid && repeated.events.size() == timeline.events.size(),
+           "same inputs produce the same event count");
+    if (repeated.valid && timeline.valid && repeated.events.size() == timeline.events.size())
+        for (std::size_t i = 0; i < timeline.events.size(); ++i)
+            check (repeated.events[i].id == timeline.events[i].id,
+                   "event IDs are deterministic");
+
+    const auto beforeGrid = vortex::music::buildEventTimeline (clip, {}, {}, 120.0, 1.0);
+    check (beforeGrid.valid && beforeGrid.events.front().startBeat < 0.0
+               && beforeGrid.events.front().barIndex < 0,
+           "events before the beat-grid origin retain negative musical positions");
+
+    const auto badTempo = vortex::music::buildEventTimeline (clip, {}, {}, 0.0);
+    check (! badTempo.valid && ! badTempo.error.empty(), "invalid BPM is rejected");
+    const auto badMeter = vortex::music::buildEventTimeline (
+        clip, {}, {}, 120.0, 0.0, vortex::music::EventModelSettings { 0 });
+    check (! badMeter.valid, "invalid meter is rejected");
+    const auto empty = vortex::music::buildEventTimeline (vortex::AudioClip {}, {}, {}, 120.0);
+    check (! empty.valid, "empty source clip is rejected");
+}
+
 } // namespace
 
 int main()
@@ -2850,6 +2912,7 @@ int main()
     testChops();
     testEdgeCasesAndGolden();
     testPreviewPlayback();
+    testMusicalEventModel();
 
     std::cout << "\n" << gChecks << " checks, " << gFailures << " failed\n";
     return gFailures == 0 ? 0 : 1;

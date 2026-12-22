@@ -57,7 +57,8 @@ add_library(VortexCore STATIC
     Source/Core/Analysis/TempoEstimator.cpp
     Source/Core/Analysis/KeyDetector.cpp
     Source/Core/Analysis/AudioAnalyzer.cpp
-    Source/Core/Analysis/SliceFeatureExtractor.cpp)
+    Source/Core/Analysis/SliceFeatureExtractor.cpp
+    Source/Core/MusicalEvent.cpp)
 
 set_target_properties(VortexCore PROPERTIES
     CXX_STANDARD 23
