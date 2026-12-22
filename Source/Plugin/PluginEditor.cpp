@@ -483,7 +483,7 @@ private:
             const juce::ColourGradient sweep (juce::Colours::white.withAlpha (0.0f), sweepX - w * 0.16f, 0.0f,
                                               juce::Colours::white.withAlpha (0.030f), sweepX, h * 0.45f, false);
             g.setGradientFill (sweep);
-            g.fillRect (0, 0, w, h);
+            g.fillRect (0.0f, 0.0f, w, h);
         }
 
         // A handful of slow dust motes catch the light.

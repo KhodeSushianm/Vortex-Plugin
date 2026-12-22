@@ -308,6 +308,7 @@ private:
     float targetWaveOpacity = 1.0f;
     float playhead = -1.0f;
     float targetPlayhead = -1.0f;
+    float playheadShown = -1.0f;
     float playheadAlpha = 0.0f;
     bool dropHighlight = false;
     float dropT = 0.0f;
