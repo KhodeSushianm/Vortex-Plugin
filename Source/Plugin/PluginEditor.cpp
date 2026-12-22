@@ -876,8 +876,8 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
             g.fillRoundedRectangle (panel.translated (0.0f, 3.0f + fi * 1.6f).expanded (fi * 1.1f), 14.0f + fi);
         }
 
-        const juce::ColourGradient body (juce::Colour::fromRGB (12, 13, 16), panel.getX(), panel.getY(),
-                                         juce::Colour::fromRGB (7, 8, 10), panel.getX(), panel.getBottom(), false);
+        juce::ColourGradient body (juce::Colour::fromRGB (12, 13, 16), panel.getX(), panel.getY(),
+                                   juce::Colour::fromRGB (7, 8, 10), panel.getX(), panel.getBottom(), false);
         body.addColour (0.55, juce::Colour::fromRGB (9, 10, 12));
         g.setGradientFill (body);
         g.fillRoundedRectangle (panel, 14.0f);
