@@ -4,6 +4,28 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.1.1] - 2026-12-22
+
+UI consistency pass and Chops swap fix.
+
+### Fixed
+
+- Dragging a chop tile onto another one now swaps just those two chops instead
+  of shifting every chop in between, so unrelated tiles stay put. The dragged
+  tile follows the cursor as a translucent ghost, the hovered target shows a
+  clear `SWAP HERE` state, and both swapped tiles glide into each other's slots
+  with a brief highlight flash while page turns, menus and new drags wait for
+  the transition.
+- Interactive tiles no longer clip their hover lift, selected halo or drop
+  highlight at the component edge; variation tiles, the main-loop row, key and
+  HUD source BPM field now keep consistent alignment, spacing and ellipsis when
+  content is long.
+- Ghost button (tab/selector) selected state now eases in and out like the
+  other controls instead of snapping; keyboard focus rings match each control's
+  corner radius.
+- Waveform region shading no longer accumulates progressively brighter layers
+  toward later bars, and the playhead band is softer and better balanced.
+
 ## [1.1.0] - 2026-12-22
 
 Milestone release collecting the improvement chain: resource and CPU

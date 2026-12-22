@@ -11,7 +11,7 @@ monochrome **Onyx** 900 x 620 interface and keeps the in-plugin preview that
 locks to the host transport. Phase 4 splits the v1.0.0 release: preview and
 variation hot paths are tuned, audition states are polished, and Windows
 packaging is versioned with checksums and tag-driven GitHub releases. **Chops
-mode** adds a per-slice editor on the same rendered loop: reorder chops, reverse,
+mode** adds a per-slice editor on the same rendered loop: swap chops, reverse,
 pitch-shift, repeat, mute or reset them, then render and export one final loop.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
@@ -38,7 +38,7 @@ release:
   idle-timer gating, cached fonts and a leaner audio-thread preview path.
 * **UX gaps** — manual source-tempo override, configurable renders folder,
   drag-hover cleanup, stable pause selection and tooltip polish.
-* **Chops mode** — editable per-slice tiles with drag reorder and a right-click
+* **Chops mode** — editable per-slice tiles with drag-to-swap and a right-click
   Reverse/Pitch/Repeat/Mute/Reset menu, a `RENDER CHOPS` hero, final-loop-only
   24-bit ACID export and session-state persistence (XML v4).
 * **Test hardening and release** — expanded edge-path coverage, golden render
@@ -77,7 +77,7 @@ After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
 * **Numbered chop tiles** — every slice of the rendered loop gets a numbered tile
   with its own mini-waveform, paged six at a time with `PREV`/`NEXT` (mouse wheel
   over a tile also turns pages).
-* **Reorder and edit** — left-click and drag a tile onto another to move it;
+* **Swap and edit** — left-click and drag a tile onto another to swap the two;
   right-click opens `Reverse`, `Pitch` (-12..+12 semitones), `Repeat` (x2/x3/x4),
   `Mute` and `Reset`. Pitch edits preserve each slot's length using Rubber Band
   and are cached per slice/pitch pair.

@@ -88,6 +88,7 @@ private:
 
     float hoverT = 0.0f;
     float pressT = 0.0f;
+    float selectedT = 0.0f;
     bool selected = false;
     double lastTickMs = 0.0;
 };
@@ -367,6 +368,9 @@ public:
     void setDragState (bool isDragSource, bool isDropTarget);
     void setInteractive (bool shouldBeInteractive);
     void setDimmed (bool shouldDim);
+    void setHomeBounds (juce::Rectangle<int> newHomeBounds);
+    void animateSwapFrom (juce::Point<int> offset, float durationSeconds = 0.24f);
+    bool isSwapAnimating() const noexcept { return swapT < 1.0f; }
 
     std::function<void (juce::Point<int>)> onContextMenu;
     std::function<void()> onDragStart;
@@ -406,6 +410,11 @@ private:
     float pressT = 0.0f;
     float dimT = 0.0f;
     float dragT = 0.0f;
+    float flashT = 0.0f;
+    juce::Rectangle<int> homeBounds;
+    juce::Point<float> swapOffsetFrom;
+    float swapT = 1.0f;
+    float swapDuration = 0.24f;
     double lastTickMs = 0.0;
 };
 
@@ -427,6 +436,7 @@ public:
     ~VortexAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     bool keyPressed (const juce::KeyPress&) override;
@@ -489,6 +499,7 @@ private:
     bool ensureChopsFinalFile();
     void updateChopTiles();
     void paintChopsPager (juce::Graphics&) const;
+    bool isChopSwapAnimating() const;
     int chopPageCount() const;
     void setChopPage (int page);
     void turnChopPage (int delta);
@@ -541,6 +552,7 @@ private:
     void paintFooter (juce::Graphics&) const;
     juce::Rectangle<int> loadButtonBounds() const;
     juce::Rectangle<int> seedButtonBounds() const;
+    float sourceBpmX() const;
 
     VortexAudioProcessor& processorRef;
 
@@ -607,6 +619,8 @@ private:
     int chopsPage = 0;
     int chopDragSource = -1;
     int chopDragTarget = -1;
+    juce::Image chopDragGhost;
+    juce::Point<int> chopDragCursor;
     int chopUiRevision = 0;
     int lastChopUiRevision = -1;
     std::vector<vortex::chops::ChopEdit> chopEdits;
