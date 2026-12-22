@@ -92,7 +92,7 @@ juce::Font VortexLookAndFeel::getPopupMenuFont()
 void VortexLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
 {
     g.setColour (editor.findColour (juce::TextEditor::backgroundColourId));
-    g.fillRoundedRectangle (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height), 6.0f);
+    g.fillRoundedRectangle (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height), 7.0f);
 }
 
 void VortexLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
@@ -105,7 +105,7 @@ void VortexLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int
     const auto colour = editor.findColour (focused ? juce::TextEditor::focusedOutlineColourId
                                                    : juce::TextEditor::outlineColourId);
     g.setColour (colour);
-    g.drawRoundedRectangle (bounds, 6.0f, focused ? 1.5f : 1.0f);
+    g.drawRoundedRectangle (bounds, 7.0f, focused ? 1.5f : 1.0f);
 }
 
 //==============================================================================
@@ -367,6 +367,15 @@ void VortexGhostButton::setPill (bool shouldBePill)
     repaint();
 }
 
+void VortexGhostButton::setSegment (bool shouldBeSegment)
+{
+    if (segment == shouldBeSegment)
+        return;
+
+    segment = shouldBeSegment;
+    repaint();
+}
+
 void VortexGhostButton::setSelected (bool shouldBeSelected)
 {
     if (selected == shouldBeSelected)
@@ -482,17 +491,67 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
                             .withTrimmedRight (static_cast<float> (horizontalMargin))
                             .withTrimmedTop (static_cast<float> (topMargin))
                             .withTrimmedBottom (static_cast<float> (bottomMargin));
-    const auto body = layout.translated (0.0f, press * 1.0f);
-    const float corner = pill ? body.getHeight() * 0.5f : 8.0f;
-    const auto top = juce::Colour::fromRGB (29, 33, 39)
-                         .interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover)
-                         .interpolatedWith (juce::Colour::fromRGB (45, 50, 59), sel * 0.9f);
-    const auto bottom = juce::Colour::fromRGB (18, 20, 24)
-                            .interpolatedWith (juce::Colour::fromRGB (23, 26, 31), hover)
-                            .interpolatedWith (juce::Colour::fromRGB (27, 30, 36), sel * 0.9f);
+    const auto body = layout.translated (0.0f, press * (segment ? 0.5f : 1.0f));
+    const float corner = (pill || segment) ? body.getHeight() * 0.5f : 8.0f;
 
-    g.setColour (juce::Colours::black.withAlpha (0.38f));
-    g.fillRoundedRectangle (body.translated (0.0f, 2.5f).expanded (0.5f), corner);
+    if (segment)
+    {
+        // Segment inside a shared track: calm, flat and part of the panel
+        // rather than a floating button with its own shadow.
+        if (sel > 0.001f)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.30f));
+            g.fillRoundedRectangle (body.translated (0.0f, 1.2f).expanded (0.5f), corner);
+
+            const auto segTop = juce::Colour::fromRGB (31, 35, 42)
+                                    .interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover);
+            const auto segBottom = juce::Colour::fromRGB (20, 22, 27)
+                                       .interpolatedWith (juce::Colour::fromRGB (25, 28, 34), hover);
+            onyx::fillRoundedGradient (g, body, corner, segTop, segBottom);
+
+            {
+                juce::Graphics::ScopedSaveState state (g);
+                juce::Path clip;
+                clip.addRoundedRectangle (body, corner);
+                g.reduceClipRegion (clip);
+                g.setColour (juce::Colours::white.withAlpha (0.09f + 0.04f * hover));
+                g.fillRect (body.withHeight (1.0f));
+            }
+
+            g.setColour (onyx::white.withAlpha (0.26f + 0.12f * hover));
+            g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
+        }
+        else if (hover > 0.001f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.045f * hover));
+            g.fillRoundedRectangle (body, corner);
+        }
+
+        g.setColour (onyx::muted.interpolatedWith (onyx::white, std::max (sel, 0.55f * hover)));
+        g.setFont (onyx::uiFont (10.5f, true, 0.10f));
+        g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
+
+        if (fade)
+            g.endTransparencyLayer();
+
+        if (hasKeyboardFocus (true) && keyboardFocusVisible)
+        {
+            g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+            g.drawRoundedRectangle (body.reduced (1.5f), std::max (2.0f, corner - 1.5f), 1.6f);
+        }
+
+        return;
+    }
+
+    const auto top = juce::Colour::fromRGB (28, 31, 37)
+                         .interpolatedWith (juce::Colour::fromRGB (36, 40, 48), hover)
+                         .interpolatedWith (juce::Colour::fromRGB (40, 45, 53), sel * 0.9f);
+    const auto bottom = juce::Colour::fromRGB (18, 20, 24)
+                            .interpolatedWith (juce::Colour::fromRGB (22, 25, 30), hover)
+                            .interpolatedWith (juce::Colour::fromRGB (25, 28, 34), sel * 0.9f);
+
+    g.setColour (juce::Colours::black.withAlpha (0.32f));
+    g.fillRoundedRectangle (body.translated (0.0f, 2.0f).expanded (0.5f), corner);
 
     onyx::fillRoundedGradient (g, body, corner, top, bottom);
 
@@ -501,13 +560,15 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
         juce::Path clip;
         clip.addRoundedRectangle (body, corner);
         g.reduceClipRegion (clip);
-        g.setColour (juce::Colours::white.withAlpha (0.06f + 0.03f * hover + 0.04f * sel));
+        g.setColour (juce::Colours::white.withAlpha (0.07f + 0.03f * hover + 0.04f * sel));
         g.fillRect (body.withHeight (1.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.16f));
+        g.fillRect (body.withTop (body.getBottom() - 1.0f));
     }
 
-    const auto border = juce::Colour::fromRGB (43, 48, 56)
-                            .interpolatedWith (juce::Colour::fromRGB (74, 82, 94), hover)
-                            .interpolatedWith (onyx::white.withAlpha (0.68f), sel);
+    const auto border = juce::Colour::fromRGB (42, 46, 54)
+                            .interpolatedWith (juce::Colour::fromRGB (64, 70, 82), hover)
+                            .interpolatedWith (onyx::white.withAlpha (0.62f), sel);
     g.setColour (border);
     g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
 
@@ -2078,10 +2139,19 @@ void VortexMainRow::paint (juce::Graphics& g)
 
     // Body.
     {
-        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (23, 26, 31), body.getX(), body.getY(),
-                                                 juce::Colour::fromRGB (18, 20, 24), body.getX(), body.getBottom(), false);
+        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (24, 27, 33), body.getX(), body.getY(),
+                                                 juce::Colour::fromRGB (17, 19, 23), body.getX(), body.getBottom(), false);
         g.setGradientFill (bodyGradient);
         g.fillRoundedRectangle (body, 12.0f);
+
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (body, 12.0f);
+        g.reduceClipRegion (clip);
+        g.setColour (juce::Colours::white.withAlpha (0.06f + 0.025f * hover + 0.04f * sel));
+        g.fillRect (body.withHeight (1.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.15f));
+        g.fillRect (body.withTop (body.getBottom() - 1.0f));
     }
 
     // Border (dashed while it is waiting for a render).
@@ -2418,16 +2488,25 @@ void VortexResultTile::paint (juce::Graphics& g)
 
     // Body (165deg charcoal gradient).
     {
-        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (22, 25, 30), body.getX(), body.getY(),
-                                                 juce::Colour::fromRGB (17, 19, 23),
+        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (23, 26, 32), body.getX(), body.getY(),
+                                                 juce::Colour::fromRGB (16, 18, 22),
                                                  body.getX() + body.getWidth() * 0.26f, body.getBottom(), false);
         g.setGradientFill (bodyGradient);
         g.fillRoundedRectangle (body, 12.0f);
+
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (body, 12.0f);
+        g.reduceClipRegion (clip);
+        g.setColour (juce::Colours::white.withAlpha (0.055f + 0.02f * hover + 0.04f * sel));
+        g.fillRect (body.withHeight (1.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.14f));
+        g.fillRect (body.withTop (body.getBottom() - 1.0f));
     }
 
     // Border.
-    const auto baseBorder = juce::Colour::fromRGB (33, 37, 43).interpolatedWith (juce::Colour::fromRGB (52, 58, 67), hover);
-    g.setColour (baseBorder.interpolatedWith (onyx::white.withAlpha (0.72f), sel));
+    const auto baseBorder = juce::Colour::fromRGB (34, 38, 45).interpolatedWith (juce::Colour::fromRGB (54, 60, 70), hover);
+    g.setColour (baseBorder.interpolatedWith (onyx::white.withAlpha (0.78f), sel));
     g.drawRoundedRectangle (body.reduced (0.5f), 12.0f, 1.0f);
 
     // Title + subtitle.
@@ -2790,7 +2869,7 @@ void VortexChopTile::paint (juce::Graphics& g)
         g.beginTransparencyLayer (opacity);
 
     // 4px paint margin keeps the hover lift, drop halo and swap flash inside
-    // the component bounds while the visual tile keeps its 172 x 90 cell.
+    // the component bounds while the visual tile keeps its 172 x 82 cell.
     const auto body = bounds.reduced (4.0f).translated (0.0f, -1.5f * hover + 0.8f * press);
 
     if (dropTarget || hover > 0.001f || flash > 0.001f)
@@ -2815,14 +2894,23 @@ void VortexChopTile::paint (juce::Graphics& g)
     }
 
     {
-        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (22, 25, 30), body.getX(), body.getY(),
-                                                 juce::Colour::fromRGB (17, 19, 23),
+        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (23, 26, 32), body.getX(), body.getY(),
+                                                 juce::Colour::fromRGB (16, 18, 22),
                                                  body.getX() + body.getWidth() * 0.26f, body.getBottom(), false);
         g.setGradientFill (bodyGradient);
         g.fillRoundedRectangle (body, 12.0f);
+
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (body, 12.0f);
+        g.reduceClipRegion (clip);
+        g.setColour (juce::Colours::white.withAlpha (0.055f + 0.02f * hover));
+        g.fillRect (body.withHeight (1.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.14f));
+        g.fillRect (body.withTop (body.getBottom() - 1.0f));
     }
 
-    const auto baseBorder = juce::Colour::fromRGB (33, 37, 43).interpolatedWith (juce::Colour::fromRGB (52, 58, 67), hover);
+    const auto baseBorder = juce::Colour::fromRGB (34, 38, 45).interpolatedWith (juce::Colour::fromRGB (54, 60, 70), hover);
     const auto border = baseBorder.interpolatedWith (onyx::white.withAlpha (0.88f), dropTarget ? drag : 0.0f);
     g.setColour (border);
     g.drawRoundedRectangle (body.reduced (0.5f), 12.0f, dropTarget ? 1.4f : 1.0f);
