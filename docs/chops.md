@@ -28,8 +28,9 @@ frames.
 - The `VARIATIONS | CHOPS` switch sits in the 3 x 2 grid header.
 - Chops are numbered in output order and shown six per page with a mini
   waveform and pager controls. Mouse wheel over a tile turns pages.
-- Left-click drag moves a chop to the target slot; the list is reordered in
-  place.
+- Left-click drag carries a translucent copy of the tile and swaps it directly
+  with the chop under the cursor; the two tiles animate into each other's
+  slots while all other chops stay in place.
 - Right-click opens Reverse, Pitch (`-12..+12`), Repeat (x2/x3/x4), Mute and
   Reset. There are no Move Left/Right entries.
 - The hero button becomes `RENDER CHOPS`. Rendering runs on a worker thread and
