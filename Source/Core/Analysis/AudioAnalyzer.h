@@ -2,6 +2,7 @@
 
 #include "Core/Analysis/KeyDetector.h"
 #include "Core/Analysis/OnsetDetector.h"
+#include "Core/Analysis/SliceFeatureExtractor.h"
 #include "Core/Analysis/TempoEstimator.h"
 #include "Core/AudioClip.h"
 
@@ -16,6 +17,7 @@ struct AnalysisSettings
     OnsetSettings onset;
     TempoSettings tempo;
     KeySettings key;
+    SliceFeatureSettings sliceFeatures;
 
     bool trimSilence = true;
     float silenceThresholdDb = -55.0f;
@@ -54,6 +56,7 @@ struct AnalysisResult
     int onsetCount = 0;
     std::vector<double> onsets;
     OnsetResult onsetDetail;
+    std::vector<SliceFeatures> sliceFeatures;
 
     std::vector<std::string> warnings;
 };

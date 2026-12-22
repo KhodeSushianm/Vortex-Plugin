@@ -592,6 +592,48 @@ void testOnsets()
 // Tempo
 //==============================================================================
 
+void testSliceFeatureExtractor()
+{
+    section ("SliceFeatureExtractor");
+
+    auto clip = makeSilence (48000.0, 1.0, 2);
+    for (int64_t i = 0; i < clip.numFrames(); ++i)
+    {
+        const auto t = static_cast<double> (i) / clip.sampleRate;
+        const auto value = static_cast<float> (0.25 * std::sin (2.0 * 3.141592653589793 * 120.0 * t));
+        clip.getWrite (0)[i] = value;
+        clip.getWrite (1)[i] = value;
+    }
+    const std::vector<double> onsets { 0.25, 0.5, 0.75 };
+    const std::vector<float> strengths { 0.4f, 0.8f, 1.0f };
+    const auto features = vortex::analysis::extractSliceFeatures (clip, onsets, strengths);
+
+    check (features.size() == 4, "onsets partition the clip into four regions");
+    check (features.front().startSeconds == 0.0 && features.back().endSeconds == 1.0,
+           "feature regions cover the complete clip");
+    check (features[2].transientStrength == 0.8f, "transient strength follows its onset region");
+    check (features[0].valid && features[0].rmsDb > -30.0,
+           "non-silent stereo region has valid level features");
+    check (features[0].spectralCentroidHz > 0.0 && features[0].spectralRolloffHz > 0.0,
+           "spectral descriptors are populated");
+    check (std::isfinite (features[0].zeroCrossingRate)
+               && std::isfinite (features[0].lowBandEnergy + features[0].midBandEnergy + features[0].highBandEnergy),
+           "time and band-energy descriptors are finite");
+
+    const auto silent = vortex::analysis::extractSliceFeatures (makeSilence (44100.0, 0.2, 1), {});
+    check (silent.size() == 1 && silent[0].valid && silent[0].silenceRatio == 1.0,
+           "silent input returns a valid silent-region descriptor");
+
+    const auto shortClip = makeSilence (8000.0, 0.001, 1);
+    shortClip.getWrite (0)[0] = 0.5f;
+    const auto shortFeatures = vortex::analysis::extractSliceFeatures (shortClip, {});
+    check (shortFeatures.size() == 1 && shortFeatures[0].valid,
+           "sub-FFT short clips are analysed without invalid values");
+
+    const auto empty = vortex::analysis::extractSliceFeatures (vortex::AudioClip {}, {});
+    check (empty.empty(), "empty clip returns no features");
+}
+
 void testTempo()
 {
     section ("TempoEstimator");
@@ -2776,6 +2818,7 @@ int main()
     testAudioClip();
     testWavIo();
     testOnsets();
+    testSliceFeatureExtractor();
     testTempo();
     testKey();
     testTimeMap();

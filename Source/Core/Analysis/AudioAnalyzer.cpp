@@ -106,6 +106,14 @@ AnalysisResult analyzeClip (const AudioClip& clip, const AnalysisSettings& setti
     }
 
     result.onsetDetail = onsets;
+    result.sliceFeatures = extractSliceFeatures (content, onsets.times, onsets.strengths, settings.sliceFeatures);
+
+    // Feature timestamps are clip-relative, matching the public onset timeline.
+    for (auto& feature : result.sliceFeatures)
+    {
+        feature.startSeconds += offsetSeconds;
+        feature.endSeconds += offsetSeconds;
+    }
     result.onsets = onsets.times;
     result.onsetCount = static_cast<int> (onsets.times.size());
     result.onsetRatePerSecond = content.durationSeconds() > 0.0
