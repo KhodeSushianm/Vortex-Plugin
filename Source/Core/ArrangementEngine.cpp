@@ -393,6 +393,7 @@ bool renderIntelligentArrangementAudio (const AudioClip& sourceLoop,
         const auto expectedSlot = static_cast<int> (eventIndex % static_cast<size_t> (slicesPerBar));
         if (event.destinationBar != expectedBar || event.destinationSlice != expectedSlot
             || event.rest != (event.sourceSlice < 0)
+            || (event.rest && event.sourceSlice != -1)
             || (! event.rest && event.sourceSlice >= plan.sliceCount))
             return fail ("arrangement contains an invalid event reference");
         if (event.rest) continue;

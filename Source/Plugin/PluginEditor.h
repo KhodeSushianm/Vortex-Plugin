@@ -567,6 +567,7 @@ private:
 
     // Chops mode
     void setChopsMode (bool enabled);
+    void setArrangementMode (bool enabled);
     void syncChopsFromRender();
     void persistChopsState();
     void rebuildChopPeaks();
@@ -693,6 +694,7 @@ private:
 
     // Chops state (message thread only).
     bool chopsMode = false;
+    bool arrangementMode = false;
     bool chopsRendering = false;
     bool chopsOutputReady = false;
     int chopsPage = 0;
@@ -743,6 +745,7 @@ private:
     juce::TextEditor sourceBpmEditor;
     VortexGhostButton renderFolderButton { "Renders" };
     VortexGhostButton variationsTab { "Variations" };
+    VortexGhostButton arrangementsTab { "Arrange" };
     VortexGhostButton chopsTab { "Chops" };
     VortexGhostButton chopPrevButton { "Prev" };
     VortexGhostButton chopNextButton { "Next" };

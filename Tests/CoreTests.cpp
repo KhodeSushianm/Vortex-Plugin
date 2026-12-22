@@ -2016,16 +2016,21 @@ void testIntelligentArrangementEngine()
     check (metrics, "fidelity and structural-change metrics are complementary");
 
     const auto renderedBase = makeSliceTones (48000.0, plan.sliceCount, 6000);
+    auto audioRequest = request;
+    audioRequest.bars = plan.bars;
+    std::vector<arrangement::IntelligentArrangement> audioPlans;
+    check (arrangement::generateIntelligentArrangements (plan, features, audioRequest, audioPlans, &error),
+           "arrangement audio fixture uses the plugin's current bar count", error);
     bool audioMapsValid = true, faithfulAudioExact = false, restSlotsSilent = true;
-    for (size_t i = 0; i < generated.size(); ++i)
+    for (size_t i = 0; i < audioPlans.size(); ++i)
     {
         AudioClip audio; std::string audioError;
-        const bool audioOk = arrangement::renderIntelligentArrangementAudio (renderedBase, plan, generated[i], audio, &audioError);
+        const bool audioOk = arrangement::renderIntelligentArrangementAudio (renderedBase, plan, audioPlans[i], audio, &audioError);
         audioMapsValid = audioMapsValid && audioOk && audio.numChannels() == renderedBase.numChannels()
                          && audio.numFrames() == plan.loopFrames && audio.sampleRate == renderedBase.sampleRate;
         if (i == 0 && audioOk) faithfulAudioExact = sameSamples (audio, renderedBase);
         if (i == 3 && audioOk)
-            for (const auto& event : generated[i].events) if (event.rest)
+            for (const auto& event : audioPlans[i].events) if (event.rest)
             {
                 const auto slice = event.destinationBar * plan.slicesPerBar + event.destinationSlice;
                 for (auto frame = plan.sliceMarkers[static_cast<size_t> (slice)]; frame < plan.sliceMarkers[static_cast<size_t> (slice + 1)]; ++frame)

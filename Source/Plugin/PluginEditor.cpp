@@ -105,6 +105,19 @@ juce::String describeVariation (const vortex::arrangement::LoopVariation& variat
 
 juce::String multiplySign() { return juce::String::charToString (static_cast<juce::juce_wchar> (0x00D7)); }
 
+juce::String arrangementKindKey (vortex::arrangement::ArrangementKind kind)
+{
+    using vortex::arrangement::ArrangementKind;
+    switch (kind)
+    {
+        case ArrangementKind::FaithfulFlow: return "FaithfulFlow";
+        case ArrangementKind::EnergyArc: return "EnergyArc";
+        case ArrangementKind::BrokenGroove: return "BrokenGroove";
+        case ArrangementKind::BreakdownReturn: return "BreakdownReturn";
+    }
+    return "Arrangement";
+}
+
 juce::String describeChopEdit (const vortex::chops::ChopEdit& edit)
 {
     juce::StringArray parts;
@@ -604,7 +617,8 @@ public:
             {
                 result.ok = engine.renderFromAnalysis (*source, analysis, request, result.plan,
                                                        result.loopAudio, result.warnings, &error,
-                                                       reportProgress, &result.variations, &cancelRequested);
+                                                       reportProgress, &result.variations, &cancelRequested,
+                                                       &result.arrangements, &result.arrangementAudio);
             }
 
             if (! result.ok)
@@ -825,11 +839,18 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     variationsTab.setTitle ("Variations mode");
     variationsTab.setDescription ("Show the six seeded loop variations.");
     variationsTab.setTooltip ("Show the six seeded variations.");
-    variationsTab.onClick = [this] { setChopsMode (false); };
+    variationsTab.onClick = [this] { setArrangementMode (false); };
     addAndMakeVisible (variationsTab);
+    arrangementsTab.setSegment (true);
+    arrangementsTab.setExplicitFocusOrder (10);
+    arrangementsTab.setTitle ("Intelligent arrangements mode");
+    arrangementsTab.setDescription ("Show four feature-aware structural arrangements generated from the current loop.");
+    arrangementsTab.setTooltip ("Show Faithful Flow, Energy Arc, Broken Groove and Breakdown Return.");
+    arrangementsTab.onClick = [this] { setArrangementMode (true); };
+    addAndMakeVisible (arrangementsTab);
 
     chopsTab.setSegment (true);
-    chopsTab.setExplicitFocusOrder (10);
+    chopsTab.setExplicitFocusOrder (11);
     chopsTab.setTitle ("Chops mode");
     chopsTab.setDescription ("Edit the loop as numbered chops: drag to reorder and right-click for Reverse, Pitch, Repeat, Mute or Reset.");
     chopsTab.setTooltip ("Open Chops: drag to reorder, right-click a chop for its edit menu.");
@@ -837,7 +858,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     addAndMakeVisible (chopsTab);
 
     chopPrevButton.setPill (true);
-    chopPrevButton.setExplicitFocusOrder (11);
+    chopPrevButton.setExplicitFocusOrder (12);
     chopPrevButton.setTitle ("Previous chop page");
     chopPrevButton.setDescription ("Show the previous six chops.");
     chopPrevButton.setTooltip ("Previous page of chops.");
@@ -845,7 +866,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     addAndMakeVisible (chopPrevButton);
 
     chopNextButton.setPill (true);
-    chopNextButton.setExplicitFocusOrder (12);
+    chopNextButton.setExplicitFocusOrder (13);
     chopNextButton.setTitle ("Next chop page");
     chopNextButton.setDescription ("Show the next six chops.");
     chopNextButton.setTooltip ("Next page of chops.");
@@ -1408,8 +1429,8 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
 void VortexAudioProcessorEditor::paintGridHeader (juce::Graphics& g) const
 {
-    // Recessed track behind the Variations / Chops segmented switch.
-    const juce::Rectangle<float> track (24.0f, 406.0f, 210.0f, 28.0f);
+    // Recessed track behind the Variations / Arrange / Chops segmented switch.
+    const juce::Rectangle<float> track (24.0f, 406.0f, 306.0f, 28.0f);
     g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillRoundedRectangle (track.translated (0.0f, 1.0f), 14.0f);
 
@@ -1714,8 +1735,9 @@ void VortexAudioProcessorEditor::resized()
     sourceBpmEditor.setBounds (juce::roundToInt (sourceBpmX()), 23, 62, 19);
 
     // Grid header: segmented mode switch on the left, pager on the right.
-    variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 27, 409, 120, 22 }));
-    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 151, 409, 80, 22 }));
+    variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 27, 409, 98, 22 }));
+    arrangementsTab.setBounds (VortexGhostButton::layoutBounds ({ 129, 409, 110, 22 }));
+    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 243, 409, 80, 22 }));
     chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 508, 409, 48, 22 }));
     chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 564, 409, 48, 22 }));
 
@@ -1953,9 +1975,13 @@ void VortexAudioProcessorEditor::applyStateToUi()
     previewButton.setPlaying (previewOn);
 
     // Mode switch + chop pager header in the 3x2 grid area.
-    variationsTab.setSelected (! chopsMode);
+    variationsTab.setSelected (! chopsMode && ! arrangementMode);
+    arrangementsTab.setSelected (! chopsMode && arrangementMode);
     chopsTab.setSelected (chopsMode);
     variationsTab.setEnabled (! busy);
+    arrangementsTab.setEnabled (! busy && state == ViewState::Ready
+                                 && rendered.arrangements.size() == 4 && rendered.arrangementAudio.size() == 4);
+    arrangementsTab.setVisible (state == ViewState::Ready || state == ViewState::Stale);
     chopsTab.setEnabled (! busy);
 
     const bool showPager = chopsMode && state == ViewState::Ready;
@@ -2112,13 +2138,13 @@ void VortexAudioProcessorEditor::applyStateToUi()
     // Variation tiles (hidden while Chops mode is active).
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
-        const bool available = ! chopsMode && i < exportedVariations.size()
+        const auto itemIndex = i + (arrangementMode ? size_t { 6 } : size_t { 0 });
+        const bool available = ! chopsMode && itemIndex < exportedVariations.size()
                             && (state == ViewState::Ready || state == ViewState::Stale);
-
         variationTiles[i]->setVisible (available);
         variationTiles[i]->setDimmed (state == ViewState::Stale);
         variationTiles[i]->setInteractive (available && state == ViewState::Ready && ! chopsRendering && job == nullptr);
-        variationTiles[i]->setSelected (available && previewSelection == static_cast<int> (i));
+        variationTiles[i]->setSelected (available && previewSelection == static_cast<int> (itemIndex));
     }
 
     updateChopTiles();
@@ -2875,10 +2901,36 @@ void VortexAudioProcessorEditor::exportRenderedLoop()
         exportedVariations.push_back (std::move (exported));
     }
 
+    int failedArrangementExports = 0;
+    const auto arrangementCount = std::min (rendered.arrangements.size(), rendered.arrangementAudio.size());
+    for (size_t i = 0; i < arrangementCount; ++i)
+    {
+        const auto& arrangementPlan = rendered.arrangements[i];
+        const auto& audio = rendered.arrangementAudio[i];
+        auto arrangementSettings = settings;
+        arrangementSettings.variantSuffix = arrangementKindKey (arrangementPlan.kind).toStdString();
+        vortex::io::ExportResult arrangementResult;
+        std::string arrangementError;
+        const bool arrangementExported = vortex::io::exportLoop (audio, plan, rendered.analysis.key,
+                                                                  arrangementSettings, arrangementResult, &arrangementError);
+        if (! arrangementExported) ++failedArrangementExports;
+        ExportedVariation exported;
+        if (arrangementExported)
+            exported.file = juce::File (juce::String (arrangementResult.loopPath));
+        exported.title = juce::String (arrangementPlan.name);
+        exported.subtitle = juce::String (juce::roundToInt (arrangementPlan.fidelityScore * 100.0))
+                          + "% faithful  " + onyx::midDot() + "  "
+                          + juce::String (juce::roundToInt (arrangementPlan.structuralChange * 100.0)) + "% changed";
+        exported.previewClip = std::make_shared<vortex::AudioClip> (audio);
+        exported.peaks = computePeaks (audio, 44);
+        exportedVariations.push_back (std::move (exported));
+    }
+
     renderNotice.clear();
 
-    if (failedVariationExports > 0)
-        renderNotice = juce::String (failedVariationExports) + " variation export(s) failed - check Renders folder permissions and free space";
+    if (failedVariationExports + failedArrangementExports > 0)
+        renderNotice = juce::String (failedVariationExports + failedArrangementExports)
+                     + " output export(s) failed - check Renders folder permissions and free space";
     else if (plan.tiled)
         renderNotice = "Source tiled";
     else if (! rendered.warnings.empty())
@@ -2921,28 +2973,39 @@ bool VortexAudioProcessorEditor::exportVariationFile (int index)
     }
 
     const auto targetTitle = exportedVariations[static_cast<size_t> (index)].title;
-    const auto variation = std::find_if (rendered.variations.begin(), rendered.variations.end(),
-                                         [&targetTitle] (const vortex::arrangement::LoopVariation& item)
-                                         {
-                                             return juce::String (vortex::arrangement::variationStyleName (item.spec.style)) == targetTitle;
-                                         });
-
-    if (variation == rendered.variations.end())
+    const bool isArrangement = index >= 6;
+    const vortex::AudioClip* audio = nullptr;
+    juce::String suffix;
+    if (isArrangement)
     {
-        setStatus ("The selected variation could not be matched to the current render. Re-slice to rebuild it.", true);
-        return false;
+        const auto arrangementIndex = static_cast<size_t> (index - 6);
+        if (arrangementIndex >= rendered.arrangements.size() || arrangementIndex >= rendered.arrangementAudio.size()) return false;
+        audio = &rendered.arrangementAudio[arrangementIndex];
+        suffix = arrangementKindKey (rendered.arrangements[arrangementIndex].kind);
     }
-
+    else
+    {
+        const auto variation = std::find_if (rendered.variations.begin(), rendered.variations.end(),
+                                             [&targetTitle] (const vortex::arrangement::LoopVariation& item)
+                                             {
+                                                 return juce::String (vortex::arrangement::variationStyleName (item.spec.style)) == targetTitle;
+                                             });
+        if (variation == rendered.variations.end())
+        {
+            setStatus ("The selected variation could not be matched to the current render. Re-slice to rebuild it.", true);
+            return false;
+        }
+        audio = &variation->audio;
+        suffix = vortex::arrangement::variationStyleKey (variation->spec.style);
+    }
     vortex::io::ExportSettings settings;
     settings.directory = renderFolder().getFullPathName().toStdString();
     settings.baseName = baseNameForFile().toStdString();
     settings.writeSlices = false;
-    settings.variantSuffix = vortex::arrangement::variationStyleKey (variation->spec.style);
-
+    settings.variantSuffix = suffix.toStdString();
     vortex::io::ExportResult result;
     std::string error;
-    if (! vortex::io::exportLoop (variation->audio, rendered.plan, rendered.analysis.key,
-                                  settings, result, &error))
+    if (audio == nullptr || ! vortex::io::exportLoop (*audio, rendered.plan, rendered.analysis.key, settings, result, &error))
     {
         setStatus ("Could not recover " + targetTitle + " WAV: " + juce::String (error), true);
         return false;
@@ -3026,14 +3089,18 @@ void VortexAudioProcessorEditor::rebuildVariationTiles()
 {
     variationTiles.clear();
 
-    for (size_t i = 0; i < exportedVariations.size(); ++i)
+    const size_t first = arrangementMode ? size_t { 6 } : size_t { 0 };
+    const size_t last = arrangementMode ? std::min (exportedVariations.size(), size_t { 10 })
+                                        : std::min (exportedVariations.size(), size_t { 6 });
+    for (size_t i = first; i < last; ++i)
     {
+        const auto localIndex = i - first;
         auto tile = std::make_unique<VortexResultTile>();
         tile->setContent (exportedVariations[i].title, exportedVariations[i].subtitle, exportedVariations[i].peaks);
         tile->onDragStart = [this, i] { startVariationDrag (static_cast<int> (i)); };
         tile->onClick = [this, i] { onTileClicked (static_cast<int> (i)); };
         tile->onKeyboardExport = [this, i] { revealExportedVariation (static_cast<int> (i)); };
-        tile->setExplicitFocusOrder (22 + static_cast<int> (i));
+        tile->setExplicitFocusOrder (22 + static_cast<int> (localIndex));
         addAndMakeVisible (*tile);
         variationTiles.push_back (std::move (tile));
     }
@@ -3263,6 +3330,8 @@ vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
     request.loopSettings.transposeSemitones = state.transposeSemitones;
     request.manualSourceBpm = state.manualSourceBpm;
     request.variationSeed = state.variationSeed;
+    request.arrangementRequest.bars = state.bars;
+    request.arrangementRequest.seed = state.variationSeed;
 
     // Onyx renders all six seeded variations every time; legacy saved
     // variationStyle values are read but ignored by design.
@@ -3286,8 +3355,9 @@ void VortexAudioProcessorEditor::startVariationDrag (int index)
     if (! file.existsAsFile())
         return;
 
-    auto* source = index < static_cast<int> (variationTiles.size())
-                       ? variationTiles[static_cast<size_t> (index)].get()
+    const int localIndex = index - (arrangementMode ? 6 : 0);
+    auto* source = localIndex >= 0 && localIndex < static_cast<int> (variationTiles.size())
+                       ? variationTiles[static_cast<size_t> (localIndex)].get()
                        : nullptr;
 
     performExternalDragDropOfFiles ({ file.getFullPathName() }, false, source,
@@ -3546,8 +3616,9 @@ void VortexAudioProcessorEditor::updatePreviewVisuals()
     inputButton.setPlaying (previewOn && previewSelection == sourceSelection);
     mainRow.setSelected (previewSelection == -1);
 
+    const auto tileOffset = arrangementMode ? size_t { 6 } : size_t { 0 };
     for (size_t i = 0; i < variationTiles.size(); ++i)
-        variationTiles[i]->setSelected (previewSelection == static_cast<int> (i));
+        variationTiles[i]->setSelected (previewSelection == static_cast<int> (i + tileOffset));
 
     updateWaveDisplay();
 
@@ -3566,9 +3637,10 @@ void VortexAudioProcessorEditor::updatePlayheads (float phase)
     waveView.setPlayhead (mainPlaying || sourcePlaying ? phase : -1.0f);
     mainRow.setPlayhead (mainPlaying ? phase : -1.0f);
 
+    const auto tileOffset = arrangementMode ? size_t { 6 } : size_t { 0 };
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
-        const bool selected = previewOn && previewSelection == static_cast<int> (i);
+        const bool selected = previewOn && previewSelection == static_cast<int> (i + tileOffset);
         variationTiles[i]->setPlayhead (selected ? phase : -1.0f);
     }
 }
@@ -3604,20 +3676,25 @@ int VortexAudioProcessorEditor::chopPageCount() const
 
 void VortexAudioProcessorEditor::setChopsMode (bool enabled)
 {
-    if (job != nullptr || chopsRendering || chopsMode == enabled)
-        return;
-
-    if (previewOn || previewSelection != noSelection)
-        stopPreviewAndClearClip();
-
+    if (job != nullptr || chopsRendering || (chopsMode == enabled && (! enabled || ! arrangementMode))) return;
+    if (previewOn || previewSelection != noSelection) stopPreviewAndClearClip();
     chopsMode = enabled;
+    arrangementMode = false;
     persistChopsState();
+    if (chopsMode) syncChopsFromRender();
+    else rebuildVariationTiles();
+    updateControls();
+}
 
-    if (chopsMode)
-        syncChopsFromRender();
-    else
-        ++chopUiRevision;
-
+void VortexAudioProcessorEditor::setArrangementMode (bool enabled)
+{
+    if (job != nullptr || chopsRendering || (arrangementMode == enabled && ! chopsMode)) return;
+    if (enabled && (! rendered.ok || rendered.arrangements.size() != 4 || rendered.arrangementAudio.size() != 4)) return;
+    if (previewOn || previewSelection != noSelection) stopPreviewAndClearClip();
+    chopsMode = false;
+    arrangementMode = enabled;
+    persistChopsState();
+    rebuildVariationTiles();
     updateControls();
 }
 
