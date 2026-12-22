@@ -35,6 +35,9 @@ UI consistency pass and Chops swap fix.
 - The editable `Source BPM` field now has rounded corners, a clean focus
   outline and breathing room below its label; focus rings on the round buttons
   follow their circular shape.
+- Knobs no longer paint a faint hover box, and focus outlines across the custom
+  controls are shown only for keyboard focus (Tab) so clicking or dragging with
+  the mouse never draws a white rectangle around a control.
 
 ## [1.1.0] - 2026-12-22
 

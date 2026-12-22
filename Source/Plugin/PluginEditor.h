@@ -60,6 +60,7 @@ private:
 
     static constexpr int paintMargin = 9;
 
+    bool keyboardFocusVisible = false;
     Kind kind;
     bool playing = false;
     float hoverT = 0.0f;
@@ -103,6 +104,7 @@ private:
     static constexpr int topMargin = 1;
     static constexpr int bottomMargin = 4;
 
+    bool keyboardFocusVisible = false;
     float hoverT = 0.0f;
     float pressT = 0.0f;
     float selectedT = 0.0f;
@@ -142,6 +144,7 @@ private:
 
     static constexpr int paintMargin = 4;
 
+    bool keyboardFocusVisible = false;
     bool playing = false;
     bool hovered = false;
     bool pressed = false;
@@ -189,6 +192,7 @@ private:
     void startAnimating();
     void step (int direction);
 
+    bool keyboardFocusVisible = false;
     juce::String label, suffix;
     std::vector<int> values;
     int index = 0;
@@ -240,6 +244,7 @@ private:
 
     static constexpr int paintMargin = 8;
 
+    bool keyboardFocusVisible = false;
     juce::String label, sub;
     Look look = Look::Disabled;
     float progress = 0.0f;
@@ -312,6 +317,7 @@ private:
     void timerCallback() override;
     void startAnimating();
 
+    bool keyboardFocusVisible = false;
     std::vector<float> peaks;
     juce::String title { "Main loop" };
     juce::String subtitle { "CLICK TO AUDITION · DRAG TO FL STUDIO" };
@@ -362,6 +368,7 @@ private:
     void timerCallback() override;
     void startAnimating();
 
+    bool keyboardFocusVisible = false;
     juce::String title, subtitle;
     std::vector<float> peaks;
     float playhead = -1.0f;
@@ -422,6 +429,7 @@ private:
     void timerCallback() override;
     void startAnimating();
 
+    bool keyboardFocusVisible = false;
     int number = 0;
     int sourceSlice = 0;
     juce::String detail;
