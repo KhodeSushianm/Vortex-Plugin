@@ -2554,7 +2554,7 @@ void testEdgeCasesAndGolden()
                 mixClip (variation.audio);
             }
 
-            constexpr std::uint64_t kGoldenHash = 0x0000000000000000ULL;
+            constexpr std::uint64_t kGoldenHash = 0xf51c2c60e36c6b81ULL;
             std::ostringstream detail;
             detail << "computed 0x" << std::hex << std::setw (16) << std::setfill ('0') << hash;
             check (hash == kGoldenHash, "golden loop + six variations hash matches", detail.str());
