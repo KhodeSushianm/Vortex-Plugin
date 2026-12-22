@@ -25,6 +25,8 @@ public:
     VortexLookAndFeel();
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
     juce::Font getPopupMenuFont() override;
+    void fillTextEditorBackground (juce::Graphics&, int width, int height, juce::TextEditor&) override;
+    void drawTextEditorOutline (juce::Graphics&, int width, int height, juce::TextEditor&) override;
 };
 
 /** Round icon button: 28px preview play/pause toggle or 24px seed shuffle. */
@@ -35,6 +37,9 @@ public:
     enum class Kind { Preview, Seed };
 
     VortexIconButton (const juce::String& name, Kind buttonKind);
+
+    /** Expands the visual circle bounds to include the paint margin for glow/shadow. */
+    static juce::Rectangle<int> layoutBounds (juce::Rectangle<int> body);
 
     /** Preview button: shows the pause glyph and the "playing" ring. */
     void setPlaying (bool shouldShowPause);
@@ -53,6 +58,8 @@ private:
     void timerCallback() override;
     void startAnimating();
 
+    static constexpr int paintMargin = 9;
+
     Kind kind;
     bool playing = false;
     float hoverT = 0.0f;
@@ -68,9 +75,15 @@ class VortexGhostButton : public juce::Button,
 public:
     explicit VortexGhostButton (const juce::String& text);
 
+    /** Expands the visual button bounds to include the paint margin for shadow/press. */
+    static juce::Rectangle<int> layoutBounds (juce::Rectangle<int> body);
+
     /** Draws the button as the active segment in a two-tab switch. */
     void setSelected (bool shouldBeSelected);
     bool isSelected() const noexcept { return selected; }
+
+    /** Draws the button as a fully rounded pill (used by the mode tabs). */
+    void setPill (bool shouldBePill);
 
     void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -86,10 +99,15 @@ private:
     void timerCallback() override;
     void startAnimating();
 
+    static constexpr int horizontalMargin = 1;
+    static constexpr int topMargin = 1;
+    static constexpr int bottomMargin = 4;
+
     float hoverT = 0.0f;
     float pressT = 0.0f;
     float selectedT = 0.0f;
     bool selected = false;
+    bool pill = false;
     double lastTickMs = 0.0;
 };
 
@@ -100,6 +118,9 @@ class VortexInputButton : public juce::Component,
 {
 public:
     VortexInputButton();
+
+    /** Expands the visual pill bounds to include the paint margin for glow/shadow. */
+    static juce::Rectangle<int> layoutBounds (juce::Rectangle<int> body);
 
     void setPlaying (bool shouldShowPause);
 
@@ -118,6 +139,8 @@ public:
 private:
     void timerCallback() override;
     void startAnimating();
+
+    static constexpr int paintMargin = 4;
 
     bool playing = false;
     bool hovered = false;
@@ -190,6 +213,9 @@ public:
 
     VortexHeroButton();
 
+    /** Expands the visual hero bounds to include the paint margin for halo/shadow. */
+    static juce::Rectangle<int> layoutBounds (juce::Rectangle<int> body);
+
     void setContent (const juce::String& labelText, const juce::String& subText);
     void setLook (Look newLook);
     void setProgress (float newProgress);
@@ -211,6 +237,8 @@ private:
     void timerCallback() override;
     void startAnimating();
     bool isAnimated() const noexcept;
+
+    static constexpr int paintMargin = 8;
 
     juce::String label, sub;
     Look look = Look::Disabled;

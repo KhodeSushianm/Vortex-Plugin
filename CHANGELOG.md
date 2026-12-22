@@ -25,6 +25,16 @@ UI consistency pass and Chops swap fix.
   corner radius.
 - Waveform region shading no longer accumulates progressively brighter layers
   toward later bars, and the playhead band is softer and better balanced.
+- Round and pill buttons (preview, seed shuffle, input audition, hero slice,
+  load sample, mode tabs, chop pager and renders) now reserve a paint margin so
+  their shadows, glows and pressed offsets are no longer cut off at the
+  component edge.
+- The `Variations` / `Chops` mode tabs are fully rounded pills, the `Renders`
+  button sits clear of the bottom edge above the footer, and the footer/hint
+  spacing was rebalanced around it.
+- The editable `Source BPM` field now has rounded corners, a clean focus
+  outline and breathing room below its label; focus rings on the round buttons
+  follow their circular shape.
 
 ## [1.1.0] - 2026-12-22
 
