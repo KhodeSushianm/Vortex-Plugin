@@ -4,7 +4,10 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-22
+
+Milestone release collecting the improvement chain: resource and CPU
+optimisation, UX gaps, Chops mode and test hardening/CI release evidence.
 
 ### Fixed
 
@@ -60,6 +63,15 @@ separate release line.
 - Chops regression tests cover default/validation, reordering, mute, reverse,
   repeats, pitch cache/stretch, splice fades/normalisation, cancellation and
   final-loop-only export.
+- Test hardening for edge paths: the bar/grid matrix now covers 2/4/8/16 bars
+  and 2/4/8/16 slice grids plus the 1-bar odd path; new checks cover 1-bar and
+  16-bar exact lengths, both time-ratio clamps, 96 kHz mono render/export,
+  malformed WAV headers (short `acid`, bad `blockAlign`), cancellation at
+  decode/analysis/planning/render/variation/chop boundaries, and a stored
+  golden render hash for the loop plus six variations.
+- Release 1.1.0: `CMakeLists.txt` version, updated README/CHANGELOG, Windows CI
+  test/benchmark/VST3 artifact confirmation, and tag `v1.1.0` publishing the
+  versioned zip with SHA-256 through the release job.
 - Manual source-tempo override in the top bar (`SOURCE BPM`): type any value
   from 20 to 300 BPM, or `AUTO`/empty to use the detected tempo. The value is
   persisted in the session and invalidates a rendered loop so it is re-sliced
