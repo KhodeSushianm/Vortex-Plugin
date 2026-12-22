@@ -1165,6 +1165,15 @@ void testEngine()
         check (result.decodeMs >= 0.0 && result.renderMs >= 0.0, "timings are filled in");
         check (! stages.empty() && stages.back() == "done", "progress reports the done stage");
         check (result.variations.size() == 6, "engine builds all six variations by default");
+        check (result.arrangements.size() == 4,
+               "offline engine returns all four intelligent arrangement maps");
+
+        bool arrangementShapes = result.arrangements.size() == 4;
+        for (const auto& arrangement : result.arrangements)
+            arrangementShapes = arrangementShapes
+                                && arrangement.events.size()
+                                       == static_cast<size_t> (arrangement.bars * result.plan.slicesPerBar);
+        check (arrangementShapes, "offline engine arrangement maps match their requested grid dimensions");
 
         bool variationShapes = result.variations.size() == 6;
 
@@ -1229,6 +1238,16 @@ void testEngine()
     }, &cancelDuringVariations);
     check (! cancelledVariations.ok && cancelledVariations.error == "cancelled",
            "cancellation during variation generation stops the run");
+
+    std::atomic<bool> cancelDuringArrangements { false };
+    const auto cancelledArrangements = engine.run (request, [&] (vortex::engine::EngineStage stage, float,
+                                                                  const std::string& message)
+    {
+        if (stage == vortex::engine::EngineStage::Rendering && message == "building intelligent arrangements")
+            cancelDuringArrangements.store (true);
+    }, &cancelDuringArrangements);
+    check (! cancelledArrangements.ok && cancelledArrangements.error == "cancelled",
+           "cancellation during intelligent arrangement planning stops the run");
 
     // Decoder failure is surfaced.
     InMemoryDecoder broken;
@@ -2041,6 +2060,14 @@ void testIntelligentArrangementEngine()
     check (arrangement::generateIntelligentArrangements (plan, {}, request, noFeatures, &error)
                && noFeatures.size() == 4,
            "planner remains deterministic and usable when analysis features are unavailable", error);
+
+    auto malformedPlan = plan;
+    malformedPlan.bars = std::numeric_limits<int>::max();
+    malformedPlan.slicesPerBar = 2;
+    malformedPlan.sliceCount = 1;
+    check (! arrangement::generateIntelligentArrangements (malformedPlan, features, request, repeated, &error)
+               && repeated.empty(),
+           "malformed loop dimensions are rejected before integer multiplication");
 
     auto invalid = request;
     invalid.creativity = 1.5f;

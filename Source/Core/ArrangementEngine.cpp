@@ -52,8 +52,13 @@ bool validate (const loop::LoopPlan& plan, const ArrangementRequest& request, st
         return false;
     };
 
-    if (! plan.valid || plan.bars <= 0 || plan.slicesPerBar <= 0
-        || plan.sliceCount != plan.bars * plan.slicesPerBar)
+    if (! plan.valid || plan.bars <= 0 || plan.slicesPerBar <= 0)
+        return fail ("intelligent arrangement requires a valid, complete loop plan");
+
+    if (plan.bars > std::numeric_limits<int>::max() / plan.slicesPerBar)
+        return fail ("loop plan slice count is outside the supported range");
+
+    if (plan.sliceCount != plan.bars * plan.slicesPerBar)
         return fail ("intelligent arrangement requires a valid, complete loop plan");
 
     if (request.bars < 1 || request.bars > 64)
