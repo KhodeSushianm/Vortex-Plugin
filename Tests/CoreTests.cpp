@@ -2881,6 +2881,9 @@ void testMusicalEventModel()
 
     const auto badTempo = vortex::music::buildEventTimeline (clip, {}, {}, 0.0);
     check (! badTempo.valid && ! badTempo.error.empty(), "invalid BPM is rejected");
+    const auto extremeGrid = vortex::music::buildEventTimeline (
+        clip, {}, {}, 120.0, std::numeric_limits<double>::max());
+    check (! extremeGrid.valid, "unrepresentable beat-grid positions are rejected safely");
     const auto badMeter = vortex::music::buildEventTimeline (
         clip, {}, {}, 120.0, 0.0, vortex::music::EventModelSettings { 0 });
     check (! badMeter.valid, "invalid meter is rejected");

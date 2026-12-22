@@ -150,9 +150,26 @@ EventTimeline buildEventTimeline (const AudioClip& clip,
         event.sourceEndFrame = endFrame;
         event.startSeconds = static_cast<double> (startFrame) / clip.sampleRate;
         event.endSeconds = static_cast<double> (endFrame) / clip.sampleRate;
-        event.startBeat = (event.startSeconds - firstBeatSeconds) * beatsPerSecond;
-        event.durationBeats = (event.endSeconds - event.startSeconds) * beatsPerSecond;
-        event.barIndex = static_cast<std::int64_t> (std::floor (event.startBeat / settings.beatsPerBar));
+        // Compute in extended precision and validate before converting the bar
+        // coordinate to int64_t. A finite but extreme grid origin can otherwise
+        // make the floating-to-integer conversion undefined.
+        const auto startBeatWide = (static_cast<long double> (event.startSeconds)
+                                    - static_cast<long double> (firstBeatSeconds))
+                                   * static_cast<long double> (beatsPerSecond);
+        const auto durationBeatsWide = (static_cast<long double> (event.endSeconds)
+                                        - static_cast<long double> (event.startSeconds))
+                                       * static_cast<long double> (beatsPerSecond);
+        const auto barIndexWide = std::floor (startBeatWide
+                                              / static_cast<long double> (settings.beatsPerBar));
+        if (! std::isfinite (startBeatWide) || ! std::isfinite (durationBeatsWide)
+            || ! std::isfinite (barIndexWide)
+            || barIndexWide < static_cast<long double> (std::numeric_limits<std::int64_t>::min())
+            || barIndexWide > static_cast<long double> (std::numeric_limits<std::int64_t>::max()))
+            return fail ("beat-grid position is outside the supported range");
+
+        event.startBeat = static_cast<double> (startBeatWide);
+        event.durationBeats = static_cast<double> (durationBeatsWide);
+        event.barIndex = static_cast<std::int64_t> (barIndexWide);
         event.beatInBar = positiveModulo (event.startBeat, static_cast<double> (settings.beatsPerBar));
         event.features = feature;
         result.events.push_back (std::move (event));
