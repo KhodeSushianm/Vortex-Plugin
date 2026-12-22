@@ -1167,6 +1167,16 @@ void testEngine()
         check (result.variations.size() == 6, "engine builds all six variations by default");
         check (result.arrangements.size() == 4,
                "offline engine returns all four intelligent arrangement maps");
+        check (result.arrangementAudio.size() == 4,
+               "offline engine renders all four intelligent arrangement audio outputs");
+        bool arrangementAudioShapes = result.arrangementAudio.size() == 4;
+        for (const auto& audio : result.arrangementAudio)
+            arrangementAudioShapes = arrangementAudioShapes && ! audio.isEmpty()
+                                     && audio.numFrames() == result.loopAudio.numFrames()
+                                     && audio.numChannels() == result.loopAudio.numChannels()
+                                     && audio.sampleRate == result.loopAudio.sampleRate;
+        check (arrangementAudioShapes,
+               "offline arrangement audio preserves loop length, channel count and sample rate");
 
         bool arrangementShapes = result.arrangements.size() == 4;
         for (const auto& arrangement : result.arrangements)
