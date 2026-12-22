@@ -84,9 +84,34 @@ juce::Font VortexLookAndFeel::getPopupMenuFont()
     return onyx::uiFont (12.5f, false, 0.02f);
 }
 
+void VortexLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
+{
+    g.setColour (editor.findColour (juce::TextEditor::backgroundColourId));
+    g.fillRoundedRectangle (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height), 6.0f);
+}
+
+void VortexLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
+{
+    if (editor.isReadOnly())
+        return;
+
+    const auto bounds = juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height)).reduced (0.5f);
+    const bool focused = editor.hasKeyboardFocus (true);
+    const auto colour = editor.findColour (focused ? juce::TextEditor::focusedOutlineColourId
+                                                   : juce::TextEditor::outlineColourId);
+    g.setColour (colour);
+    g.drawRoundedRectangle (bounds, 6.0f, focused ? 1.5f : 1.0f);
+}
+
 //==============================================================================
 // Icon button (preview toggle + seed shuffle)
 //==============================================================================
+juce::Rectangle<int> VortexIconButton::layoutBounds (juce::Rectangle<int> body)
+{
+    return { body.getX() - paintMargin, body.getY() - paintMargin,
+             body.getWidth() + paintMargin * 2, body.getHeight() + paintMargin * 2 };
+}
+
 VortexIconButton::VortexIconButton (const juce::String& name, Kind buttonKind)
     : juce::Button (name), kind (buttonKind)
 {
@@ -191,7 +216,7 @@ void VortexIconButton::focusLost (juce::Component::FocusChangeType cause) { juce
 
 void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 {
-    const auto bounds = getLocalBounds().toFloat();
+    const auto body = getLocalBounds().toFloat().reduced (static_cast<float> (paintMargin));
     const bool enabled = isEnabled();
     const float hover = enabled ? hoverT : 0.0f;
     const float press = enabled ? pressT : 0.0f;
@@ -200,7 +225,7 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     if (fade)
         g.beginTransparencyLayer (0.45f);
 
-    const auto circle = bounds.reduced (0.5f).translated (0.0f, press * 1.1f);
+    const auto circle = body.reduced (0.5f).translated (0.0f, press * 1.1f);
 
     if (kind == Kind::Preview && playing)
     {
@@ -294,13 +319,20 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     if (hasKeyboardFocus (true))
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+        g.drawEllipse (circle.expanded (2.25f), 2.0f);
     }
 }
 
 //==============================================================================
 // Ghost button ("Load sample")
 //==============================================================================
+juce::Rectangle<int> VortexGhostButton::layoutBounds (juce::Rectangle<int> body)
+{
+    return { body.getX() - horizontalMargin, body.getY() - topMargin,
+             body.getWidth() + horizontalMargin * 2,
+             body.getHeight() + topMargin + bottomMargin };
+}
+
 VortexGhostButton::VortexGhostButton (const juce::String& text)
     : juce::Button (text)
 {
@@ -308,6 +340,15 @@ VortexGhostButton::VortexGhostButton (const juce::String& text)
     setTitle (text);
     setDescription ("Choose an audio sample, or cancel the current operation while it is running.");
     setClickingTogglesState (false);
+}
+
+void VortexGhostButton::setPill (bool shouldBePill)
+{
+    if (pill == shouldBePill)
+        return;
+
+    pill = shouldBePill;
+    repaint();
 }
 
 void VortexGhostButton::setSelected (bool shouldBeSelected)
@@ -409,7 +450,13 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
     if (fade)
         g.beginTransparencyLayer (0.45f);
 
-    const auto body = getLocalBounds().toFloat().translated (0.0f, press * 1.0f);
+    const auto layout = getLocalBounds().toFloat()
+                            .withTrimmedLeft (static_cast<float> (horizontalMargin))
+                            .withTrimmedRight (static_cast<float> (horizontalMargin))
+                            .withTrimmedTop (static_cast<float> (topMargin))
+                            .withTrimmedBottom (static_cast<float> (bottomMargin));
+    const auto body = layout.translated (0.0f, press * 1.0f);
+    const float corner = pill ? body.getHeight() * 0.5f : 8.0f;
     const auto top = juce::Colour::fromRGB (29, 33, 39)
                          .interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover)
                          .interpolatedWith (juce::Colour::fromRGB (45, 50, 59), sel * 0.9f);
@@ -418,14 +465,14 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
                             .interpolatedWith (juce::Colour::fromRGB (27, 30, 36), sel * 0.9f);
 
     g.setColour (juce::Colours::black.withAlpha (0.38f));
-    g.fillRoundedRectangle (body.translated (0.0f, 2.5f).expanded (0.5f), 8.0f);
+    g.fillRoundedRectangle (body.translated (0.0f, 2.5f).expanded (0.5f), corner);
 
-    onyx::fillRoundedGradient (g, body, 8.0f, top, bottom);
+    onyx::fillRoundedGradient (g, body, corner, top, bottom);
 
     {
         juce::Graphics::ScopedSaveState state (g);
         juce::Path clip;
-        clip.addRoundedRectangle (body, 8.0f);
+        clip.addRoundedRectangle (body, corner);
         g.reduceClipRegion (clip);
         g.setColour (juce::Colours::white.withAlpha (0.06f + 0.03f * hover + 0.04f * sel));
         g.fillRect (body.withHeight (1.0f));
@@ -435,7 +482,7 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
                             .interpolatedWith (juce::Colour::fromRGB (74, 82, 94), hover)
                             .interpolatedWith (onyx::white.withAlpha (0.68f), sel);
     g.setColour (border);
-    g.drawRoundedRectangle (body.reduced (0.5f), 8.0f, 1.0f);
+    g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
 
     g.setColour (onyx::text.interpolatedWith (onyx::white, sel));
     g.setFont (onyx::uiFont (11.0f, true, 0.08f));
@@ -447,13 +494,19 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
     if (hasKeyboardFocus (true))
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+        g.drawRoundedRectangle (layout.reduced (1.5f), std::max (2.0f, (pill ? layout.getHeight() * 0.5f : 8.0f) - 1.5f), 2.0f);
     }
 }
 
 //==============================================================================
 // Input audition pill
 //==============================================================================
+juce::Rectangle<int> VortexInputButton::layoutBounds (juce::Rectangle<int> body)
+{
+    return { body.getX() - paintMargin, body.getY() - paintMargin,
+             body.getWidth() + paintMargin * 2, body.getHeight() + paintMargin * 2 };
+}
+
 VortexInputButton::VortexInputButton()
 {
     setWantsKeyboardFocus (true);
@@ -556,10 +609,10 @@ void VortexInputButton::focusLost (juce::Component::FocusChangeType) { repaint()
 
 void VortexInputButton::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
+    const auto layout = getLocalBounds().toFloat().reduced (static_cast<float> (paintMargin));
     const float hover = hoverT;
     const float press = pressT;
-    const auto body = bounds.translated (0.0f, press * 0.8f);
+    const auto body = layout.translated (0.0f, press * 0.8f);
 
     // Soft shadow so the pill lifts off the waveform.
     g.setColour (juce::Colours::black.withAlpha (0.45f));
@@ -615,7 +668,7 @@ void VortexInputButton::paint (juce::Graphics& g)
     if (hasKeyboardFocus (true))
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+        g.drawRoundedRectangle (layout.reduced (1.5f), std::max (2.0f, layout.getHeight() * 0.5f - 1.5f), 2.0f);
     }
 }
 
@@ -1160,13 +1213,19 @@ void VortexKnob::paint (juce::Graphics& g)
     if (hasKeyboardFocus (true))
     {
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 12.0f, 2.0f);
     }
 }
 
 //==============================================================================
 // Hero button
 //==============================================================================
+juce::Rectangle<int> VortexHeroButton::layoutBounds (juce::Rectangle<int> body)
+{
+    return { body.getX() - paintMargin, body.getY() - paintMargin,
+             body.getWidth() + paintMargin * 2, body.getHeight() + paintMargin * 2 };
+}
+
 VortexHeroButton::VortexHeroButton()
 {
     setWantsKeyboardFocus (true);
@@ -1349,9 +1408,9 @@ void VortexHeroButton::focusLost (juce::Component::FocusChangeType) { repaint();
 
 void VortexHeroButton::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
-    const auto centre = bounds.getCentre();
-    const float ringRadius = std::min (bounds.getWidth(), bounds.getHeight()) * 0.5f - 1.25f;
+    const auto body = getLocalBounds().toFloat().reduced (static_cast<float> (paintMargin));
+    const auto centre = body.getCentre();
+    const float ringRadius = std::min (body.getWidth(), body.getHeight()) * 0.5f - 1.25f;
     constexpr float ringWidth = 2.5f;
     const bool disabled = look == Look::Disabled;
     const bool rendering = look == Look::Rendering;
@@ -1371,7 +1430,7 @@ void VortexHeroButton::paint (juce::Graphics& g)
         }
 
         g.setColour (juce::Colours::white.withAlpha (0.045f * ringOpacity));
-        g.drawEllipse (bounds.reduced (0.5f), 1.0f);
+        g.drawEllipse (body.reduced (0.5f), 1.0f);
 
         if (! disabled)
         {
@@ -1540,8 +1599,10 @@ void VortexHeroButton::paint (juce::Graphics& g)
 
     if (hasKeyboardFocus (true))
     {
+        const float focusRadius = ringRadius + 3.25f;
         g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 8.0f, 2.0f);
+        g.drawEllipse (centre.x - focusRadius, centre.y - focusRadius,
+                       focusRadius * 2.0f, focusRadius * 2.0f, 2.0f);
     }
 }
 
