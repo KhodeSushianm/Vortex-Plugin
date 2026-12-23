@@ -3156,7 +3156,11 @@ void VortexChopTile::mouseUp (const juce::MouseEvent& e)
     }
     else
     {
+        const bool wasPressed = pressed;
         pressed = false;
+
+        if (wasPressed && e.mods.isLeftButtonDown() && onClick != nullptr)
+            onClick();
     }
 
     startAnimating();

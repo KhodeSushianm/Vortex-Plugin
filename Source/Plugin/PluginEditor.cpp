@@ -334,6 +334,17 @@ inline constexpr int   tileW      = 188;
 inline constexpr int   tileWide   = 288;
 inline constexpr int   tileH      = 84;
 inline constexpr int   tileGap    = 12;
+
+// Chop pad: two rows of eight, forward on top and reversed below, like the
+// RevChop pad. One page holds `padSlots` output slots.
+inline constexpr int   padCols    = 8;
+inline constexpr int   padSlots   = 8;
+inline constexpr int   padX       = 24;
+inline constexpr int   padW       = 932;
+inline constexpr int   padGap     = 8;
+inline constexpr int   padRowH    = 78;
+inline constexpr int   padRow0Y   = 432;
+inline constexpr int   padRow1Y   = 528;
 inline constexpr float rightX     = 636.0f;
 inline constexpr float rightW     = 320.0f;
 inline constexpr float footerTop  = 646.0f;
@@ -998,7 +1009,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     chopPrevButton.setPill (true);
     chopPrevButton.setExplicitFocusOrder (12);
     chopPrevButton.setTitle ("Previous chop page");
-    chopPrevButton.setDescription ("Show the previous six chops.");
+    chopPrevButton.setDescription ("Show the previous eight chops.");
     chopPrevButton.setTooltip ("Previous page of chops.");
     chopPrevButton.onClick = [this] { turnChopPage (-1); };
     surface->addAndMakeVisible (chopPrevButton);
@@ -1006,26 +1017,39 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     chopNextButton.setPill (true);
     chopNextButton.setExplicitFocusOrder (13);
     chopNextButton.setTitle ("Next chop page");
-    chopNextButton.setDescription ("Show the next six chops.");
+    chopNextButton.setDescription ("Show the next eight chops.");
     chopNextButton.setTooltip ("Next page of chops.");
     chopNextButton.onClick = [this] { turnChopPage (1); };
     surface->addAndMakeVisible (chopNextButton);
 
     mainRow.setExplicitFocusOrder (13);
 
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < m::padCols * 2; ++i)
     {
         auto tile = std::make_unique<VortexChopTile>();
         tile->setExplicitFocusOrder (14 + i);
-        const int slot = i;
+        const int slot = i % m::padCols;
+        const bool reversedRow = i >= m::padCols;
+
         tile->onContextMenu = [this, slot] (juce::Point<int> screenPos)
         {
             if (fxMode) showFxMenu (slot, screenPos);
             else showChopMenu (slot, screenPos);
         };
-        tile->onDragStart = [this, slot] { beginChopDrag (slot); };
-        tile->onDragMove = [this, slot] (juce::Point<int> screenPos) { updateChopDrag (slot, screenPos); };
-        tile->onDragEnd = [this, slot] (juce::Point<int> screenPos) { endChopDrag (slot, screenPos); };
+
+        if (reversedRow)
+        {
+            // The lower row is the reversed copy of the upper row: a click
+            // flips the slot, a drag would be ambiguous, so it stays click-only.
+            tile->onClick = [this, slot] { toggleChopReverse (slot); };
+        }
+        else
+        {
+            tile->onDragStart = [this, slot] { beginChopDrag (slot); };
+            tile->onDragMove = [this, slot] (juce::Point<int> screenPos) { updateChopDrag (slot, screenPos); };
+            tile->onDragEnd = [this, slot] (juce::Point<int> screenPos) { endChopDrag (slot, screenPos); };
+        }
+
         tile->onScroll = [this] (int direction) { turnChopPage (direction); };
         tile->setVisible (false);
         surface->addAndMakeVisible (*tile);
@@ -1155,6 +1179,7 @@ void VortexAudioProcessorEditor::paintChrome (juce::Graphics& g) const
     paintRightColumn (g);
     paintGridHeader (g);
     paintGridEmptyNote (g);
+    paintChopRows (g);
     paintChopsPager (g);
     paintFooter (g);
 }
@@ -1617,7 +1642,8 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
     if (chopsMode && state == ViewState::Ready)
         return;
 
-    const juce::Rectangle<float> area (m::margin, m::tilesY, m::mainRowW, 180.0f);
+    const juce::Rectangle<float> area (static_cast<float> (m::padX), static_cast<float> (m::padRow0Y),
+                                       static_cast<float> (m::padW), 174.0f);
     onyx::drawDashedRoundedRect (g, area.reduced (0.5f), 12.0f, juce::Colour::fromRGB (32, 36, 42), 1.0f, 4.0f, 3.0f);
 
     juce::String title;
@@ -1960,8 +1986,8 @@ void VortexAudioProcessorEditor::layoutSurface()
     arrangementsTab.setBounds (VortexGhostButton::layoutBounds ({ 115, 401, 98, 22 }));
     chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 27, 401, 120, 22 }));
     fxTab.setBounds (VortexGhostButton::layoutBounds ({ 153, 401, 60, 22 }));
-    chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 508, 401, 48, 22 }));
-    chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 564, 401, 48, 22 }));
+    chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 816, 401, 48, 22 }));
+    chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 872, 401, 48, 22 }));
 
     // Tiles keep a paint margin for hover lifts, halos and swap flashes. Arrange
     // mode shows four wider tiles in two columns, so the grid never has holes.
@@ -1982,8 +2008,20 @@ void VortexAudioProcessorEditor::layoutSurface()
     for (size_t i = 0; i < variationTiles.size(); ++i)
         variationTiles[i]->setBounds (cellBounds (static_cast<int> (i)));
 
+    // Chop pad: full-width rows of eight so the pad reads like a chop strip.
+    const int padTileW = (m::padW - m::padGap * (m::padCols - 1)) / m::padCols;
+
     for (size_t i = 0; i < chopTiles.size(); ++i)
-        chopTiles[i]->setHomeBounds (cellBounds (static_cast<int> (i)));
+    {
+        const int col = static_cast<int> (i) % m::padCols;
+        const int row = static_cast<int> (i) / m::padCols;
+        const int y = row == 0 ? m::padRow0Y : m::padRow1Y;
+
+        chopTiles[i]->setHomeBounds ({ m::padX - tilePad + col * (padTileW + m::padGap),
+                                       y - tilePad,
+                                       padTileW + tilePad * 2,
+                                       m::padRowH + tilePad * 2 });
+    }
 }
 
 //==============================================================================
@@ -2416,7 +2454,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
     {
         lastChopUiRevision = chopUiRevision;
         chromeTextT = 0.0f;
-        repaint (24, 406, 588, 236);
+        repaint (24, 398, 932, 246);
     }
 
     if (state != currentState)
@@ -2549,7 +2587,7 @@ void VortexAudioProcessorEditor::timerCallback()
             repaint (0, 0, getWidth(), 52);
             repaint (24, 70, 588, 256);
             repaint (636, 302, 320, 28);
-            repaint (24, 406, 588, 236);
+            repaint (24, 398, 932, 246);
         }
     }
 
@@ -4058,7 +4096,7 @@ int VortexAudioProcessorEditor::chopPageCount() const
         return 1;
 
     const int total = rendered.ok ? rendered.plan.sliceCount : static_cast<int> (chopEdits.size());
-    return std::max (1, (total + 5) / 6);
+    return std::max (1, (total + m::padSlots - 1) / m::padSlots);
 }
 
 void VortexAudioProcessorEditor::setChopsMode (bool enabled)
@@ -4390,23 +4428,25 @@ void VortexAudioProcessorEditor::updateChopTiles()
     const auto state = viewState();
     const bool active = (chopsMode || fxMode) && state == ViewState::Ready;
     const bool busy = job != nullptr || chopsRendering;
-    const int pageStart = fxMode ? 0 : chopsPage * 6;
+    const int pageStart = fxMode ? 0 : chopsPage * m::padSlots;
 
     if ((! active || busy) && (chopDragSource >= 0 || chopDragGhost.isValid()))
     {
         chopDragSource = -1;
         chopDragTarget = -1;
         chopDragGhost = {};
-        repaint (24, 406, 588, 236);
+        repaint (24, 398, 932, 246);
     }
 
     for (size_t i = 0; i < chopTiles.size(); ++i)
     {
         auto& tile = *chopTiles[i];
-        const int slotIndex = pageStart + static_cast<int> (i);
+        const int col = static_cast<int> (i) % m::padCols;
+        const bool reversedRow = static_cast<int> (i) >= m::padCols;
+        const int slotIndex = pageStart + col;
         const int slotCount = fxMode ? static_cast<int> (fxSlots.size())
                                      : static_cast<int> (chopEdits.size());
-        const bool valid = active && slotIndex >= 0 && slotIndex < slotCount;
+        const bool valid = active && slotIndex < slotCount && (! reversedRow || ! fxMode);
 
         tile.setVisible (valid);
 
@@ -4434,16 +4474,53 @@ void VortexAudioProcessorEditor::updateChopTiles()
         {
             peaks = chopPeaks[static_cast<size_t> (edit.sliceIndex)];
 
-            if (edit.reverse)
+            // The lower row always previews the reversed shape, the upper row
+            // previews the slot exactly as it will render.
+            if (edit.reverse != reversedRow)
                 std::reverse (peaks.begin(), peaks.end());
         }
 
         tile.setInteractive (! busy);
         tile.setDimmed (false);
-        tile.setDragState (chopDragSource == slotIndex,
-                           chopDragTarget == slotIndex && chopDragSource != slotIndex);
-        tile.setContent (slotIndex + 1, edit.sliceIndex, describeChopEdit (edit), std::move (peaks), edit.muted);
+        tile.setDragState (! reversedRow && chopDragSource == slotIndex,
+                           ! reversedRow && chopDragTarget == slotIndex && chopDragSource != slotIndex);
+        tile.setContent (slotIndex + 1, edit.sliceIndex,
+                         reversedRow ? juce::String (edit.sliceIndex == vortex::chops::kEmptySlice ? "Empty"
+                                                                                               : "Reversed")
+                                     : describeChopEdit (edit),
+                         std::move (peaks), edit.muted,
+                         reversedRow ? juce::String ("REV") : juce::String());
     }
+}
+
+void VortexAudioProcessorEditor::toggleChopReverse (int localSlot)
+{
+    if (job != nullptr || chopsRendering || ! chopsMode || fxMode || viewState() != ViewState::Ready
+        || isChopSwapAnimating())
+        return;
+
+    const int slotIndex = chopsPage * m::padSlots + localSlot;
+
+    if (slotIndex < 0 || slotIndex >= static_cast<int> (chopEdits.size()))
+        return;
+
+    auto& edit = chopEdits[static_cast<size_t> (slotIndex)];
+
+    if (edit.sliceIndex == vortex::chops::kEmptySlice)
+    {
+        setStatus ("Slot " + juce::String (slotIndex + 1).paddedLeft ('0', 2) + " is empty.", true);
+        return;
+    }
+
+    pushChopUndo();
+    edit.reverse = ! edit.reverse;
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    persistChopsState();
+    setStatus ("Chop " + juce::String (slotIndex + 1).paddedLeft ('0', 2)
+                   + (edit.reverse ? " plays reversed." : " plays forward."),
+               false);
+    updateControls();
 }
 
 void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
@@ -4457,8 +4534,8 @@ void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
         return;
 
     const int pages = chopPageCount();
-    const int first = chopsPage * 6 + 1;
-    const int last = std::min (total, chopsPage * 6 + 6);
+    const int first = chopsPage * m::padSlots + 1;
+    const int last = std::min (total, chopsPage * m::padSlots + m::padSlots);
     juce::String label;
 
     if (fxMode)
@@ -4482,7 +4559,7 @@ void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
         label << juce::String (total) << " chops";
 
     const auto font = onyx::uiFont (10.0f, true, 0.12f);
-    constexpr float maxWidth = 256.0f;
+    constexpr float maxWidth = 320.0f;
     label = onyx::ellipsize (font, label.toUpperCase(), maxWidth);
     const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
     const float textAlpha = 0.35f + 0.65f * textIn;
@@ -4490,8 +4567,34 @@ void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
 
     g.setColour (onyx::faint.withMultipliedAlpha (textAlpha));
     g.setFont (font);
-    g.drawText (label, juce::Rectangle<float> (240.0f, 408.0f + textShift, maxWidth, 24.0f),
+    g.drawText (label, juce::Rectangle<float> (m::padX, 406.0f + textShift, 560.0f, 24.0f),
                 juce::Justification::centredRight, false);
+}
+
+void VortexAudioProcessorEditor::paintChopRows (juce::Graphics& g) const
+{
+    if ((! chopsMode && ! fxMode) || viewState() != ViewState::Ready)
+        return;
+
+    const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
+    const float textAlpha = 0.35f + 0.65f * textIn;
+    const auto font = onyx::uiFont (9.5f, true, 0.24f);
+
+    g.setColour (onyx::faint.withMultipliedAlpha (textAlpha));
+    g.setFont (font);
+    g.drawText ("FORWARD",
+                juce::Rectangle<float> (240.0f, 404.0f, 140.0f, 24.0f),
+                juce::Justification::centredLeft, false);
+
+    if (fxMode)
+        return;
+
+    g.setColour (onyx::faint.withMultipliedAlpha (textAlpha));
+    g.setFont (font);
+    g.drawText ("REVERSED  " + onyx::midDot() + "  CLICK A CHOP TO PLAY IT BACKWARDS",
+                juce::Rectangle<float> (static_cast<float> (m::padX), 511.0f,
+                                        static_cast<float> (m::padW), 15.0f),
+                juce::Justification::centred, false);
 }
 
 void VortexAudioProcessorEditor::setChopPage (int page)
@@ -4520,17 +4623,20 @@ void VortexAudioProcessorEditor::turnChopPage (int delta)
 
 int VortexAudioProcessorEditor::chopSlotAtScreen (juce::Point<int> screenPos) const
 {
-    const int pageStart = chopsPage * 6;
+    const int pageStart = chopsPage * m::padSlots;
 
     for (size_t i = 0; i < chopTiles.size(); ++i)
     {
+        if (static_cast<int> (i) >= m::padCols)
+            break;
+
         if (! chopTiles[i]->isVisible())
             continue;
 
         if (! chopTiles[i]->getScreenBounds().contains (screenPos))
             continue;
 
-        const int slotIndex = pageStart + static_cast<int> (i);
+        const int slotIndex = pageStart + static_cast<int> (i) % m::padCols;
         return slotIndex < static_cast<int> (chopEdits.size()) ? slotIndex : -1;
     }
 
@@ -4543,7 +4649,7 @@ void VortexAudioProcessorEditor::beginChopDrag (int localSlot)
         || isChopSwapAnimating())
         return;
 
-    const int slotIndex = chopsPage * 6 + localSlot;
+    const int slotIndex = chopsPage * m::padSlots + localSlot;
 
     if (slotIndex < 0 || slotIndex >= static_cast<int> (chopEdits.size()))
         return;
@@ -4573,7 +4679,7 @@ void VortexAudioProcessorEditor::updateChopDrag (int localSlot, juce::Point<int>
     if (chopDragCursor != localCursor)
     {
         chopDragCursor = localCursor;
-        repaint (24, 406, 588, 236);
+        repaint (24, 398, 932, 246);
     }
 
     const int target = chopSlotAtScreen (screenPos);
@@ -4597,7 +4703,7 @@ void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> sc
     chopDragSource = -1;
     chopDragTarget = -1;
     chopDragGhost = {};
-    repaint (24, 406, 588, 236);
+    repaint (24, 398, 932, 246);
 
     if (target < 0 || target >= static_cast<int> (chopEdits.size()) || source == target)
     {
@@ -4619,7 +4725,7 @@ void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> sc
                false);
     updateControls();
 
-    const int pageStart = chopsPage * 6;
+    const int pageStart = chopsPage * m::padSlots;
     const int sourceLocal = source - pageStart;
     const int targetLocal = target - pageStart;
 
@@ -4643,7 +4749,7 @@ void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> s
     if (fxMode)
         return;
 
-    const int slotIndex = chopsPage * 6 + localSlot;
+    const int slotIndex = chopsPage * m::padSlots + localSlot;
 
     if (slotIndex < 0 || slotIndex >= static_cast<int> (chopEdits.size()))
         return;

@@ -451,6 +451,7 @@ public:
     bool isSwapAnimating() const noexcept { return swapT < 1.0f; }
 
     std::function<void (juce::Point<int>)> onContextMenu;
+    std::function<void()> onClick;
     std::function<void()> onDragStart;
     std::function<void (juce::Point<int>)> onDragMove;
     std::function<void (juce::Point<int>)> onDragEnd;
@@ -590,7 +591,9 @@ private:
     bool writeChopsFinalFile (std::string* error = nullptr);
     bool ensureChopsFinalFile();
     void updateChopTiles();
+    void toggleChopReverse (int localSlot);
     void paintChopsPager (juce::Graphics&) const;
+    void paintChopRows (juce::Graphics&) const;
     bool isChopSwapAnimating() const;
     int chopPageCount() const;
     void setChopPage (int page);

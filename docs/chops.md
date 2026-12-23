@@ -27,9 +27,14 @@ frames.
 
 ## UI behaviour
 
-- The `CHOPS | FX` switch sits in the 3 x 2 grid header.
-- Chops are numbered in output order and shown six per page with a mini
-  waveform and pager controls. Mouse wheel over a tile turns pages.
+- The `CHOPS | FX` switch sits in the pad header.
+- The pad follows the RevChop arrangement: a full-width `FORWARD` row of eight
+  chops sits above a `REVERSED` row of the same eight chops. Chops are numbered
+  in output order and shown eight per page with a mini waveform and pager
+  controls. Mouse wheel over a tile turns pages.
+- Clicking a chop in the `REVERSED` row flips that slot between forward and
+  reverse, so the lower row is a one-click reverse for the upper row.
+- The `NEXT` and `PREV` pills sit at the right end of the pad header.
 - Left-click drag carries a translucent copy of the tile and places that chop
   in the slot under the cursor. The source slot keeps its chop, so the same
   chop can fill several slots.

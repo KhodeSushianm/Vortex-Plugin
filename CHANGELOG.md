@@ -4,6 +4,17 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.4.0] - 2026-12-23
+
+### Changed
+
+- The chop pad now follows the RevChop layout: a full-width `FORWARD` row of
+  eight chops sits above a `REVERSED` row of the same eight chops, and the
+  pager pills moved to the right end of the pad header. Eight chops show per
+  page instead of six.
+- Clicking a chop in the `REVERSED` row flips that slot between forward and
+  reverse. The lower row always previews the reversed waveform.
+
 ## [1.3.0] - 2026-12-23
 
 Chops became a manual pad instead of a reorder list, and a six-slot effect rack
