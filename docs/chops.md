@@ -1,7 +1,8 @@
 # Chops mode
 
-Chops mode turns the rendered loop into a grid of editable slices without
-changing the main loop renderer or the six seeded variations.
+Chops mode turns the rendered loop into a grid of editable slices. It is the
+main view: the pad opens after every `SLICE`, and the automatic variation and
+arrangement tabs are hidden.
 
 ## Editing model
 
@@ -26,15 +27,18 @@ frames.
 
 ## UI behaviour
 
-- The `VARIATIONS | CHOPS` switch sits in the 3 x 2 grid header.
+- The `CHOPS | FX` switch sits in the 3 x 2 grid header.
 - Chops are numbered in output order and shown six per page with a mini
   waveform and pager controls. Mouse wheel over a tile turns pages.
 - Left-click drag carries a translucent copy of the tile and places that chop
   in the slot under the cursor. The source slot keeps its chop, so the same
   chop can fill several slots.
 - Right-click opens Reverse, Pitch (`-12..+12`), Repeat (x2/x3/x4), Mute,
-  Duplicate To Next Slot, Clear Slot and Reset. A cleared slot renders
-  silence. There are no Move Left/Right entries.
+  Duplicate To Next Slot, Clear Slot, `Shuffle Pad` and Reset. A cleared slot
+  renders silence. There are no Move Left/Right entries.
+- The `RANDOM` button in the right column (or `Shuffle Pad`) builds a seeded
+  random pad: random slices, rests, reverses, pitch shifts and repeats. The
+  same seed always builds the same pad, and the seed row shows its value.
 - The hero button becomes `RENDER CHOPS`. Rendering runs on a worker thread and
   can be cancelled with Escape or the load/cancel button.
 - When rendering finishes, a final-output tile appears. Click it (or press

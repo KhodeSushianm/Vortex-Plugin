@@ -75,29 +75,16 @@ contract, preview protocol, state XML v3 or Onyx layout:
 
 See `docs/phase-4.md` for the Phase 4 spec and install steps.
 
-## What Arrange mode does
+## Modes
 
-After a loop is rendered, the mode switch offers `VARIATIONS`, `ARRANGE` and
-`CHOPS`. `ARRANGE` shows four structural arrangements of the same rendered
-slices, each on the destination grid:
-
-* **Faithful Flow** — repeats the source bar order without structural edits.
-* **Energy Arc** — orders whole source bars by measured energy to form a
-  low-to-high phrase contour.
-* **Broken Groove** — keeps every downbeat and exchanges selected offbeat
-  subdivisions inside the bar.
-* **Breakdown Return** — inserts rests on selected non-downbeat slots, then
-  restores the full pattern.
-
-The planner only references existing source slices; it never generates notes,
-chords or samples. Rests are silent, output length, rate and channel count match
-the rendered loop, and the same seed always produces the same maps. Each tile
-can be auditioned, dragged into FL Studio and exported with a stable file-name
-suffix.
+Vortex is a chop pad. The mode switch in the 3 x 2 grid header offers `CHOPS`
+and `FX`. The automatic variation and arrangement views are no longer shown:
+their engine stays for old sessions, but the pad is the main view and opens by
+itself after `SLICE`.
 
 ## What Chops mode does
 
-After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
+After a loop is rendered, the pad opens with one tile per slice:
 
 * **Numbered chop tiles** — every slice of the rendered loop gets a numbered tile
   with its own mini-waveform, paged six at a time with `PREV`/`NEXT` (mouse wheel
@@ -109,6 +96,9 @@ After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
   A cleared slot renders silence, so the loop can contain rests. Pitch edits
   preserve each slot's length using Rubber Band and are cached per
   slice/pitch pair.
+* **Random pad** — the `RANDOM` button in the right column (or `Shuffle Pad`
+  in a slot's right-click menu) builds a new seeded pad: random slices, rests,
+  reverses, pitch shifts and repeats. `UNDO` restores the previous pad.
 * **Render and audition** — the hero button becomes `RENDER CHOPS`. Rendering
   builds the final loop in the background, then shows an auditionable and
   draggable final-output tile (click to preview, drag to FL Studio).
@@ -122,6 +112,19 @@ After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
 
 See `docs/chops.md` for the edit model, render pipeline and state details.
 
+## What recording does
+
+Press `LOAD SAMPLE` and choose `Record from DAW input (sidechain)`. Vortex
+records the audio routed to its sidechain input until you press `LOAD SAMPLE`
+again (`Stop recording and use take`). The take is saved as a 24-bit WAV in
+`Documents/Vortex/Recordings/` and analysed like a normal sample, so you can
+slice and chop it right away.
+
+* Vortex is an instrument, so the sidechain input is optional. In FL Studio,
+  route a mixer channel to Vortex's sidechain input before you record.
+* A take holds up to 60 seconds.
+* An empty take (no audio routed) is reported in the status line.
+
 ## What the effect rack does
 
 After a loop is rendered, the mode switch also offers `FX`: six effect slots
@@ -129,7 +132,11 @@ that run on the final chop render.
 
 * **Six slots, eight effects** — Low Pass, High Pass, Drive, Chorus, Delay,
   Reverb, Gate and Stutter. Right-click a slot to choose the effect, set an
-  amount (10..100), turn the slot on or off, reset it, or clear the whole rack.
+  amount (10..100), turn the slot on or off, reset it, load a preset, or clear
+  the whole rack.
+* **Presets** — `Off`, `Lo-Fi Tape`, `Dub Echo`, `Stutter Gate`, `Wide Chorus`
+  and `Telephone` set a whole rack at once. The current rack is saved with the
+  project.
 * **Chain order** — slots run front to back. An off slot passes its input
   through, and an empty rack returns the loop unchanged.
 * **Process and export** — the hero button becomes `PROCESS`. It renders the
@@ -368,11 +375,15 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 7. Drag the main row or any variation tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
-8. To build the loop chop by chop, switch the grid to `CHOPS`, drag a tile onto
-   the slot where it should play, right-click for
-   Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset, then press
-   `RENDER CHOPS`. Audition or drag the final-output tile; only that final loop
-   WAV is written. Changing bars, grid, transpose or tempo resets the edits.
+8. The pad opens after the render. Drag a tile onto the slot where it should
+   play, right-click for Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset or
+   `Shuffle Pad`, then press `PROCESS`. Audition or drag the final-output tile;
+   only that final loop WAV is written. Changing bars, grid, transpose or tempo
+   resets the edits.
+9. Right-click a slot in `FX` mode to set a rack or a preset, then press
+   `PROCESS` again to hear the loop through it.
+10. To use audio from the DAW instead of a file, open the load menu and pick
+    `Record from DAW input (sidechain)`.
 
 Renders land in `Documents/Vortex/Renders/`.
 

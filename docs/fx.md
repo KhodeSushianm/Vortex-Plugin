@@ -13,6 +13,8 @@ rack you set.
    * `Effect` — Low Pass, High Pass, Drive, Chorus, Delay, Reverb, Gate,
      Stutter.
    * `Amount` — 10..100.
+   * `Presets` — Off, Lo-Fi Tape, Dub Echo, Stutter Gate, Wide Chorus,
+     Telephone. A preset replaces the whole rack.
    * `Reset` — effect amount back to 50 and slot off.
    * `Clear Rack` — all six slots off and back to their default effects.
 4. Press `PROCESS`. The rack runs in slot order, front to back, then the final

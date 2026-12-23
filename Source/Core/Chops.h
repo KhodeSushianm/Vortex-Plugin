@@ -39,6 +39,12 @@ struct ChopEdit
 std::vector<ChopEdit> defaultChops (const loop::LoopPlan& plan);
 
 /**
+    A seeded random pad: every slot gets a source slice, a rest, a reverse, a
+    pitch shift or a repeat. The same seed and plan always give the same pad.
+*/
+std::vector<ChopEdit> randomChops (const loop::LoopPlan& plan, std::uint32_t seed);
+
+/**
     True when `edits` holds exactly one entry per output slot and every entry
     has a valid value. Duplicate slices and empty slots are allowed.
 */

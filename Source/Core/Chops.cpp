@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <random>
 #include <utility>
 
 namespace vortex::chops
@@ -94,6 +95,50 @@ std::vector<ChopEdit> defaultChops (const loop::LoopPlan& plan)
     {
         ChopEdit edit;
         edit.sliceIndex = i;
+        edits.push_back (edit);
+    }
+
+    return edits;
+}
+
+std::vector<ChopEdit> randomChops (const loop::LoopPlan& plan, std::uint32_t seed)
+{
+    std::vector<ChopEdit> edits;
+
+    if (! plan.valid || plan.sliceCount <= 0)
+        return edits;
+
+    // Use a fixed local generator so the pad depends only on the seed and the
+    // plan, never on the platform's random_device.
+    std::mt19937 rng (seed == 0 ? 1u : seed);
+    std::uniform_int_distribution<int> sliceDist (0, plan.sliceCount - 1);
+    std::uniform_int_distribution<int> chanceDist (0, 99);
+    std::uniform_int_distribution<int> pitchDist (kMinPitchSemitones, kMaxPitchSemitones);
+    std::uniform_int_distribution<int> repeatDist (2, kMaxRepeat);
+
+    edits.reserve (static_cast<size_t> (plan.sliceCount));
+
+    for (int i = 0; i < plan.sliceCount; ++i)
+    {
+        ChopEdit edit;
+
+        if (chanceDist (rng) < 12)
+        {
+            edit.sliceIndex = kEmptySlice;
+            edits.push_back (edit);
+            continue;
+        }
+
+        edit.sliceIndex = sliceDist (rng);
+        edit.reverse = chanceDist (rng) < 22;
+        edit.muted = chanceDist (rng) < 6;
+
+        if (chanceDist (rng) < 18)
+            edit.pitchSemitones = pitchDist (rng);
+
+        if (chanceDist (rng) < 14)
+            edit.repeat = repeatDist (rng);
+
         edits.push_back (edit);
     }
 

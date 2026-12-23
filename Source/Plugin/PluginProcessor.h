@@ -103,6 +103,18 @@ public:
         return previewAckedGeneration.load (std::memory_order_acquire);
     }
 
+    // ---- DAW input capture (sidechain bus) ----
+    /** Starts a new take from the sidechain input. Safe to call from the message thread. */
+    void armRecording() noexcept;
+    /** Stops the take. The audio thread may finish one block before it stops writing. */
+    void disarmRecording() noexcept;
+    bool isRecordingArmed() const noexcept { return recordingArmed.load (std::memory_order_relaxed); }
+    bool isRecordingActive() const noexcept { return recordingActive.load (std::memory_order_acquire); }
+    int getRecordingFrames() const noexcept { return recordingWriteFrame.load (std::memory_order_relaxed); }
+    int getRecordingCapacityFrames() const noexcept { return recordingCapacity.load (std::memory_order_relaxed); }
+    /** Copies a stopped take. Returns false when no audio was captured. */
+    bool copyRecording (vortex::AudioClip& output) const;
+
     /** Arms or stops the preview; stopping fades out over ~8 ms while keeping the clip installed. */
     void setPreviewEnabled (bool shouldPlay) noexcept { previewEnabled.store (shouldPlay, std::memory_order_relaxed); }
     bool isPreviewEnabled() const noexcept { return previewEnabled.load (std::memory_order_relaxed); }
@@ -122,6 +134,17 @@ private:
     std::atomic<bool> previewEnabled { false };
     std::atomic<bool> previewAudible { false };
     std::atomic<float> previewPhase { -1.0f };
+
+    // DAW input capture. The audio thread only writes into a buffer that was
+    // allocated in prepareToPlay; the editor copies it after the take stops.
+    static constexpr int kMaxRecordSeconds = 60;
+    std::vector<float> recordingLeft;
+    std::vector<float> recordingRight;
+    std::atomic<int> recordingCapacity { 0 };
+    std::atomic<int> recordingWriteFrame { 0 };
+    std::atomic<bool> recordingArmed { false };
+    std::atomic<bool> recordingActive { false };
+    std::atomic<double> recordingSampleRate { 48000.0 };
 
     // Audio-thread-only preview state.
     vortex::preview::PreviewPlayer previewPlayer;

@@ -3,6 +3,7 @@
 #include "Core/Arrangement.h"
 #include "Core/LoopExporter.h"
 #include "Core/TempoMath.h"
+#include "Core/WavIo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -326,7 +327,7 @@ inline constexpr float mainRowW   = 588.0f;
 inline constexpr float mainRowH   = 56.0f;
 inline constexpr float tabsTrackY = 398.0f;
 inline constexpr float tabsTrackH = 28.0f;
-inline constexpr float tabsTrackW = 306.0f;
+inline constexpr float tabsTrackW = 197.0f;
 inline constexpr float tabsY      = 401.0f;
 inline constexpr float tilesY     = 442.0f;
 inline constexpr int   tileW      = 188;
@@ -874,7 +875,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         if (job != nullptr || chopsRendering)
             cancelJobFromUi();
         else
-            chooseSample();
+            showLoadMenu();
     };
     loadButton.setExplicitFocusOrder (1);
     surface->addAndMakeVisible (loadButton);
@@ -906,7 +907,11 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     transposeKnob.setExplicitFocusOrder (7);
     surface->addAndMakeVisible (transposeKnob);
 
-    seedButton.onClick = [this] { shuffleSeed(); };
+    seedButton.onClick = [this]
+    {
+        if (chopsMode) shuffleChopPad();
+        else if (! fxMode) shuffleSeed();
+    };
     seedButton.setExplicitFocusOrder (8);
     surface->addAndMakeVisible (seedButton);
 
@@ -947,9 +952,11 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     renderFolderButton.onClick = [this] { showRenderFolderMenu(); };
     surface->addAndMakeVisible (renderFolderButton);
 
-    loadButton.setTooltip ("Load a melodic sample, or cancel the current operation.");
+    loadButton.setTooltip ("Load a melodic sample, record the DAW input, or cancel the current operation.");
     previewButton.setTooltip ("Preview or pause the selected loop/variation (Space).");
-    seedButton.setTooltip ("Shuffle the variation seed.");
+    seedButton.setTooltip ("Shuffle the chop pad or the variation seed.");
+    seedButton.setTitle ("Shuffle");
+    seedButton.setDescription ("Build a new random chop pad, or shuffle the variation seed outside Chops mode.");
     sourceBpmEditor.setTooltip ("Source BPM (20-300), or AUTO to use the detected tempo.");
 
     // Mode switch + chop pager header in the 3x2 grid area.
@@ -959,7 +966,10 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     variationsTab.setDescription ("Show the six seeded loop variations.");
     variationsTab.setTooltip ("Show the six seeded variations.");
     variationsTab.onClick = [this] { setArrangementMode (false); };
+    // Vortex is a chop pad: the automatic variation and arrangement tabs are
+    // hidden, and the engine behind them stays for the session format.
     surface->addAndMakeVisible (variationsTab);
+    variationsTab.setVisible (false);
     arrangementsTab.setSegment (true);
     arrangementsTab.setExplicitFocusOrder (10);
     arrangementsTab.setTitle ("Intelligent arrangements mode");
@@ -967,6 +977,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     arrangementsTab.setTooltip ("Show Faithful Flow, Energy Arc, Broken Groove and Breakdown Return.");
     arrangementsTab.onClick = [this] { setArrangementMode (true); };
     surface->addAndMakeVisible (arrangementsTab);
+    arrangementsTab.setVisible (false);
 
     chopsTab.setSegment (true);
     chopsTab.setExplicitFocusOrder (11);
@@ -1581,7 +1592,7 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
 
 void VortexAudioProcessorEditor::paintGridHeader (juce::Graphics& g) const
 {
-    // Recessed track behind the Variations / Arrange / Chops segmented switch.
+    // Recessed track behind the Chops / FX segmented switch.
     const juce::Rectangle<float> track (m::margin, m::tabsTrackY, m::tabsTrackW, m::tabsTrackH);
     g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillRoundedRectangle (track.translated (0.0f, 1.0f), 14.0f);
@@ -1733,7 +1744,7 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
 
         const auto labelFont = onyx::uiFont (10.0f, true, 0.18f);
         const auto valueFont = onyx::uiFont (12.5f, true, 0.08f);
-        const juce::String label ("SEED");
+        const juce::String label (chopsMode ? "RANDOM" : "SEED");
         const juce::String value (seedHex());
         const float labelW = onyx::textWidth (labelFont, label);
         const float valueW = onyx::textWidth (valueFont, value);
@@ -1844,7 +1855,7 @@ juce::Rectangle<int> VortexAudioProcessorEditor::seedButtonBounds() const
 {
     const auto labelFont = onyx::uiFont (10.0f, true, 0.18f);
     const auto valueFont = onyx::uiFont (12.5f, true, 0.08f);
-    const float labelW = onyx::textWidth (labelFont, "SEED");
+    const float labelW = onyx::textWidth (labelFont, chopsMode ? "RANDOM" : "SEED");
     const float valueW = onyx::textWidth (valueFont, seedHex());
     const float total = labelW + 9.0f + valueW + 9.0f + 26.0f;
     const float startX = 636.0f + (320.0f - total) * 0.5f;
@@ -1947,8 +1958,8 @@ void VortexAudioProcessorEditor::layoutSurface()
     // Grid header: segmented mode switch on the left, pager on the right.
     variationsTab.setBounds (VortexGhostButton::layoutBounds ({ 27, 401, 86, 22 }));
     arrangementsTab.setBounds (VortexGhostButton::layoutBounds ({ 115, 401, 98, 22 }));
-    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 215, 401, 64, 22 }));
-    fxTab.setBounds (VortexGhostButton::layoutBounds ({ 281, 401, 44, 22 }));
+    chopsTab.setBounds (VortexGhostButton::layoutBounds ({ 27, 401, 120, 22 }));
+    fxTab.setBounds (VortexGhostButton::layoutBounds ({ 153, 401, 60, 22 }));
     chopPrevButton.setBounds (VortexGhostButton::layoutBounds ({ 508, 401, 48, 22 }));
     chopNextButton.setBounds (VortexGhostButton::layoutBounds ({ 564, 401, 48, 22 }));
 
@@ -2169,8 +2180,10 @@ void VortexAudioProcessorEditor::applyStateToUi()
     gridKnob.setInteractive (! busy);
     transposeKnob.setInteractive (! busy);
     seedButton.setEnabled (! busy);
-    loadButton.setButtonText (busy ? "Cancel" : "Load sample");
-    const auto loadTitle = busy ? juce::String ("Cancel operation") : juce::String ("Load sample");
+    const bool recording = processorRef.isRecordingArmed() || recordingStopPending;
+    loadButton.setButtonText (busy ? "Cancel" : (recording ? "Stop rec" : "Load sample"));
+    const auto loadTitle = busy ? juce::String ("Cancel operation")
+                                : (recording ? juce::String ("Stop recording") : juce::String ("Load sample"));
     if (loadButton.getTitle() != loadTitle)
     {
         loadButton.setTitle (loadTitle);
@@ -2194,7 +2207,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
                               && rendered.arrangements.size() == 4
                               && rendered.arrangementAudio.size() == 4;
     arrangementsTab.setEnabled (! busy && arrangeReady);
-    arrangementsTab.setVisible (true);
+    arrangementsTab.setVisible (false);
     arrangementsTab.setTooltip (arrangeReady
                                     ? "Show Faithful Flow, Energy Arc, Broken Groove and Breakdown Return."
                                     : "Press SLICE to build the four arrangements.");
@@ -2469,6 +2482,19 @@ void VortexAudioProcessorEditor::timerCallback()
     const auto state = viewState();
     const bool busy = job != nullptr || chopsRendering;
 
+    // A stopped take is copied only when the audio thread is out of the buffer
+    // and the frame count has stopped moving.
+    if (recordingStopPending)
+    {
+        const int frames = processorRef.getRecordingFrames();
+
+        if (! processorRef.isRecordingArmed() && ! processorRef.isRecordingActive()
+            && frames == recordingSeenFrames)
+            finishRecording();
+        else
+            recordingSeenFrames = frames;
+    }
+
     // Smooth status LED halo, busy pulse and chrome text transitions.
     {
         float glowTarget = 0.0f;
@@ -2646,6 +2672,97 @@ bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 //==============================================================================
 // Import / analyse / render
 //==============================================================================
+void VortexAudioProcessorEditor::showLoadMenu()
+{
+    const bool recording = processorRef.isRecordingArmed() || recordingStopPending;
+
+    juce::PopupMenu menu;
+    menu.addItem (1, "Load sample...");
+    menu.addItem (2, recording ? "Stop recording and use take"
+                               : "Record from DAW input (sidechain)");
+
+    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&loadButton),
+                        [safe] (int result)
+                        {
+                            if (safe == nullptr || result == 0)
+                                return;
+
+                            if (result == 1)
+                                safe->chooseSample();
+                            else if (result == 2 && (safe->processorRef.isRecordingArmed()
+                                                     || safe->recordingStopPending))
+                                safe->stopRecordingAndLoad();
+                            else if (result == 2)
+                                safe->startRecording();
+                        });
+}
+
+void VortexAudioProcessorEditor::startRecording()
+{
+    if (job != nullptr || chopsRendering)
+        return;
+
+    stopPreviewAndClearClip();
+    processorRef.armRecording();
+    recordingStopPending = false;
+    recordingSeenFrames = -1;
+    setStatus ("Recording the sidechain input " + onyx::midDot()
+                   + " press Load > Stop recording and use take.",
+               false);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::stopRecordingAndLoad()
+{
+    if (! processorRef.isRecordingArmed() && ! recordingStopPending)
+        return;
+
+    processorRef.disarmRecording();
+    recordingStopPending = true;
+    recordingSeenFrames = -1;
+    setStatus ("Finishing the take...", false);
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::finishRecording()
+{
+    recordingStopPending = false;
+
+    vortex::AudioClip take;
+
+    if (! processorRef.copyRecording (take) || take.isEmpty())
+    {
+        setStatus ("The take is empty " + onyx::midDot()
+                       + " route audio to the Vortex sidechain input and record again.",
+                   true);
+        updateControls();
+        return;
+    }
+
+    auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                      .getChildFile ("Vortex")
+                      .getChildFile ("Recordings");
+    folder.createDirectory();
+
+    auto file = folder.getNonexistentChildFile ("Vortex Take "
+                                                    + juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S"),
+                                                ".wav",
+                                                false);
+    std::string error;
+
+    if (! vortex::io::writeWav24File (file.getFullPathName().toStdString(), take, {}, &error))
+    {
+        setStatus ("Could not save the take: " + juce::String (error), true);
+        updateControls();
+        return;
+    }
+
+    setStatus ("Recorded " + file.getFileName() + " " + onyx::midDot() + " analysing...", false);
+    beginLoad (file);
+}
+
 void VortexAudioProcessorEditor::chooseSample()
 {
     chooser = std::make_unique<juce::FileChooser> ("Load a melodic sample",
@@ -2850,6 +2967,14 @@ void VortexAudioProcessorEditor::onJobFinished (vortex::engine::EngineResult res
         rendered = std::move (result);
         renderStale = false;
         ++waveRevision;
+
+        // A fresh render opens the pad, which is the main view of the plugin.
+        if (! fxMode)
+        {
+            chopsMode = true;
+            arrangementMode = false;
+        }
+
         syncChopsFromRender();
         exportRenderedLoop();
     }
@@ -4548,6 +4673,8 @@ void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> s
     menu.addItem (2, "Mute", ! empty, edit.muted);
     menu.addItem (7, "Duplicate To Next Slot", ! empty && hasNextSlot);
     menu.addItem (8, "Clear Slot", ! empty);
+    menu.addSeparator();
+    menu.addItem (9, "Shuffle Pad");
     menu.addItem (3, "Reset");
 
     auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
@@ -4612,6 +4739,11 @@ void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> s
                                 updated.sliceIndex = vortex::chops::kEmptySlice;
                                 action = "cleared";
                             }
+                            else if (result == 9)
+                            {
+                                safe->shuffleChopPad();
+                                return;
+                            }
                             else
                             {
                                 return;
@@ -4656,10 +4788,17 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
     for (int amount = 10; amount <= vortex::fx::kMaxAmount; amount += 10)
         amountMenu.addItem (100 + amount, juce::String (amount), true, slot.amount == amount);
 
+    juce::PopupMenu presetMenu;
+    const auto presets = vortex::fx::fxPresets();
+
+    for (int i = 0; i < static_cast<int> (presets.size()); ++i)
+        presetMenu.addItem (300 + i, presets[static_cast<size_t> (i)].name);
+
     juce::PopupMenu menu;
     menu.addItem (1, slot.enabled ? "Turn Off" : "Turn On", true, slot.enabled);
     menu.addSubMenu ("Effect", kindMenu);
     menu.addSubMenu ("Amount", amountMenu);
+    menu.addSubMenu ("Presets", presetMenu);
     menu.addItem (2, "Reset");
     menu.addSeparator();
     menu.addItem (3, "Clear Rack");
@@ -4684,6 +4823,23 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
                                 ++safe->chopUiRevision;
                                 safe->persistChopsState();
                                 safe->setStatus ("Effect rack cleared.", false);
+                                safe->updateControls();
+                                return;
+                            }
+
+                            if (result >= 300)
+                            {
+                                const auto presetIndex = result - 300;
+                                const auto presets = vortex::fx::fxPresets();
+
+                                if (presetIndex < 0 || presetIndex >= static_cast<int> (presets.size()))
+                                    return;
+
+                                safe->fxSlots = vortex::fx::fxPresetSlots (presetIndex);
+                                safe->clearChopsFinalOutput();
+                                ++safe->chopUiRevision;
+                                safe->persistChopsState();
+                                safe->setStatus (juce::String ("Effect preset ") + presets[static_cast<size_t> (presetIndex)].name + ".", false);
                                 safe->updateControls();
                                 return;
                             }
@@ -4904,4 +5060,25 @@ void VortexAudioProcessorEditor::shuffleSeed()
 
     updateReadouts();
     updateControls();
+}
+
+void VortexAudioProcessorEditor::shuffleChopPad()
+{
+    if (job != nullptr || chopsRendering || ! chopsMode
+        || viewState() != ViewState::Ready || ! rendered.ok || ! rendered.plan.valid)
+        return;
+
+    auto state = processorRef.getSessionState();
+    state.variationSeed = state.variationSeed >= 0x7FFFFFFEu ? 1u : state.variationSeed + 1u;
+    processorRef.setSessionState (state);
+
+    pushChopUndo();
+    chopEdits = vortex::chops::randomChops (rendered.plan, state.variationSeed);
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    persistChopsState();
+    updateChopTiles();
+    updateReadouts();
+    updateControls();
+    setStatus ("Pad shuffled " + onyx::midDot() + " press PROCESS to hear it.", false);
 }

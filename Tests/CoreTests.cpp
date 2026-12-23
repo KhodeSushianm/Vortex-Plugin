@@ -3306,6 +3306,72 @@ void testFx()
                "effect keys restore from session state");
         check (! vortex::fx::fxKindFromKey ("unknown", kind), "unknown effect keys are rejected");
     }
+
+    {
+        const auto presets = vortex::fx::fxPresets();
+        check (! presets.empty(), "the rack ships with presets");
+
+        bool named = true;
+        bool sixSlots = true;
+        bool valid = true;
+
+        for (int i = 0; i < static_cast<int> (presets.size()); ++i)
+        {
+            const auto slots = vortex::fx::fxPresetSlots (i);
+            vortex::fx::FxChain chain;
+            chain.slots = slots;
+            named = named && presets[static_cast<size_t> (i)].name != nullptr
+                    && presets[static_cast<size_t> (i)].name[0] != '\0';
+            sixSlots = sixSlots && static_cast<int> (slots.size()) == vortex::fx::kMaxSlots;
+            valid = valid && vortex::fx::validateChain (chain, &error);
+        }
+
+        check (named, "every preset has a name");
+        check (sixSlots, "every preset fills six slots");
+        check (valid, "every preset is a valid chain");
+
+        for (const auto& slot : vortex::fx::fxPresetSlots (0))
+            check (! slot.enabled, "the Off preset has no enabled slot");
+    }
+
+    {
+        vortex::loop::LoopPlan plan;
+        plan.valid = true;
+        plan.sliceCount = 24;
+
+        const auto first = vortex::chops::randomChops (plan, 7);
+        const auto second = vortex::chops::randomChops (plan, 7);
+        const auto other = vortex::chops::randomChops (plan, 8);
+
+        check (static_cast<int> (first.size()) == plan.sliceCount, "random pad fills every slot");
+        check (first.size() == second.size()
+                   && std::equal (first.begin(), first.end(), second.begin(),
+                                  [] (const auto& a, const auto& b)
+                                  {
+                                      return a.sliceIndex == b.sliceIndex && a.pitchSemitones == b.pitchSemitones
+                                          && a.repeat == b.repeat && a.reverse == b.reverse && a.muted == b.muted;
+                                  }),
+               "the same seed builds the same pad");
+
+        bool differs = false;
+        bool inRange = true;
+
+        for (size_t i = 0; i < std::min (first.size(), other.size()); ++i)
+        {
+            differs = differs || first[i].sliceIndex != other[i].sliceIndex;
+            inRange = inRange && first[i].sliceIndex >= vortex::chops::kEmptySlice
+                      && first[i].sliceIndex < plan.sliceCount
+                      && first[i].pitchSemitones >= vortex::chops::kMinPitchSemitones
+                      && first[i].pitchSemitones <= vortex::chops::kMaxPitchSemitones
+                      && first[i].repeat >= 1 && first[i].repeat <= vortex::chops::kMaxRepeat;
+        }
+
+        check (differs, "a new seed builds a different pad");
+        check (inRange, "random edits stay inside the allowed ranges");
+
+        vortex::loop::LoopPlan emptyPlan;
+        check (vortex::chops::randomChops (emptyPlan, 7).empty(), "an invalid plan makes no pad");
+    }
 }
 
 } // namespace

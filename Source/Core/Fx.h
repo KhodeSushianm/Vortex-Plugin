@@ -49,6 +49,19 @@ struct FxChain
 /** Six empty slots: every slot is off until the user turns it on. */
 std::vector<FxSlot> defaultChain();
 
+/** A named, ready-to-use rack. */
+struct FxPreset
+{
+    const char* name;
+    std::vector<FxSlot> slots;
+};
+
+/** Built-in racks (Clean, Lo-Fi, Dub Echo, Stutter Gate, Wide Chorus, Telephone). */
+std::vector<FxPreset> fxPresets();
+
+/** The slots of a preset, or the default chain when `index` is out of range. */
+std::vector<FxSlot> fxPresetSlots (int index);
+
 bool validateChain (const FxChain& chain, std::string* error = nullptr);
 bool anyEnabled (const FxChain& chain);
 

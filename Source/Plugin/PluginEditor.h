@@ -611,7 +611,14 @@ private:
     void applyTranspose (int semitones);
     void nudgeTranspose (int delta);
     void shuffleSeed();
+    void shuffleChopPad();
     void onInputClicked();
+
+    // DAW input recording (sidechain bus)
+    void showLoadMenu();
+    void startRecording();
+    void stopRecordingAndLoad();
+    void finishRecording();
 
     // Synced preview
     static constexpr int noSelection = -3;
@@ -717,6 +724,8 @@ private:
     std::vector<vortex::fx::FxSlot> fxSlots;
     bool chopsRendering = false;
     bool chopsOutputReady = false;
+    bool recordingStopPending = false;
+    int recordingSeenFrames = -1;
     int chopsPage = 0;
     int chopDragSource = -1;
     int chopDragTarget = -1;

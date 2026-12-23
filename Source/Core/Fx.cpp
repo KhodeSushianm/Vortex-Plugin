@@ -397,6 +397,47 @@ std::vector<FxSlot> defaultChain()
     return slots;
 }
 
+namespace
+{
+
+FxSlot makeSlot (FxKind kind, int amount)
+{
+    FxSlot slot;
+    slot.kind = kind;
+    slot.amount = amount;
+    slot.enabled = true;
+    return slot;
+}
+
+} // namespace
+
+std::vector<FxPreset> fxPresets()
+{
+    return {
+        { "Off", { } },
+        { "Lo-Fi Tape", { makeSlot (FxKind::LowPass, 55), makeSlot (FxKind::Drive, 30),
+                           makeSlot (FxKind::Chorus, 25) } },
+        { "Dub Echo", { makeSlot (FxKind::HighPass, 35), makeSlot (FxKind::Delay, 65),
+                         makeSlot (FxKind::Reverb, 45) } },
+        { "Stutter Gate", { makeSlot (FxKind::Gate, 55), makeSlot (FxKind::Delay, 40) } },
+        { "Wide Chorus", { makeSlot (FxKind::Chorus, 70), makeSlot (FxKind::Reverb, 35) } },
+        { "Telephone", { makeSlot (FxKind::HighPass, 70), makeSlot (FxKind::LowPass, 30),
+                          makeSlot (FxKind::Drive, 40) } }
+    };
+}
+
+std::vector<FxSlot> fxPresetSlots (int index)
+{
+    const auto presets = fxPresets();
+
+    if (index < 0 || index >= static_cast<int> (presets.size()))
+        return defaultChain();
+
+    auto slots = presets[static_cast<size_t> (index)].slots;
+    slots.resize (static_cast<size_t> (kMaxSlots));
+    return slots;
+}
+
 bool validateChain (const FxChain& chain, std::string* error)
 {
     auto fail = [error] (const std::string& message)
