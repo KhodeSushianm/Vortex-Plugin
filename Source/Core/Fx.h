@@ -19,7 +19,13 @@ enum class FxKind
     Delay,
     Reverb,
     Gate,
-    Stutter
+    Stutter,
+    Halftime,
+    Resample,
+    Movement,
+    Filter,
+    TapeStop,
+    Freeze
 };
 
 const char* fxName (FxKind kind);        // "Low Pass"
@@ -28,7 +34,11 @@ const char* fxKindKey (FxKind kind);     // "lowpass", for session state
 std::vector<FxKind> allFxKinds();
 bool fxKindFromKey (const std::string& key, FxKind& kind);
 
-inline constexpr int kMaxSlots = 6;
+/** Number of mode variants an effect offers (at least one). */
+int fxVariantCount (FxKind kind);
+const char* fxVariantName (FxKind kind, int variant);
+
+inline constexpr int kMaxSlots = 8;
 inline constexpr int kMinAmount = 0;
 inline constexpr int kMaxAmount = 100;
 
@@ -37,6 +47,7 @@ struct FxSlot
 {
     FxKind kind = FxKind::LowPass;
     int amount = 50;
+    int variant = 0;          // effect mode, see fxVariantName()
     bool enabled = false;
 };
 
@@ -46,17 +57,17 @@ struct FxChain
     std::vector<FxSlot> slots;
 };
 
-/** Six empty slots: every slot is off until the user turns it on. */
+/** Eight empty slots: every slot is off until the user turns it on. */
 std::vector<FxSlot> defaultChain();
 
 /** A named, ready-to-use rack. */
 struct FxPreset
 {
-    const char* name;
+    std::string name;
     std::vector<FxSlot> slots;
 };
 
-/** Built-in racks (Clean, Lo-Fi, Dub Echo, Stutter Gate, Wide Chorus, Telephone). */
+/** Built-in racks: 200+ chains across the full effect set, starting with Off. */
 std::vector<FxPreset> fxPresets();
 
 /** The slots of a preset, or the default chain when `index` is out of range. */

@@ -35,6 +35,14 @@ struct ChopEdit
     bool muted = false;
 };
 
+/** Generation styles for the Generate button and the chop presets. */
+enum class ChopStyle
+{
+    Chill,
+    Spontaneous,
+    Wild
+};
+
 /** The rendered loop in its original order: every slice in its own slot. */
 std::vector<ChopEdit> defaultChops (const loop::LoopPlan& plan);
 
@@ -43,6 +51,24 @@ std::vector<ChopEdit> defaultChops (const loop::LoopPlan& plan);
     pitch shift or a repeat. The same seed and plan always give the same pad.
 */
 std::vector<ChopEdit> randomChops (const loop::LoopPlan& plan, std::uint32_t seed);
+
+/** Styled random pad used by Generate (Chill / Spontaneous / Wild). */
+std::vector<ChopEdit> randomChops (const loop::LoopPlan& plan, std::uint32_t seed, ChopStyle style);
+
+/** One built-in chop preset (69 in total, mapped onto 23 musical patterns). */
+struct ChopPreset
+{
+    std::string name;
+    std::string description;
+    int pattern = 0;
+    int variant = 0;
+};
+
+/** All built-in chop presets, in browser order. */
+std::vector<ChopPreset> chopPresets();
+
+/** Builds the pad for a preset index; out-of-range indices fall back to the original order. */
+std::vector<ChopEdit> presetChops (const loop::LoopPlan& plan, int presetIndex);
 
 /**
     True when `edits` holds exactly one entry per output slot and every entry

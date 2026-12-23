@@ -277,7 +277,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 5);
+    xml.setAttribute ("version", 7);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -294,6 +294,9 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("chopSourceBpm", state.chopSourceBpm);
     xml.setAttribute ("chopTargetBpm", state.chopTargetBpm);
     xml.setAttribute ("fxMode", state.fxMode);
+    xml.setAttribute ("fxPresetIndex", state.fxPresetIndex);
+    xml.setAttribute ("chopFadeMs", state.chopFadeMs);
+    xml.setAttribute ("fxMixPercent", state.fxMixPercent);
     xml.setAttribute ("outputGain", static_cast<double> (state.outputGain));
 
     if (! state.fxSlots.empty())
@@ -305,6 +308,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             auto* slotXml = fxXml->createNewChildElement ("Slot");
             slotXml->setAttribute ("kind", vortex::fx::fxKindKey (slot.kind));
             slotXml->setAttribute ("amount", slot.amount);
+            slotXml->setAttribute ("variant", slot.variant);
             slotXml->setAttribute ("enabled", slot.enabled ? 1 : 0);
         }
     }
@@ -409,6 +413,8 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
 
             slot.amount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
                                         slotXml->getIntAttribute ("amount", 50));
+            slot.variant = juce::jlimit (0, std::max (0, vortex::fx::fxVariantCount (slot.kind) - 1),
+                                         slotXml->getIntAttribute ("variant", 0));
             slot.enabled = slotXml->getIntAttribute ("enabled", 0) != 0;
             state.fxSlots.push_back (slot);
         }
@@ -440,7 +446,12 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
         }
     }
 
-    // Strip settings (version 6+).
+    // Strip settings (version 6+), extended with fade and FX mix in version 7.
+    const double savedPreset = static_cast<double> (xml->getIntAttribute ("fxPresetIndex", 0));
+    state.fxPresetIndex = juce::jlimit (0, 216, static_cast<int> (savedPreset));
+    const double savedFade = xml->getDoubleAttribute ("chopFadeMs", 3.0);
+    state.chopFadeMs = (std::isfinite (savedFade) && savedFade >= 0.0 && savedFade <= 20.0) ? savedFade : 3.0;
+    state.fxMixPercent = juce::jlimit (0, 100, xml->getIntAttribute ("fxMixPercent", 100));
     state.outputGain = static_cast<float> (juce::jlimit (0.0, 4.0, xml->getDoubleAttribute ("outputGain", 1.0)));
 
     setSessionState (state);

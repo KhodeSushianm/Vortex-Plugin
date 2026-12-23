@@ -615,6 +615,9 @@ private:
     void toggleReduceMotion();
     void showPresetMenu();
     void applyFxPreset (int index);
+    void showGenerateMenu();
+    void applyGenerateStyle (vortex::chops::ChopStyle style);
+    void applyChopPreset (int index);
 
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
