@@ -135,6 +135,9 @@ juce::String arrangementKindKey (vortex::arrangement::ArrangementKind kind)
 
 juce::String describeChopEdit (const vortex::chops::ChopEdit& edit)
 {
+    if (edit.sliceIndex == vortex::chops::kEmptySlice)
+        return "Empty";
+
     juce::StringArray parts;
 
     if (edit.reverse)
@@ -950,8 +953,8 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     chopsTab.setSegment (true);
     chopsTab.setExplicitFocusOrder (11);
     chopsTab.setTitle ("Chops mode");
-    chopsTab.setDescription ("Edit the loop as numbered chops: drag to reorder and right-click for Reverse, Pitch, Repeat, Mute or Reset.");
-    chopsTab.setTooltip ("Open Chops: drag to reorder, right-click a chop for its edit menu.");
+    chopsTab.setDescription ("Build the loop chop by chop: drag a chop onto a slot to place it, then right-click for Reverse, Pitch, Repeat, Mute, Clear or Reset.");
+    chopsTab.setTooltip ("Open Chops: drag a chop onto a slot to place it, right-click for its edit menu.");
     chopsTab.onClick = [this] { setChopsMode (true); };
     surface->addAndMakeVisible (chopsTab);
 
@@ -2201,7 +2204,9 @@ void VortexAudioProcessorEditor::applyStateToUi()
                         int edited = 0;
 
                         for (const auto& edit : chopEdits)
-                            if (edit.pitchSemitones != 0 || edit.repeat != 1 || edit.reverse || edit.muted)
+                            if (edit.sliceIndex == vortex::chops::kEmptySlice
+                                || edit.pitchSemitones != 0 || edit.repeat != 1
+                                || edit.reverse || edit.muted)
                                 ++edited;
 
                         sub = juce::String (rendered.plan.sliceCount) + " chops " + onyx::midDot() + " "
@@ -4206,7 +4211,8 @@ void VortexAudioProcessorEditor::updateChopTiles()
         const auto& edit = chopEdits[static_cast<size_t> (slotIndex)];
         std::vector<float> peaks;
 
-        if (edit.sliceIndex >= 0 && static_cast<size_t> (edit.sliceIndex) < chopPeaks.size())
+        if (edit.sliceIndex != vortex::chops::kEmptySlice
+            && static_cast<size_t> (edit.sliceIndex) < chopPeaks.size())
         {
             peaks = chopPeaks[static_cast<size_t> (edit.sliceIndex)];
 
@@ -4368,19 +4374,17 @@ void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> sc
         return;
     }
 
-    // Swap the two chops directly: dragging a tile onto another one exchanges
-    // their positions without shifting every chop in between.
+    // Place the dragged chop in the target slot. The copy keeps the source
+    // slot as it is, so a chop can be repeated in several slots.
     pushChopUndo();
 
-    const int firstNumber = juce::jmin (source, target) + 1;
-    const int secondNumber = juce::jmax (source, target) + 1;
-    std::swap (chopEdits[static_cast<size_t> (source)], chopEdits[static_cast<size_t> (target)]);
+    chopEdits[static_cast<size_t> (target)] = chopEdits[static_cast<size_t> (source)];
 
     clearChopsFinalOutput();
     ++chopUiRevision;
     persistChopsState();
-    setStatus ("Chops " + juce::String (firstNumber).paddedLeft ('0', 2) + " and "
-                   + juce::String (secondNumber).paddedLeft ('0', 2) + " swapped.",
+    setStatus ("Chop " + juce::String (source + 1).paddedLeft ('0', 2) + " placed in slot "
+                   + juce::String (target + 1).paddedLeft ('0', 2) + ".",
                false);
     updateControls();
 
@@ -4394,9 +4398,7 @@ void VortexAudioProcessorEditor::endChopDrag (int localSlot, juce::Point<int> sc
         const auto sourcePos = chopTiles[static_cast<size_t> (sourceLocal)]->getBounds().getPosition();
         const auto targetPos = chopTiles[static_cast<size_t> (targetLocal)]->getBounds().getPosition();
 
-        // Slot `source` now holds the chop that was at `target` (and vice
-        // versa), so each tile animates in from the other one's position.
-        chopTiles[static_cast<size_t> (sourceLocal)]->animateSwapFrom (targetPos - sourcePos);
+        // The placed chop arrives from the slot it was dragged from.
         chopTiles[static_cast<size_t> (targetLocal)]->animateSwapFrom (sourcePos - targetPos);
     }
 }
@@ -4414,6 +4416,8 @@ void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> s
 
     const auto edit = chopEdits[static_cast<size_t> (slotIndex)];
     const int number = slotIndex + 1;
+    const bool empty = edit.sliceIndex == vortex::chops::kEmptySlice;
+    const bool hasNextSlot = slotIndex + 1 < static_cast<int> (chopEdits.size());
 
     juce::PopupMenu pitchMenu;
 
@@ -4426,13 +4430,15 @@ void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> s
     }
 
     juce::PopupMenu menu;
-    menu.addItem (1, "Reverse", true, edit.reverse);
-    menu.addSubMenu ("Pitch", pitchMenu);
-    menu.addItem (4, "Repeat " + multiplySign() + "2", true, edit.repeat == 2);
-    menu.addItem (5, "Repeat " + multiplySign() + "3", true, edit.repeat == 3);
-    menu.addItem (6, "Repeat " + multiplySign() + "4", true, edit.repeat == 4);
+    menu.addItem (1, "Reverse", ! empty, edit.reverse);
+    menu.addSubMenu ("Pitch", pitchMenu, ! empty);
+    menu.addItem (4, "Repeat " + multiplySign() + "2", ! empty, edit.repeat == 2);
+    menu.addItem (5, "Repeat " + multiplySign() + "3", ! empty, edit.repeat == 3);
+    menu.addItem (6, "Repeat " + multiplySign() + "4", ! empty, edit.repeat == 4);
     menu.addSeparator();
-    menu.addItem (2, "Mute", true, edit.muted);
+    menu.addItem (2, "Mute", ! empty, edit.muted);
+    menu.addItem (7, "Duplicate To Next Slot", ! empty && hasNextSlot);
+    menu.addItem (8, "Clear Slot", ! empty);
     menu.addItem (3, "Reset");
 
     auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
@@ -4479,6 +4485,23 @@ void VortexAudioProcessorEditor::showChopMenu (int localSlot, juce::Point<int> s
                                 action = updated.pitchSemitones == 0
                                              ? juce::String ("pitch reset")
                                              : "pitched " + signedInt (updated.pitchSemitones) + " st";
+                            }
+                            else if (result == 7)
+                            {
+                                if (slotIndex + 1 >= static_cast<int> (safe->chopEdits.size()))
+                                    return;
+
+                                safe->commitChopEdit (slotIndex + 1, updated,
+                                                      "Chop " + juce::String (number).paddedLeft ('0', 2)
+                                                          + " duplicated to slot "
+                                                          + juce::String (number + 1).paddedLeft ('0', 2) + ".");
+                                return;
+                            }
+                            else if (result == 8)
+                            {
+                                updated = vortex::chops::ChopEdit {};
+                                updated.sliceIndex = vortex::chops::kEmptySlice;
+                                action = "cleared";
                             }
                             else
                             {

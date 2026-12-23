@@ -424,8 +424,9 @@ private:
 };
 
 /**
-    One numbered chop tile in the 3x2 Chops grid: left-drag reorders, a right
-    click opens Reverse / Pitch / Repeat / Mute / Reset.
+    One numbered chop tile in the 3x2 Chops grid: left-drag places the chop in
+    another slot, a right click opens Reverse / Pitch / Repeat / Mute /
+    Duplicate / Clear / Reset.
 */
 class VortexChopTile : public juce::Component,
                        public juce::SettableTooltipClient,

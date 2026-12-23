@@ -2484,17 +2484,43 @@ void testChops()
                "chop loop edges fade to silence");
     }
 
+    // Free placement: the same slice may sit in several slots and a slot may
+    // be left empty.
+    {
+        auto edits = defaults;
+        edits[0].sliceIndex = 2;
+        edits[1].sliceIndex = 2;
+        edits[2].sliceIndex = chops::kEmptySlice;
+        clean.edits = edits;
+        check (chops::validateChops (plan, edits), "duplicate and empty chop slots validate");
+
+        AudioClip placed;
+        check (chops::renderChops (base, plan, clean, linearStretcher, placed, &error),
+               "placed chops render", error);
+        const auto slice2 = loop::extractSlice (base, plan, 2);
+        check (sameSamples (loop::extractSlice (placed, plan, 0), slice2)
+                   && sameSamples (loop::extractSlice (placed, plan, 1), slice2),
+               "the same slice can be placed in two slots");
+        check (isSilent (loop::extractSlice (placed, plan, 2), 0.0f),
+               "an empty slot stays exactly silent");
+        check (sameSamples (loop::extractSlice (placed, plan, 3), loop::extractSlice (base, plan, 3)),
+               "placement leaves untouched slots as they were");
+    }
+
     // Validation and cancellation.
     {
         auto bad = defaults;
         bad.pop_back();
         std::string validationError;
         check (! chops::validateChops (plan, bad, &validationError)
-                   && validationError.find ("exactly once") != std::string::npos,
-               "incomplete chop list is rejected");
+                   && validationError.find ("one entry per output slot") != std::string::npos,
+               "incomplete chop pad is rejected");
         bad = defaults;
-        bad[1].sliceIndex = bad[0].sliceIndex;
-        check (! chops::validateChops (plan, bad), "duplicate chop slice is rejected");
+        bad[1].sliceIndex = plan.sliceCount;
+        check (! chops::validateChops (plan, bad), "chop slice index above the grid is rejected");
+        bad = defaults;
+        bad[1].sliceIndex = -2;
+        check (! chops::validateChops (plan, bad), "chop slice index below -1 is rejected");
         bad = defaults;
         bad[0].pitchSemitones = 13;
         check (! chops::validateChops (plan, bad), "pitch above +12 is rejected");

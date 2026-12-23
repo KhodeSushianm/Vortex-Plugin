@@ -116,19 +116,13 @@ bool validateChops (const loop::LoopPlan& plan,
         return fail ("cannot validate chops without a valid loop plan");
 
     if (static_cast<int> (edits.size()) != plan.sliceCount)
-        return fail ("chop list must contain every slice of the loop exactly once");
-
-    std::vector<bool> seen (static_cast<size_t> (plan.sliceCount), false);
+        return fail ("chop pad must have one entry per output slot");
 
     for (const auto& edit : edits)
     {
-        if (edit.sliceIndex < 0 || edit.sliceIndex >= plan.sliceCount)
+        // A slot may be empty; any slice may be placed in more than one slot.
+        if (edit.sliceIndex < kEmptySlice || edit.sliceIndex >= plan.sliceCount)
             return fail ("chop slice index is out of range");
-
-        if (seen[static_cast<size_t> (edit.sliceIndex)])
-            return fail ("chop list contains a duplicate slice");
-
-        seen[static_cast<size_t> (edit.sliceIndex)] = true;
 
         if (edit.pitchSemitones < kMinPitchSemitones || edit.pitchSemitones > kMaxPitchSemitones)
             return fail ("chop pitch must be between -12 and +12 semitones");
@@ -199,7 +193,7 @@ bool renderChops (const AudioClip& loop,
         const auto destinationEnd = plan.sliceMarkers[static_cast<size_t> (slot + 1)];
         const auto destinationLength = destinationEnd - destinationStart;
 
-        if (edit.muted || destinationLength <= 0)
+        if (edit.sliceIndex == kEmptySlice || edit.muted || destinationLength <= 0)
             continue;
 
         const auto key = std::make_pair (edit.sliceIndex, edit.pitchSemitones);

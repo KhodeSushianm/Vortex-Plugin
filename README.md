@@ -11,8 +11,9 @@ monochrome **Onyx** 980 x 680 interface and keeps the in-plugin preview that
 locks to the host transport. Phase 4 splits the v1.0.0 release: preview and
 variation hot paths are tuned, audition states are polished, and Windows
 packaging is versioned with checksums and tag-driven GitHub releases. **Chops
-mode** adds a per-slice editor on the same rendered loop: swap chops, reverse,
-pitch-shift, repeat, mute or reset them, then render and export one final loop.
+mode** adds a per-slice editor on the same rendered loop: place chops in any
+slot, leave slots empty, reverse, pitch-shift, repeat, mute or reset them, then
+render and export one final loop.
 **Arrange mode** (Phase 5) adds four feature-aware structural arrangements built
 from the same rendered slices: Faithful Flow, Energy Arc, Broken Groove and
 Breakdown Return.
@@ -42,8 +43,8 @@ release:
   idle-timer gating, cached fonts and a leaner audio-thread preview path.
 * **UX gaps** — manual source-tempo override, configurable renders folder,
   drag-hover cleanup, stable pause selection and tooltip polish.
-* **Chops mode** — editable per-slice tiles with drag-to-swap and a right-click
-  Reverse/Pitch/Repeat/Mute/Reset menu, a `RENDER CHOPS` hero, final-loop-only
+* **Chops mode** — editable per-slice tiles with drag-to-place and a right-click
+  Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset menu, a `RENDER CHOPS` hero, final-loop-only
   24-bit ACID export and session-state persistence (XML v4).
 * **Test hardening and release** — expanded edge-path coverage, golden render
   hash, cancellation checks at every stage boundary, benchmark evidence and a
@@ -101,10 +102,13 @@ After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
 * **Numbered chop tiles** — every slice of the rendered loop gets a numbered tile
   with its own mini-waveform, paged six at a time with `PREV`/`NEXT` (mouse wheel
   over a tile also turns pages).
-* **Swap and edit** — left-click and drag a tile onto another to swap the two;
-  right-click opens `Reverse`, `Pitch` (-12..+12 semitones), `Repeat` (x2/x3/x4),
-  `Mute` and `Reset`. Pitch edits preserve each slot's length using Rubber Band
-  and are cached per slice/pitch pair.
+* **Place and edit** — left-click and drag a tile onto another slot to place
+  that chop there; the source slot keeps its chop, so one slice can fill many
+  slots. Right-click opens `Reverse`, `Pitch` (-12..+12 semitones), `Repeat`
+  (x2/x3/x4), `Mute`, `Duplicate To Next Slot`, `Clear Slot` and `Reset`.
+  A cleared slot renders silence, so the loop can contain rests. Pitch edits
+  preserve each slot's length using Rubber Band and are cached per
+  slice/pitch pair.
 * **Render and audition** — the hero button becomes `RENDER CHOPS`. Rendering
   builds the final loop in the background, then shows an auditionable and
   draggable final-output tile (click to preview, drag to FL Studio).
@@ -345,8 +349,9 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 7. Drag the main row or any variation tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
-8. To edit individual slices, switch the grid to `CHOPS`, drag tiles to reorder
-   them, right-click for Reverse/Pitch/Repeat/Mute/Reset, then press
+8. To build the loop chop by chop, switch the grid to `CHOPS`, drag a tile onto
+   the slot where it should play, right-click for
+   Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset, then press
    `RENDER CHOPS`. Audition or drag the final-output tile; only that final loop
    WAV is written. Changing bars, grid, transpose or tempo resets the edits.
 

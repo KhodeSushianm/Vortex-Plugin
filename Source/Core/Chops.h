@@ -16,10 +16,15 @@ inline constexpr int kMinPitchSemitones = -12;
 inline constexpr int kMaxPitchSemitones = 12;
 inline constexpr int kMaxRepeat = 4;
 
+/** `sliceIndex` value of an empty output slot: the slot stays silent. */
+inline constexpr int kEmptySlice = -1;
+
 /**
-    One editable chop slot. `sliceIndex` selects the source slice of the
-    rendered loop; the edit describes how that slice is auditioned inside the
-    output slot. Reordering the vector reorders the chops.
+    One output slot of the chop pad. `sliceIndex` selects the source slice of
+    the rendered loop, or `kEmptySlice` for a silent slot. The edit describes
+    how that slice plays inside the slot, whose length comes from the slice
+    grid. Slots are placed by the user: any slice may appear in more than one
+    slot, and a slot may be empty.
 */
 struct ChopEdit
 {
@@ -30,17 +35,20 @@ struct ChopEdit
     bool muted = false;
 };
 
-/** Straight, unedited chop order for a valid loop plan. */
+/** The rendered loop in its original order: every slice in its own slot. */
 std::vector<ChopEdit> defaultChops (const loop::LoopPlan& plan);
 
-/** True when `edits` is a permutation of every slice in `plan` with valid values. */
+/**
+    True when `edits` holds exactly one entry per output slot and every entry
+    has a valid value. Duplicate slices and empty slots are allowed.
+*/
 bool validateChops (const loop::LoopPlan& plan,
                     const std::vector<ChopEdit>& edits,
                     std::string* error = nullptr);
 
 struct ChopsRequest
 {
-    /** Empty means defaultChops(plan); otherwise must be a full permutation. */
+    /** Empty means defaultChops(plan); otherwise one entry per output slot. */
     std::vector<ChopEdit> edits;
     double spliceFadeMs = 3.0;
     float targetPeak = kLoopPeakCeiling;  // -1 dBFS ceiling

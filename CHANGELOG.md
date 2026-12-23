@@ -4,6 +4,27 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.3.0] - 2026-12-23
+
+Chops became a manual pad instead of a reorder list, so the output can differ
+from the sample in any way the user builds.
+
+### Changed
+
+- A chop is placed into a slot, not swapped with it. Dragging one chop onto
+  another slot copies it there, so the same slice can fill several slots.
+- Any slot can be cleared and renders silence, so the loop may contain rests
+  and gaps.
+- The right-click menu of a slot gains `Duplicate To Next Slot` and `Clear
+  Slot`. Reverse, Pitch, Repeat and Mute stay per slot.
+- Chops are no longer limited to a permutation of the source slices: the pad
+  accepts duplicates and empty slots, and the rendered WAV follows the pad.
+
+### Fixed
+
+- A saved empty slot is restored as an empty slot instead of being dropped from
+  the saved list.
+
 ## [1.2.1] - 2026-12-22
 
 Quality and interface pass on top of v1.2.0. No new features.

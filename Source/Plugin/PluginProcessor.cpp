@@ -278,10 +278,10 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                 continue;
 
             vortex::chops::ChopEdit edit;
-            edit.sliceIndex = chopXml->getIntAttribute ("slice", -1);
-
-            if (edit.sliceIndex < 0)
-                continue;
+            // -1 stores an empty slot; the range above the slice count is
+            // rejected later by validateChops against the rendered plan.
+            edit.sliceIndex = juce::jmax (vortex::chops::kEmptySlice,
+                                          chopXml->getIntAttribute ("slice", vortex::chops::kEmptySlice));
 
             edit.pitchSemitones = juce::jlimit (vortex::chops::kMinPitchSemitones,
                                                 vortex::chops::kMaxPitchSemitones,
