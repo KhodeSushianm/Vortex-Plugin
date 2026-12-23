@@ -236,6 +236,14 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                                                   numChannels,
                                                   numSamples);
 
+    // Strip output level from the bottom bar. A unity gain skips the multiply.
+    const float gain = outputGain.load (std::memory_order_relaxed);
+
+    if (std::abs (gain - 1.0f) > 0.0001f)
+        for (int channel = 0; channel < numChannels; ++channel)
+            if (outputs[channel] != nullptr)
+                juce::FloatVectorOperations::multiply (outputs[channel], gain, numSamples);
+
     previewPhase.store (renderInfo.audible ? renderInfo.phase : -1.0f, std::memory_order_relaxed);
     previewAudible.store (renderInfo.audible, std::memory_order_relaxed);
 
@@ -256,8 +264,12 @@ VortexAudioProcessor::SessionState VortexAudioProcessor::getSessionState() const
 
 void VortexAudioProcessor::setSessionState (const SessionState& state)
 {
-    const juce::ScopedLock lock (stateLock);
-    sessionState = state;
+    {
+        const juce::ScopedLock lock (stateLock);
+        sessionState = state;
+    }
+
+    setOutputGain (state.outputGain);
 }
 
 void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -282,6 +294,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("chopSourceBpm", state.chopSourceBpm);
     xml.setAttribute ("chopTargetBpm", state.chopTargetBpm);
     xml.setAttribute ("fxMode", state.fxMode);
+    xml.setAttribute ("outputGain", static_cast<double> (state.outputGain));
 
     if (! state.fxSlots.empty())
     {
@@ -426,6 +439,9 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
             state.chopEdits.push_back (edit);
         }
     }
+
+    // Strip settings (version 6+).
+    state.outputGain = static_cast<float> (juce::jlimit (0.0, 4.0, xml->getDoubleAttribute ("outputGain", 1.0)));
 
     setSessionState (state);
 }

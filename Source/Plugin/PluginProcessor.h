@@ -84,6 +84,9 @@ public:
         // Effect rack applied to the rendered chop loop.
         bool fxMode = false;
         std::vector<vortex::fx::FxSlot> fxSlots;
+
+        // Strip settings shown in the bottom bar (0..1 linear output gain).
+        float outputGain = 1.0f;
     };
 
     SessionState getSessionState() const;
@@ -115,6 +118,13 @@ public:
     /** Copies a stopped take. Returns false when no audio was captured. */
     bool copyRecording (vortex::AudioClip& output) const;
 
+    /** Output level of the whole plugin, 0..4 (linear gain). */
+    void setOutputGain (float gain) noexcept
+    {
+        outputGain.store (juce::jlimit (0.0f, 4.0f, gain), std::memory_order_relaxed);
+    }
+    float getOutputGain() const noexcept { return outputGain.load (std::memory_order_relaxed); }
+
     /** Arms or stops the preview; stopping fades out over ~8 ms while keeping the clip installed. */
     void setPreviewEnabled (bool shouldPlay) noexcept { previewEnabled.store (shouldPlay, std::memory_order_relaxed); }
     bool isPreviewEnabled() const noexcept { return previewEnabled.load (std::memory_order_relaxed); }
@@ -134,6 +144,7 @@ private:
     std::atomic<bool> previewEnabled { false };
     std::atomic<bool> previewAudible { false };
     std::atomic<float> previewPhase { -1.0f };
+    std::atomic<float> outputGain { 1.0f };
 
     // DAW input capture. The audio thread only writes into a buffer that was
     // allocated in prepareToPlay; the editor copies it after the take stops.

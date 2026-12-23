@@ -465,8 +465,22 @@ void VortexGhostButton::mouseExit (const juce::MouseEvent& e)
 
 void VortexGhostButton::mouseDown (const juce::MouseEvent& e)
 {
+    dragBegan = false;
     juce::Button::mouseDown (e);
     startAnimating();
+}
+
+void VortexGhostButton::mouseDrag (const juce::MouseEvent& e)
+{
+    juce::Button::mouseDrag (e);
+
+    // A wide tile such as "DRAG TO EXPORT" starts an external drag once the
+    // pointer really moved; a plain click still fires the normal action.
+    if (! dragBegan && onDragStart != nullptr && e.getDistanceFromDragStart() > 3)
+    {
+        dragBegan = true;
+        onDragStart();
+    }
 }
 
 void VortexGhostButton::mouseUp (const juce::MouseEvent& e)

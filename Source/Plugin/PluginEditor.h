@@ -95,10 +95,14 @@ public:
     /** Draws the button as a segment inside a segmented control track. */
     void setSegment (bool shouldBeSegment);
 
+    /** Fires when the pointer is dragged more than a few pixels (external drags). */
+    std::function<void()> onDragStart;
+
     void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void enablementChanged() override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
@@ -121,6 +125,7 @@ private:
     bool selected = false;
     bool pill = false;
     bool segment = false;
+    bool dragBegan = false;
     double lastTickMs = 0.0;
 };
 
@@ -608,6 +613,8 @@ private:
     void undoChopEdit();
     void redoChopEdit();
     void toggleReduceMotion();
+    void showPresetMenu();
+    void applyFxPreset (int index);
 
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
@@ -785,6 +792,23 @@ private:
     VortexGhostButton fxTab { "FX" };
     VortexGhostButton chopPrevButton { "Prev" };
     VortexGhostButton chopNextButton { "Next" };
+    VortexGhostButton generateButton { "Generate" };
+    VortexGhostButton undoButton { "Undo" };
+    VortexGhostButton redoButton { "Redo" };
+    VortexGhostButton presetButton { "Preset" };
+    VortexGhostButton exportTile { "Drag to export" };
+
+    // Bottom strip controls. FADE is the splice fade of the chop render, PITCH
+    // mirrors the transpose, MIX scales the effect rack depth and OUTPUT is the
+    // plugin output level.
+    VortexKnob fadeKnob { "Fade", "ms", { 0, 1, 2, 3, 5, 8, 10, 15, 20 } };
+    VortexKnob pitchKnob { "Pitch", "st", VortexKnob::range (-12, 12) };
+    VortexKnob mixKnob { "Mix", "%", { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 } };
+    VortexKnob outputKnob { "Output", "dB", VortexKnob::range (-24, 6) };
+
+    double chopFadeMs = 3.0;
+    int fxMixPercent = 100;
+    int outputDb = 0;
     std::vector<std::unique_ptr<VortexResultTile>> variationTiles;
     std::vector<std::unique_ptr<VortexChopTile>> chopTiles;
 

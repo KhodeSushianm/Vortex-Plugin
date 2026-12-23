@@ -4,6 +4,29 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.5.0] - 2026-12-23
+
+### Added
+
+- Top bar actions: `GENERATE` slices or renders, `UNDO` and `REDO` step through
+  chop edits, and `PRESET` loads a built-in effect rack.
+- Bottom control strip: `FADE` sets the splice fade of the chop render (0-20
+  ms), `PITCH` mirrors the transpose, `MIX` scales the depth of every effect
+  slot (0-100%), and `OUTPUT` sets the plugin output level (-24 to +6 dB).
+- A `DRAG TO EXPORT` tile above the renders button in the strip. Drag it into
+  FL Studio, or click it to open the exported file.
+
+### Changed
+
+- The pad rows are shorter so the new control strip fits, and the reversed-row
+  hint moved into the gap between the two rows.
+- The seed readout and its shuffle button moved into the control strip. The
+  right column no longer draws over the pad.
+
+### Added (state)
+
+- The output level is saved with the project.
+
 ## [1.4.0] - 2026-12-23
 
 ### Changed
