@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <random>
 #include <utility>
 
 namespace vortex::chops
@@ -100,6 +101,50 @@ std::vector<ChopEdit> defaultChops (const loop::LoopPlan& plan)
     return edits;
 }
 
+std::vector<ChopEdit> randomChops (const loop::LoopPlan& plan, std::uint32_t seed)
+{
+    std::vector<ChopEdit> edits;
+
+    if (! plan.valid || plan.sliceCount <= 0)
+        return edits;
+
+    // Use a fixed local generator so the pad depends only on the seed and the
+    // plan, never on the platform's random_device.
+    std::mt19937 rng (seed == 0 ? 1u : seed);
+    std::uniform_int_distribution<int> sliceDist (0, plan.sliceCount - 1);
+    std::uniform_int_distribution<int> chanceDist (0, 99);
+    std::uniform_int_distribution<int> pitchDist (kMinPitchSemitones, kMaxPitchSemitones);
+    std::uniform_int_distribution<int> repeatDist (2, kMaxRepeat);
+
+    edits.reserve (static_cast<size_t> (plan.sliceCount));
+
+    for (int i = 0; i < plan.sliceCount; ++i)
+    {
+        ChopEdit edit;
+
+        if (chanceDist (rng) < 12)
+        {
+            edit.sliceIndex = kEmptySlice;
+            edits.push_back (edit);
+            continue;
+        }
+
+        edit.sliceIndex = sliceDist (rng);
+        edit.reverse = chanceDist (rng) < 22;
+        edit.muted = chanceDist (rng) < 6;
+
+        if (chanceDist (rng) < 18)
+            edit.pitchSemitones = pitchDist (rng);
+
+        if (chanceDist (rng) < 14)
+            edit.repeat = repeatDist (rng);
+
+        edits.push_back (edit);
+    }
+
+    return edits;
+}
+
 bool validateChops (const loop::LoopPlan& plan,
                     const std::vector<ChopEdit>& edits,
                     std::string* error)
@@ -116,19 +161,13 @@ bool validateChops (const loop::LoopPlan& plan,
         return fail ("cannot validate chops without a valid loop plan");
 
     if (static_cast<int> (edits.size()) != plan.sliceCount)
-        return fail ("chop list must contain every slice of the loop exactly once");
-
-    std::vector<bool> seen (static_cast<size_t> (plan.sliceCount), false);
+        return fail ("chop pad must have one entry per output slot");
 
     for (const auto& edit : edits)
     {
-        if (edit.sliceIndex < 0 || edit.sliceIndex >= plan.sliceCount)
+        // A slot may be empty; any slice may be placed in more than one slot.
+        if (edit.sliceIndex < kEmptySlice || edit.sliceIndex >= plan.sliceCount)
             return fail ("chop slice index is out of range");
-
-        if (seen[static_cast<size_t> (edit.sliceIndex)])
-            return fail ("chop list contains a duplicate slice");
-
-        seen[static_cast<size_t> (edit.sliceIndex)] = true;
 
         if (edit.pitchSemitones < kMinPitchSemitones || edit.pitchSemitones > kMaxPitchSemitones)
             return fail ("chop pitch must be between -12 and +12 semitones");
@@ -199,7 +238,7 @@ bool renderChops (const AudioClip& loop,
         const auto destinationEnd = plan.sliceMarkers[static_cast<size_t> (slot + 1)];
         const auto destinationLength = destinationEnd - destinationStart;
 
-        if (edit.muted || destinationLength <= 0)
+        if (edit.sliceIndex == kEmptySlice || edit.muted || destinationLength <= 0)
             continue;
 
         const auto key = std::make_pair (edit.sliceIndex, edit.pitchSemitones);

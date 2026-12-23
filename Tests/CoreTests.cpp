@@ -9,6 +9,7 @@
 #include "Core/AudioClip.h"
 #include "Core/Chops.h"
 #include "Core/Dsp/Fft.h"
+#include "Core/Fx.h"
 #include "Core/LoopExporter.h"
 #include "Core/MusicalEvent.h"
 #include "Core/LoopRenderer.h"
@@ -2484,17 +2485,43 @@ void testChops()
                "chop loop edges fade to silence");
     }
 
+    // Free placement: the same slice may sit in several slots and a slot may
+    // be left empty.
+    {
+        auto edits = defaults;
+        edits[0].sliceIndex = 2;
+        edits[1].sliceIndex = 2;
+        edits[2].sliceIndex = chops::kEmptySlice;
+        clean.edits = edits;
+        check (chops::validateChops (plan, edits), "duplicate and empty chop slots validate");
+
+        AudioClip placed;
+        check (chops::renderChops (base, plan, clean, linearStretcher, placed, &error),
+               "placed chops render", error);
+        const auto slice2 = loop::extractSlice (base, plan, 2);
+        check (sameSamples (loop::extractSlice (placed, plan, 0), slice2)
+                   && sameSamples (loop::extractSlice (placed, plan, 1), slice2),
+               "the same slice can be placed in two slots");
+        check (isSilent (loop::extractSlice (placed, plan, 2), 0.0f),
+               "an empty slot stays exactly silent");
+        check (sameSamples (loop::extractSlice (placed, plan, 3), loop::extractSlice (base, plan, 3)),
+               "placement leaves untouched slots as they were");
+    }
+
     // Validation and cancellation.
     {
         auto bad = defaults;
         bad.pop_back();
         std::string validationError;
         check (! chops::validateChops (plan, bad, &validationError)
-                   && validationError.find ("exactly once") != std::string::npos,
-               "incomplete chop list is rejected");
+                   && validationError.find ("one entry per output slot") != std::string::npos,
+               "incomplete chop pad is rejected");
         bad = defaults;
-        bad[1].sliceIndex = bad[0].sliceIndex;
-        check (! chops::validateChops (plan, bad), "duplicate chop slice is rejected");
+        bad[1].sliceIndex = plan.sliceCount;
+        check (! chops::validateChops (plan, bad), "chop slice index above the grid is rejected");
+        bad = defaults;
+        bad[1].sliceIndex = -2;
+        check (! chops::validateChops (plan, bad), "chop slice index below -1 is rejected");
         bad = defaults;
         bad[0].pitchSemitones = 13;
         check (! chops::validateChops (plan, bad), "pitch above +12 is rejected");
@@ -3135,6 +3162,218 @@ void testMusicalEventModel()
     check (! empty.valid, "empty source clip is rejected");
 }
 
+void testFx()
+{
+    section ("Effect Rack");
+
+    constexpr double sampleRate = 48000.0;
+    constexpr double bpm = 120.0;
+
+    auto rms = [] (const vortex::AudioClip& clip)
+    {
+        double sum = 0.0;
+        int64_t count = 0;
+
+        for (int ch = 0; ch < clip.numChannels(); ++ch)
+            for (int64_t i = 0; i < clip.numFrames(); ++i)
+            {
+                const double value = clip.getRead (ch)[i];
+                sum += value * value;
+                ++count;
+            }
+
+        return count > 0 ? std::sqrt (sum / static_cast<double> (count)) : 0.0;
+    };
+
+    const auto sine = makeSine (sampleRate, 1.0, 8000.0, 0.5f, 2);
+    std::string error;
+
+    {
+        vortex::fx::FxChain empty;
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (sine, empty, bpm, output, &error),
+               "an empty chain processes the loop", error);
+        check (output.numFrames() == sine.numFrames() && output.numChannels() == sine.numChannels()
+                   && std::abs (output.sampleRate - sine.sampleRate) < 1.0e-9,
+               "the chain keeps length, channels and sample rate");
+        check (rms (output) == rms (sine), "an empty chain returns the input unchanged");
+    }
+
+    auto slotFor = [] (vortex::fx::FxKind kind, int amount)
+    {
+        vortex::fx::FxSlot slot;
+        slot.kind = kind;
+        slot.amount = amount;
+        slot.enabled = true;
+        return slot;
+    };
+
+    {
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::LowPass, 100));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (sine, chain, bpm, output, &error),
+               "low pass processes the loop", error);
+        check (rms (output) < rms (sine) * 0.5, "low pass removes most of a high tone");
+
+        chain.slots[0].kind = vortex::fx::FxKind::HighPass;
+        vortex::AudioClip highPassed;
+        check (vortex::fx::processChain (sine, chain, bpm, highPassed, &error),
+               "high pass processes the loop", error);
+        check (rms (highPassed) > rms (sine) * 0.5, "high pass keeps a high tone");
+
+        chain.slots[0].kind = vortex::fx::FxKind::Drive;
+        vortex::AudioClip driven;
+        check (vortex::fx::processChain (sine, chain, bpm, driven, &error),
+               "drive processes the loop", error);
+        check (driven.numFrames() == sine.numFrames(), "drive keeps the loop length");
+    }
+
+    {
+        auto impulse = makeSilence (sampleRate, 1.0, 1);
+        impulse.getWrite (0)[0] = 1.0f;
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Delay, 50));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (impulse, chain, bpm, output, &error),
+               "delay processes the loop", error);
+        checkNear (output.sample (0, 0), 0.75, 1.0e-4, "delay keeps the dry signal at unity minus half the mix");
+        checkNear (output.sample (0, 12000), 0.275, 1.0e-4, "delay echoes one eighth note later");
+        check (std::abs (output.sample (0, 6000)) < 1.0e-6, "delay leaves the gap between echoes empty");
+    }
+
+    {
+        auto flat = makeSilence (sampleRate, 1.0, 1);
+        std::fill_n (flat.getWrite (0), flat.numFrames(), 0.8f);
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Gate, 100));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (flat, chain, bpm, output, &error),
+               "gate processes the loop", error);
+        check (std::abs (output.sample (0, 200)) > 0.6, "gate keeps the open part of the step");
+        check (std::abs (output.sample (0, 5900)) < 0.05, "gate closes between steps");
+    }
+
+    {
+        auto input = makeSine (sampleRate, 1.0, 220.0, 0.4f, 1);
+        const auto original = input;
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Chorus, 60));
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Reverb, 60));
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Stutter, 60));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (input, chain, bpm, output, &error),
+               "chorus, reverb and stutter process the loop", error);
+
+        bool finite = true;
+
+        for (int64_t i = 0; i < output.numFrames(); ++i)
+            finite = finite && std::isfinite (output.sample (0, i));
+
+        check (finite, "the rack produces finite samples");
+        check (input.sample (0, 100) == original.sample (0, 100), "the rack leaves its input untouched");
+    }
+
+    {
+        vortex::fx::FxChain chain;
+
+        for (int i = 0; i < 7; ++i)
+            chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 50));
+
+        check (! vortex::fx::validateChain (chain, &error), "a rack with seven slots is rejected");
+
+        chain.slots.resize (6);
+        check (vortex::fx::validateChain (chain, &error), "a rack with six slots is accepted");
+        check (vortex::fx::anyEnabled (chain), "an enabled slot is reported");
+
+        chain.slots[0].amount = 150;
+        check (! vortex::fx::validateChain (chain, &error), "an amount above 100 is rejected");
+
+        check (static_cast<int> (vortex::fx::defaultChain().size()) == vortex::fx::kMaxSlots,
+               "the default rack has six slots");
+        check (vortex::fx::allFxKinds().size() == 8, "the rack offers eight effects");
+
+        vortex::fx::FxKind kind = vortex::fx::FxKind::LowPass;
+        check (vortex::fx::fxKindFromKey ("stutter", kind) && kind == vortex::fx::FxKind::Stutter,
+               "effect keys restore from session state");
+        check (! vortex::fx::fxKindFromKey ("unknown", kind), "unknown effect keys are rejected");
+    }
+
+    {
+        const auto presets = vortex::fx::fxPresets();
+        check (! presets.empty(), "the rack ships with presets");
+
+        bool named = true;
+        bool sixSlots = true;
+        bool valid = true;
+
+        for (int i = 0; i < static_cast<int> (presets.size()); ++i)
+        {
+            const auto slots = vortex::fx::fxPresetSlots (i);
+            vortex::fx::FxChain chain;
+            chain.slots = slots;
+            named = named && presets[static_cast<size_t> (i)].name != nullptr
+                    && presets[static_cast<size_t> (i)].name[0] != '\0';
+            sixSlots = sixSlots && static_cast<int> (slots.size()) == vortex::fx::kMaxSlots;
+            valid = valid && vortex::fx::validateChain (chain, &error);
+        }
+
+        check (named, "every preset has a name");
+        check (sixSlots, "every preset fills six slots");
+        check (valid, "every preset is a valid chain");
+
+        for (const auto& slot : vortex::fx::fxPresetSlots (0))
+            check (! slot.enabled, "the Off preset has no enabled slot");
+    }
+
+    {
+        vortex::loop::LoopPlan plan;
+        plan.valid = true;
+        plan.sliceCount = 24;
+
+        const auto first = vortex::chops::randomChops (plan, 7);
+        const auto second = vortex::chops::randomChops (plan, 7);
+        const auto other = vortex::chops::randomChops (plan, 8);
+
+        check (static_cast<int> (first.size()) == plan.sliceCount, "random pad fills every slot");
+        check (first.size() == second.size()
+                   && std::equal (first.begin(), first.end(), second.begin(),
+                                  [] (const auto& a, const auto& b)
+                                  {
+                                      return a.sliceIndex == b.sliceIndex && a.pitchSemitones == b.pitchSemitones
+                                          && a.repeat == b.repeat && a.reverse == b.reverse && a.muted == b.muted;
+                                  }),
+               "the same seed builds the same pad");
+
+        bool differs = false;
+        bool inRange = true;
+
+        for (size_t i = 0; i < std::min (first.size(), other.size()); ++i)
+        {
+            differs = differs || first[i].sliceIndex != other[i].sliceIndex;
+            inRange = inRange && first[i].sliceIndex >= vortex::chops::kEmptySlice
+                      && first[i].sliceIndex < plan.sliceCount
+                      && first[i].pitchSemitones >= vortex::chops::kMinPitchSemitones
+                      && first[i].pitchSemitones <= vortex::chops::kMaxPitchSemitones
+                      && first[i].repeat >= 1 && first[i].repeat <= vortex::chops::kMaxRepeat;
+        }
+
+        check (differs, "a new seed builds a different pad");
+        check (inRange, "random edits stay inside the allowed ranges");
+
+        vortex::loop::LoopPlan emptyPlan;
+        check (vortex::chops::randomChops (emptyPlan, 7).empty(), "an invalid plan makes no pad");
+    }
+}
+
 } // namespace
 
 int main()
@@ -3158,6 +3397,7 @@ int main()
     testIntelligentArrangementEngine();
     testArrangementDimensions();
     testChops();
+    testFx();
     testEdgeCasesAndGolden();
     testPreviewPlayback();
     testMusicalEventModel();

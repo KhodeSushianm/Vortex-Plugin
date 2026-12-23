@@ -2924,8 +2924,8 @@ VortexChopTile::VortexChopTile()
 {
     setWantsKeyboardFocus (true);
     setTitle ("Chop");
-    setDescription ("Drag onto another chop to swap positions. Right-click, or press Enter, for Reverse, Pitch, Repeat, Mute or Reset.");
-    setTooltip ("Chop: drag onto another chop to swap, right-click for Reverse, Pitch, Repeat, Mute or Reset.");
+    setDescription ("Drag onto a slot to place this chop there. Right-click, or press Enter, for Reverse, Pitch, Repeat, Mute, Duplicate, Clear or Reset.");
+    setTooltip ("Chop: drag onto a slot to place it there, right-click for Reverse, Pitch, Repeat, Mute, Duplicate, Clear or Reset.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -2933,23 +2933,25 @@ void VortexChopTile::setContent (int newNumber,
                                  int newSourceSlice,
                                  const juce::String& newDetail,
                                  std::vector<float> newPeaks,
-                                 bool newMuted)
+                                 bool newMuted,
+                                 juce::String newTail)
 {
     const auto newTitle = "Chop " + juce::String (newNumber).paddedLeft ('0', 2);
 
     if (number == newNumber && sourceSlice == newSourceSlice && detail == newDetail
-        && peaks == newPeaks && muted == newMuted)
+        && peaks == newPeaks && muted == newMuted && tailText == newTail)
         return;
 
     number = newNumber;
     sourceSlice = newSourceSlice;
+    tailText = std::move (newTail);
     detail = newDetail;
     peaks = std::move (newPeaks);
     muted = newMuted;
 
     setTitle (newTitle);
-    setDescription (newTitle + ": " + detail + ". Drag onto another chop to swap; right-click for Reverse, Pitch, Repeat, Mute or Reset.");
-    setTooltip (newTitle + ": drag onto another chop to swap, right-click for Reverse, Pitch, Repeat, Mute or Reset.");
+    setDescription (newTitle + ": " + detail + ". Drag onto a slot to place it there; right-click for Reverse, Pitch, Repeat, Mute, Duplicate, Clear or Reset.");
+    setTooltip (newTitle + ": drag onto a slot to place it there, right-click for Reverse, Pitch, Repeat, Mute, Duplicate, Clear or Reset.");
     notifyAccessibleTitleChanged (*this);
 
     if (isShowing())
@@ -3289,7 +3291,9 @@ void VortexChopTile::paint (juce::Graphics& g)
 
     g.setColour (onyx::faint);
     g.setFont (onyx::uiFont (8.5f, true, 0.10f));
-    g.drawText ("S" + juce::String (sourceSlice + 1).paddedLeft ('0', 2),
+    g.drawText (tailText.isNotEmpty() ? tailText
+                                      : (sourceSlice < 0 ? juce::String ("EMPTY")
+                                                         : "S" + juce::String (sourceSlice + 1).paddedLeft ('0', 2)),
                 juce::Rectangle<float> (innerX + 30.0f, body.getY() + 8.0f, 62.0f, 14.0f),
                 juce::Justification::centredLeft, false);
 
@@ -3341,7 +3345,7 @@ void VortexChopTile::paint (juce::Graphics& g)
         g.drawRoundedRectangle (pill.reduced (0.5f), 12.0f, 1.0f);
         g.setColour (onyx::white.withAlpha (0.92f * drag));
         g.setFont (onyx::uiFont (8.5f, true, 0.12f));
-        g.drawText ("SWAP HERE", pill, juce::Justification::centred, false);
+        g.drawText ("PLACE HERE", pill, juce::Justification::centred, false);
     }
 
     if (fade)

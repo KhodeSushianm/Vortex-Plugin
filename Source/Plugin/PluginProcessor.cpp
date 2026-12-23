@@ -7,7 +7,9 @@
 #include <cstdint>
 
 VortexAudioProcessor::VortexAudioProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (BusesProperties()
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false))
 {
 }
 
@@ -15,6 +17,15 @@ void VortexAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlo
 {
     hostSampleRate.store (sampleRate, std::memory_order_relaxed);
     previewPlayer.prepare (sampleRate);
+
+    const auto capacity = juce::jmax (1, static_cast<int> (std::ceil (sampleRate * kMaxRecordSeconds)));
+    recordingLeft.assign (static_cast<size_t> (capacity), 0.0f);
+    recordingRight.assign (static_cast<size_t> (capacity), 0.0f);
+    recordingCapacity.store (capacity, std::memory_order_relaxed);
+    recordingWriteFrame.store (0, std::memory_order_relaxed);
+    recordingArmed.store (false, std::memory_order_relaxed);
+    recordingActive.store (false, std::memory_order_relaxed);
+    recordingSampleRate.store (sampleRate, std::memory_order_relaxed);
     previewPhase.store (-1.0f, std::memory_order_relaxed);
     previewAudible.store (false, std::memory_order_relaxed);
 }
@@ -29,8 +40,54 @@ void VortexAudioProcessor::releaseResources()
 
 bool VortexAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
-        && layouts.getMainInputChannelSet().isDisabled();
+    // The sidechain input is optional: hosts that do not route audio to it keep
+    // a disabled input bus, and the instrument still loads. Only the one
+    // sidechain bus exists, so any layout with more inputs is rejected.
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()
+        || layouts.inputBuses.size() > 1)
+        return false;
+
+    if (layouts.inputBuses.isEmpty())
+        return true;
+
+    const auto sidechain = layouts.inputBuses.getReference (0);
+    return sidechain.isDisabled()
+        || sidechain == juce::AudioChannelSet::mono()
+        || sidechain == juce::AudioChannelSet::stereo();
+}
+
+void VortexAudioProcessor::armRecording() noexcept
+{
+    recordingWriteFrame.store (0, std::memory_order_relaxed);
+    recordingActive.store (false, std::memory_order_relaxed);
+    recordingArmed.store (true, std::memory_order_release);
+}
+
+void VortexAudioProcessor::disarmRecording() noexcept
+{
+    recordingArmed.store (false, std::memory_order_release);
+}
+
+bool VortexAudioProcessor::copyRecording (vortex::AudioClip& output) const
+{
+    const auto frames = recordingWriteFrame.load (std::memory_order_acquire);
+    const auto rate = recordingSampleRate.load (std::memory_order_relaxed);
+
+    if (recordingActive.load (std::memory_order_acquire) || frames <= 0 || rate <= 0.0)
+        return false;
+
+    if (frames > static_cast<int> (recordingLeft.size()))
+        return false;
+
+    output = vortex::AudioClip::silent (2, frames, rate);
+
+    for (int64_t i = 0; i < frames; ++i)
+    {
+        output.getWrite (0)[i] = recordingLeft[static_cast<size_t> (i)];
+        output.getWrite (1)[i] = recordingRight[static_cast<size_t> (i)];
+    }
+
+    return true;
 }
 
 void VortexAudioProcessor::installPreviewClip (const vortex::AudioClip* clip, std::uint64_t generation) noexcept
@@ -46,7 +103,10 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
     midiMessages.clear();
 
-    const auto bufferChannelCount = buffer.getNumChannels();
+    // The process buffer holds the input buses first and the output buses after
+    // them. The sidechain bus is optional, so always address the output bus by
+    // index instead of assuming that channels 0 and 1 are the output.
+    auto outputBus = getBusBuffer (buffer, false, 0);
     const auto bufferNumSamples = buffer.getNumSamples();
 
     // The preview player zero-fills every channel it renders (up to two) at
@@ -55,9 +115,9 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // channels than the preview writes are cleared explicitly instead.
     constexpr int previewChannels = 2;
 
-    if (bufferChannelCount > previewChannels)
-        for (int channel = previewChannels; channel < bufferChannelCount; ++channel)
-            buffer.clear (channel, 0, bufferNumSamples);
+    if (outputBus.getNumChannels() > previewChannels)
+        for (int channel = previewChannels; channel < outputBus.getNumChannels(); ++channel)
+            outputBus.clear (channel, 0, bufferNumSamples);
 
     bool playing = false;
     bool haveBpm = false;
@@ -99,6 +159,41 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
+    // Capture the sidechain input into the take buffer. The buffer is allocated
+    // in prepareToPlay, so this block never allocates.
+    if (recordingArmed.load (std::memory_order_acquire))
+    {
+        recordingActive.store (true, std::memory_order_release);
+
+        const auto input = getBusBuffer (buffer, true, 0);
+        const int writeFrame = recordingWriteFrame.load (std::memory_order_relaxed);
+        const int capacity = recordingCapacity.load (std::memory_order_relaxed);
+        const int frames = input.getNumChannels() > 0
+                               ? juce::jmin (input.getNumSamples(), capacity - writeFrame)
+                               : 0;
+
+        if (frames > 0)
+        {
+            const float* left = input.getReadPointer (0);
+            const float* right = input.getNumChannels() > 1 ? input.getReadPointer (1) : left;
+            auto* destinationL = recordingLeft.data() + writeFrame;
+            auto* destinationR = recordingRight.data() + writeFrame;
+
+            for (int i = 0; i < frames; ++i)
+            {
+                destinationL[i] = left[i];
+                destinationR[i] = right[i];
+            }
+
+            recordingWriteFrame.store (writeFrame + frames, std::memory_order_release);
+
+            if (writeFrame + frames >= capacity)
+                recordingArmed.store (false, std::memory_order_release);
+        }
+
+        recordingActive.store (false, std::memory_order_release);
+    }
+
     hostPlaying.store (playing && haveBpm, std::memory_order_relaxed);
     hostHasTempo.store (haveBpm, std::memory_order_relaxed);
 
@@ -123,16 +218,16 @@ void VortexAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     transport.hasTimeSamples = hasTimeSamples;
     transport.timeSamples = timeSamples;
 
-    const auto numSamples = buffer.getNumSamples();
-    const auto numChannels = std::min (2, buffer.getNumChannels());
+    const auto numSamples = outputBus.getNumSamples();
+    const auto numChannels = std::min (2, outputBus.getNumChannels());
 
     float* outputs[2] = { nullptr, nullptr };
 
     if (numChannels > 0)
-        outputs[0] = buffer.getWritePointer (0);
+        outputs[0] = outputBus.getWritePointer (0);
 
     if (numChannels > 1)
-        outputs[1] = buffer.getWritePointer (1);
+        outputs[1] = outputBus.getWritePointer (1);
 
     const auto renderInfo = previewPlayer.render (previewActiveClip,
                                                   transport,
@@ -170,7 +265,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 4);
+    xml.setAttribute ("version", 5);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -186,6 +281,20 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("chopTransposeSemitones", state.chopTransposeSemitones);
     xml.setAttribute ("chopSourceBpm", state.chopSourceBpm);
     xml.setAttribute ("chopTargetBpm", state.chopTargetBpm);
+    xml.setAttribute ("fxMode", state.fxMode);
+
+    if (! state.fxSlots.empty())
+    {
+        auto* fxXml = xml.createNewChildElement ("Fx");
+
+        for (const auto& slot : state.fxSlots)
+        {
+            auto* slotXml = fxXml->createNewChildElement ("Slot");
+            slotXml->setAttribute ("kind", vortex::fx::fxKindKey (slot.kind));
+            slotXml->setAttribute ("amount", slot.amount);
+            slotXml->setAttribute ("enabled", slot.enabled ? 1 : 0);
+        }
+    }
 
     if (! state.chopEdits.empty())
     {
@@ -268,6 +377,30 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                               ? savedChopTargetBpm
                               : 0.0;
 
+    state.fxMode = xml->getIntAttribute ("fxMode", 0) != 0;
+
+    if (const auto* fxXml = xml->getChildByName ("Fx"))
+    {
+        for (int i = 0; i < fxXml->getNumChildElements()
+                        && static_cast<int> (state.fxSlots.size()) < vortex::fx::kMaxSlots; ++i)
+        {
+            const auto* slotXml = fxXml->getChildElement (i);
+
+            if (slotXml == nullptr || ! slotXml->hasTagName ("Slot"))
+                continue;
+
+            vortex::fx::FxSlot slot;
+
+            if (! vortex::fx::fxKindFromKey (slotXml->getStringAttribute ("kind").toStdString(), slot.kind))
+                continue;
+
+            slot.amount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
+                                        slotXml->getIntAttribute ("amount", 50));
+            slot.enabled = slotXml->getIntAttribute ("enabled", 0) != 0;
+            state.fxSlots.push_back (slot);
+        }
+    }
+
     if (const auto* chopsXml = xml->getChildByName ("Chops"))
     {
         for (int i = 0; i < chopsXml->getNumChildElements() && state.chopEdits.size() < 256; ++i)
@@ -278,10 +411,10 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                 continue;
 
             vortex::chops::ChopEdit edit;
-            edit.sliceIndex = chopXml->getIntAttribute ("slice", -1);
-
-            if (edit.sliceIndex < 0)
-                continue;
+            // -1 stores an empty slot; the range above the slice count is
+            // rejected later by validateChops against the rendered plan.
+            edit.sliceIndex = juce::jmax (vortex::chops::kEmptySlice,
+                                          chopXml->getIntAttribute ("slice", vortex::chops::kEmptySlice));
 
             edit.pitchSemitones = juce::jlimit (vortex::chops::kMinPitchSemitones,
                                                 vortex::chops::kMaxPitchSemitones,

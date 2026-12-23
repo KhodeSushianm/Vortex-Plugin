@@ -4,6 +4,52 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [1.3.0] - 2026-12-23
+
+Chops became a manual pad instead of a reorder list, and a six-slot effect rack
+processes the final chop render, so the output can differ from the sample in any
+way the user builds.
+
+### Added
+
+- An `FX` tab with a six-slot effect rack on the chop render. Each slot picks
+  Low Pass, High Pass, Drive, Chorus, Delay, Reverb, Gate or Stutter, with an
+  amount from 0 to 100, an on/off state, `Reset` and `Clear Rack`.
+- Rack presets: `Off`, `Lo-Fi Tape`, `Dub Echo`, `Stutter Gate`, `Wide Chorus`
+  and `Telephone`.
+- `PROCESS` renders the pad through the rack, writes one final WAV with the
+  `FX` suffix when a slot is on, and keeps the final tile auditionable and
+  draggable.
+- The rack is stored in session XML v5 (`<Fx><Slot kind amount enabled/></Fx>`).
+- `Source/Core/Fx.*` holds the offline effect chain; core tests cover filter,
+  drive, delay timing, gate, chain length and state keys.
+- `Shuffle Pad` (the `RANDOM` button in Chops mode) builds a seeded random pad
+  with random slices, rests, reverses, pitch shifts and repeats.
+- `Record from DAW input (sidechain)` in the load menu records up to 60 seconds
+  of the sidechain input, saves it as a 24-bit WAV in
+  `Documents/Vortex/Recordings/` and analyses it as a new sample.
+
+### Changed
+
+- The `VARIATIONS` and `ARRANGE` tabs are hidden. The chop pad is the main view
+  and opens after every `SLICE`.
+
+### Changed
+
+- A chop is placed into a slot, not swapped with it. Dragging one chop onto
+  another slot copies it there, so the same slice can fill several slots.
+- Any slot can be cleared and renders silence, so the loop may contain rests
+  and gaps.
+- The right-click menu of a slot gains `Duplicate To Next Slot` and `Clear
+  Slot`. Reverse, Pitch, Repeat and Mute stay per slot.
+- Chops are no longer limited to a permutation of the source slices: the pad
+  accepts duplicates and empty slots, and the rendered WAV follows the pad.
+
+### Fixed
+
+- A saved empty slot is restored as an empty slot instead of being dropped from
+  the saved list.
+
 ## [1.2.1] - 2026-12-22
 
 Quality and interface pass on top of v1.2.0. No new features.

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(Vortex VERSION 1.2.1 LANGUAGES C CXX)
+project(Vortex VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,7 @@ add_library(VortexCore STATIC
     Source/Core/Arrangement.cpp
     Source/Core/ArrangementEngine.cpp
     Source/Core/Chops.cpp
+    Source/Core/Fx.cpp
     Source/Core/LoopExporter.cpp
     Source/Core/OfflineEngine.cpp
     Source/Core/Dsp/Fft.cpp
