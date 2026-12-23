@@ -2,6 +2,7 @@
 
 #include "Core/AudioClip.h"
 #include "Core/Chops.h"
+#include "Core/Fx.h"
 #include "Core/PreviewPlayback.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -79,6 +80,10 @@ public:
         int chopTransposeSemitones = 0;
         double chopSourceBpm = 0.0;
         double chopTargetBpm = 0.0;
+
+        // Effect rack applied to the rendered chop loop.
+        bool fxMode = false;
+        std::vector<vortex::fx::FxSlot> fxSlots;
     };
 
     SessionState getSessionState() const;

@@ -9,6 +9,7 @@
 #include "Core/AudioClip.h"
 #include "Core/Chops.h"
 #include "Core/Dsp/Fft.h"
+#include "Core/Fx.h"
 #include "Core/LoopExporter.h"
 #include "Core/MusicalEvent.h"
 #include "Core/LoopRenderer.h"
@@ -3161,6 +3162,152 @@ void testMusicalEventModel()
     check (! empty.valid, "empty source clip is rejected");
 }
 
+void testFx()
+{
+    section ("Effect Rack");
+
+    constexpr double sampleRate = 48000.0;
+    constexpr double bpm = 120.0;
+
+    auto rms = [] (const vortex::AudioClip& clip)
+    {
+        double sum = 0.0;
+        int64_t count = 0;
+
+        for (int ch = 0; ch < clip.numChannels(); ++ch)
+            for (int64_t i = 0; i < clip.numFrames(); ++i)
+            {
+                const double value = clip.getRead (ch)[i];
+                sum += value * value;
+                ++count;
+            }
+
+        return count > 0 ? std::sqrt (sum / static_cast<double> (count)) : 0.0;
+    };
+
+    const auto sine = makeSine (sampleRate, 1.0, 8000.0, 0.5f, 2);
+    std::string error;
+
+    {
+        vortex::fx::FxChain empty;
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (sine, empty, bpm, output, &error),
+               "an empty chain processes the loop", error);
+        check (output.numFrames() == sine.numFrames() && output.numChannels() == sine.numChannels()
+                   && std::abs (output.sampleRate - sine.sampleRate) < 1.0e-9,
+               "the chain keeps length, channels and sample rate");
+        check (rms (output) == rms (sine), "an empty chain returns the input unchanged");
+    }
+
+    auto slotFor = [] (vortex::fx::FxKind kind, int amount)
+    {
+        vortex::fx::FxSlot slot;
+        slot.kind = kind;
+        slot.amount = amount;
+        slot.enabled = true;
+        return slot;
+    };
+
+    {
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::LowPass, 100));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (sine, chain, bpm, output, &error),
+               "low pass processes the loop", error);
+        check (rms (output) < rms (sine) * 0.5, "low pass removes most of a high tone");
+
+        chain.slots[0].kind = vortex::fx::FxKind::HighPass;
+        vortex::AudioClip highPassed;
+        check (vortex::fx::processChain (sine, chain, bpm, highPassed, &error),
+               "high pass processes the loop", error);
+        check (rms (highPassed) > rms (sine) * 0.5, "high pass keeps a high tone");
+
+        chain.slots[0].kind = vortex::fx::FxKind::Drive;
+        vortex::AudioClip driven;
+        check (vortex::fx::processChain (sine, chain, bpm, driven, &error),
+               "drive processes the loop", error);
+        check (driven.numFrames() == sine.numFrames(), "drive keeps the loop length");
+    }
+
+    {
+        auto impulse = makeSilence (sampleRate, 1.0, 1);
+        impulse.getWrite (0)[0] = 1.0f;
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Delay, 50));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (impulse, chain, bpm, output, &error),
+               "delay processes the loop", error);
+        checkNear (output.sample (0, 0), 0.75, 1.0e-4, "delay keeps the dry signal at unity minus half the mix");
+        checkNear (output.sample (0, 12000), 0.275, 1.0e-4, "delay echoes one eighth note later");
+        check (std::abs (output.sample (0, 6000)) < 1.0e-6, "delay leaves the gap between echoes empty");
+    }
+
+    {
+        auto flat = makeSilence (sampleRate, 1.0, 1);
+        std::fill_n (flat.getWrite (0), flat.numFrames(), 0.8f);
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Gate, 100));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (flat, chain, bpm, output, &error),
+               "gate processes the loop", error);
+        check (std::abs (output.sample (0, 200)) > 0.6, "gate keeps the open part of the step");
+        check (std::abs (output.sample (0, 5900)) < 0.05, "gate closes between steps");
+    }
+
+    {
+        auto input = makeSine (sampleRate, 1.0, 220.0, 0.4f, 1);
+        const auto original = input;
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Chorus, 60));
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Reverb, 60));
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Stutter, 60));
+        vortex::AudioClip output;
+
+        check (vortex::fx::processChain (input, chain, bpm, output, &error),
+               "chorus, reverb and stutter process the loop", error);
+
+        bool finite = true;
+
+        for (int64_t i = 0; i < output.numFrames(); ++i)
+            finite = finite && std::isfinite (output.sample (0, i));
+
+        check (finite, "the rack produces finite samples");
+        check (input.sample (0, 100) == original.sample (0, 100), "the rack leaves its input untouched");
+    }
+
+    {
+        vortex::fx::FxChain chain;
+
+        for (int i = 0; i < 7; ++i)
+            chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 50));
+
+        check (! vortex::fx::validateChain (chain, &error), "a rack with seven slots is rejected");
+
+        chain.slots.resize (6);
+        check (vortex::fx::validateChain (chain, &error), "a rack with six slots is accepted");
+        check (vortex::fx::anyEnabled (chain), "an enabled slot is reported");
+
+        chain.slots[0].amount = 150;
+        check (! vortex::fx::validateChain (chain, &error), "an amount above 100 is rejected");
+
+        check (static_cast<int> (vortex::fx::defaultChain().size()) == vortex::fx::kMaxSlots,
+               "the default rack has six slots");
+        check (vortex::fx::allFxKinds().size() == 8, "the rack offers eight effects");
+
+        vortex::fx::FxKind kind = vortex::fx::FxKind::LowPass;
+        check (vortex::fx::fxKindFromKey ("stutter", kind) && kind == vortex::fx::FxKind::Stutter,
+               "effect keys restore from session state");
+        check (! vortex::fx::fxKindFromKey ("unknown", kind), "unknown effect keys are rejected");
+    }
+}
+
 } // namespace
 
 int main()
@@ -3184,6 +3331,7 @@ int main()
     testIntelligentArrangementEngine();
     testArrangementDimensions();
     testChops();
+    testFx();
     testEdgeCasesAndGolden();
     testPreviewPlayback();
     testMusicalEventModel();

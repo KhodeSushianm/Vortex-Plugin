@@ -1,0 +1,67 @@
+#pragma once
+
+#include "Core/AudioClip.h"
+
+#include <atomic>
+#include <string>
+#include <vector>
+
+namespace vortex::fx
+{
+
+/** Offline effects that run on a finished loop, in chain order. */
+enum class FxKind
+{
+    LowPass,
+    HighPass,
+    Drive,
+    Chorus,
+    Delay,
+    Reverb,
+    Gate,
+    Stutter
+};
+
+const char* fxName (FxKind kind);        // "Low Pass"
+const char* fxShortName (FxKind kind);   // "LP"
+const char* fxKindKey (FxKind kind);     // "lowpass", for session state
+std::vector<FxKind> allFxKinds();
+bool fxKindFromKey (const std::string& key, FxKind& kind);
+
+inline constexpr int kMaxSlots = 6;
+inline constexpr int kMinAmount = 0;
+inline constexpr int kMaxAmount = 100;
+
+/** One rack slot. `amount` is 0..100 and means depth, mix or cutoff, per effect. */
+struct FxSlot
+{
+    FxKind kind = FxKind::LowPass;
+    int amount = 50;
+    bool enabled = false;
+};
+
+/** The rack: 0..kMaxSlots slots, processed from front to back. */
+struct FxChain
+{
+    std::vector<FxSlot> slots;
+};
+
+/** Six empty slots: every slot is off until the user turns it on. */
+std::vector<FxSlot> defaultChain();
+
+bool validateChain (const FxChain& chain, std::string* error = nullptr);
+bool anyEnabled (const FxChain& chain);
+
+/**
+    Runs every enabled slot of `chain` over `input`, in order, and returns a
+    clip with the same length, channel count and sample rate. Disabled slots
+    are skipped. The input is never modified.
+*/
+bool processChain (const AudioClip& input,
+                   const FxChain& chain,
+                   double bpm,
+                   AudioClip& output,
+                   std::string* error = nullptr,
+                   const std::atomic<bool>* cancel = nullptr);
+
+} // namespace vortex::fx

@@ -51,6 +51,7 @@ add_library(VortexCore STATIC
     Source/Core/Arrangement.cpp
     Source/Core/ArrangementEngine.cpp
     Source/Core/Chops.cpp
+    Source/Core/Fx.cpp
     Source/Core/LoopExporter.cpp
     Source/Core/OfflineEngine.cpp
     Source/Core/Dsp/Fft.cpp

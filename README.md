@@ -122,6 +122,25 @@ After a loop is rendered, switch the 3 x 2 grid from `VARIATIONS` to `CHOPS`:
 
 See `docs/chops.md` for the edit model, render pipeline and state details.
 
+## What the effect rack does
+
+After a loop is rendered, the mode switch also offers `FX`: six effect slots
+that run on the final chop render.
+
+* **Six slots, eight effects** — Low Pass, High Pass, Drive, Chorus, Delay,
+  Reverb, Gate and Stutter. Right-click a slot to choose the effect, set an
+  amount (10..100), turn the slot on or off, reset it, or clear the whole rack.
+* **Chain order** — slots run front to back. An off slot passes its input
+  through, and an empty rack returns the loop unchanged.
+* **Process and export** — the hero button becomes `PROCESS`. It renders the
+  pad through the rack, writes one 24-bit WAV with an `FX` suffix when a slot
+  is on, and shows the final tile for audition and drag to the DAW.
+* **Tempo-aware effects** — Delay, Gate and Stutter follow the host BPM.
+* **Persistence** — the rack and its mode live in session state XML v5; older
+  sessions load with the rack off.
+
+See `docs/fx.md` for the effect ranges, contract and state details.
+
 ## What Phase 3b does
 
 Phase 3b swaps the Obsidian window for **Onyx** — a dark, minimal 980 × 680

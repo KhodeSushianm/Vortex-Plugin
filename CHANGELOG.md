@@ -6,8 +6,21 @@ separate release line.
 
 ## [1.3.0] - 2026-12-23
 
-Chops became a manual pad instead of a reorder list, so the output can differ
-from the sample in any way the user builds.
+Chops became a manual pad instead of a reorder list, and a six-slot effect rack
+processes the final chop render, so the output can differ from the sample in any
+way the user builds.
+
+### Added
+
+- An `FX` tab with a six-slot effect rack on the chop render. Each slot picks
+  Low Pass, High Pass, Drive, Chorus, Delay, Reverb, Gate or Stutter, with an
+  amount from 0 to 100, an on/off state, `Reset` and `Clear Rack`.
+- `PROCESS` renders the pad through the rack, writes one final WAV with the
+  `FX` suffix when a slot is on, and keeps the final tile auditionable and
+  draggable.
+- The rack is stored in session XML v5 (`<Fx><Slot kind amount enabled/></Fx>`).
+- `Source/Core/Fx.*` holds the offline effect chain; core tests cover filter,
+  drive, delay timing, gate, chain length and state keys.
 
 ### Changed
 

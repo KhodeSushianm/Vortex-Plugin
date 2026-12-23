@@ -2933,16 +2933,18 @@ void VortexChopTile::setContent (int newNumber,
                                  int newSourceSlice,
                                  const juce::String& newDetail,
                                  std::vector<float> newPeaks,
-                                 bool newMuted)
+                                 bool newMuted,
+                                 juce::String newTail)
 {
     const auto newTitle = "Chop " + juce::String (newNumber).paddedLeft ('0', 2);
 
     if (number == newNumber && sourceSlice == newSourceSlice && detail == newDetail
-        && peaks == newPeaks && muted == newMuted)
+        && peaks == newPeaks && muted == newMuted && tailText == newTail)
         return;
 
     number = newNumber;
     sourceSlice = newSourceSlice;
+    tailText = std::move (newTail);
     detail = newDetail;
     peaks = std::move (newPeaks);
     muted = newMuted;
@@ -3289,8 +3291,9 @@ void VortexChopTile::paint (juce::Graphics& g)
 
     g.setColour (onyx::faint);
     g.setFont (onyx::uiFont (8.5f, true, 0.10f));
-    g.drawText (sourceSlice < 0 ? juce::String ("EMPTY")
-                                : "S" + juce::String (sourceSlice + 1).paddedLeft ('0', 2),
+    g.drawText (tailText.isNotEmpty() ? tailText
+                                      : (sourceSlice < 0 ? juce::String ("EMPTY")
+                                                         : "S" + juce::String (sourceSlice + 1).paddedLeft ('0', 2)),
                 juce::Rectangle<float> (innerX + 30.0f, body.getY() + 8.0f, 62.0f, 14.0f),
                 juce::Justification::centredLeft, false);
 

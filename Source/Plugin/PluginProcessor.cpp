@@ -170,7 +170,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 4);
+    xml.setAttribute ("version", 5);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -186,6 +186,20 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("chopTransposeSemitones", state.chopTransposeSemitones);
     xml.setAttribute ("chopSourceBpm", state.chopSourceBpm);
     xml.setAttribute ("chopTargetBpm", state.chopTargetBpm);
+    xml.setAttribute ("fxMode", state.fxMode);
+
+    if (! state.fxSlots.empty())
+    {
+        auto* fxXml = xml.createNewChildElement ("Fx");
+
+        for (const auto& slot : state.fxSlots)
+        {
+            auto* slotXml = fxXml->createNewChildElement ("Slot");
+            slotXml->setAttribute ("kind", vortex::fx::fxKindKey (slot.kind));
+            slotXml->setAttribute ("amount", slot.amount);
+            slotXml->setAttribute ("enabled", slot.enabled ? 1 : 0);
+        }
+    }
 
     if (! state.chopEdits.empty())
     {
@@ -267,6 +281,30 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
     state.chopTargetBpm = (std::isfinite (savedChopTargetBpm) && savedChopTargetBpm >= 0.0 && savedChopTargetBpm <= 1000.0)
                               ? savedChopTargetBpm
                               : 0.0;
+
+    state.fxMode = xml->getIntAttribute ("fxMode", 0) != 0;
+
+    if (const auto* fxXml = xml->getChildByName ("Fx"))
+    {
+        for (int i = 0; i < fxXml->getNumChildElements()
+                        && static_cast<int> (state.fxSlots.size()) < vortex::fx::kMaxSlots; ++i)
+        {
+            const auto* slotXml = fxXml->getChildElement (i);
+
+            if (slotXml == nullptr || ! slotXml->hasTagName ("Slot"))
+                continue;
+
+            vortex::fx::FxSlot slot;
+
+            if (! vortex::fx::fxKindFromKey (slotXml->getStringAttribute ("kind").toStdString(), slot.kind))
+                continue;
+
+            slot.amount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
+                                        slotXml->getIntAttribute ("amount", 50));
+            slot.enabled = slotXml->getIntAttribute ("enabled", 0) != 0;
+            state.fxSlots.push_back (slot);
+        }
+    }
 
     if (const auto* chopsXml = xml->getChildByName ("Chops"))
     {

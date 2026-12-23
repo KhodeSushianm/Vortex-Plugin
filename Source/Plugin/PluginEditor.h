@@ -11,6 +11,7 @@
 #include "Adapters/JuceFileDecoder.h"
 #include "Adapters/RubberBandStretcher.h"
 #include "Core/Chops.h"
+#include "Core/Fx.h"
 #include "Core/OfflineEngine.h"
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/UI/OnyxTheme.h"
@@ -435,11 +436,13 @@ class VortexChopTile : public juce::Component,
 public:
     VortexChopTile();
 
+    /** `newTail` replaces the small "S01" label (effect slots use it). */
     void setContent (int newNumber,
                      int newSourceSlice,
                      const juce::String& newDetail,
                      std::vector<float> newPeaks,
-                     bool newMuted);
+                     bool newMuted,
+                     juce::String newTail = {});
     void setDragState (bool isDragSource, bool isDropTarget);
     void setInteractive (bool shouldBeInteractive);
     void setDimmed (bool shouldDim);
@@ -472,6 +475,7 @@ private:
     bool keyboardFocusVisible = false;
     int number = 0;
     int sourceSlice = 0;
+    juce::String tailText;
     juce::String detail;
     std::vector<float> peaks;
     bool muted = false;
@@ -575,6 +579,9 @@ private:
     // Chops mode
     void setChopsMode (bool enabled);
     void setArrangementMode (bool enabled);
+    void setFxMode (bool enabled);
+    void showFxMenu (int slot, juce::Point<int> screenPos);
+    void commitFxSlot (int slotIndex, const vortex::fx::FxSlot& slot, const juce::String& status);
     void syncChopsFromRender();
     void persistChopsState();
     void rebuildChopPeaks();
@@ -706,6 +713,8 @@ private:
     // Chops state (message thread only).
     bool chopsMode = false;
     bool arrangementMode = false;
+    bool fxMode = false;
+    std::vector<vortex::fx::FxSlot> fxSlots;
     bool chopsRendering = false;
     bool chopsOutputReady = false;
     int chopsPage = 0;
@@ -761,6 +770,7 @@ private:
     VortexGhostButton variationsTab { "Variations" };
     VortexGhostButton arrangementsTab { "Arrange" };
     VortexGhostButton chopsTab { "Chops" };
+    VortexGhostButton fxTab { "FX" };
     VortexGhostButton chopPrevButton { "Prev" };
     VortexGhostButton chopNextButton { "Next" };
     std::vector<std::unique_ptr<VortexResultTile>> variationTiles;
