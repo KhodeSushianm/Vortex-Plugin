@@ -277,7 +277,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 8);
+    xml.setAttribute ("version", 9);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -333,6 +333,65 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             chopXml->setAttribute ("repeat", edit.repeat);
             chopXml->setAttribute ("reverse", edit.reverse ? 1 : 0);
             chopXml->setAttribute ("muted", edit.muted ? 1 : 0);
+        }
+    }
+
+    // Preset browser favourites and user presets (version 9).
+    if (! state.favouriteFxPresets.isEmpty() || ! state.favouriteChopPresets.isEmpty())
+    {
+        auto* favouritesXml = xml.createNewChildElement ("Favourites");
+
+        for (const auto& name : state.favouriteFxPresets)
+        {
+            auto* favXml = favouritesXml->createNewChildElement ("Fx");
+            favXml->setAttribute ("name", name);
+        }
+
+        for (const auto& name : state.favouriteChopPresets)
+        {
+            auto* favXml = favouritesXml->createNewChildElement ("Chop");
+            favXml->setAttribute ("name", name);
+        }
+    }
+
+    if (! state.userFxPresets.empty())
+    {
+        auto* presetsXml = xml.createNewChildElement ("UserFxPresets");
+
+        for (const auto& preset : state.userFxPresets)
+        {
+            auto* presetXml = presetsXml->createNewChildElement ("Preset");
+            presetXml->setAttribute ("name", preset.name);
+
+            for (const auto& slot : preset.slots)
+            {
+                auto* slotXml = presetXml->createNewChildElement ("Slot");
+                slotXml->setAttribute ("kind", vortex::fx::fxKindKey (slot.kind));
+                slotXml->setAttribute ("amount", slot.amount);
+                slotXml->setAttribute ("variant", slot.variant);
+                slotXml->setAttribute ("enabled", slot.enabled ? 1 : 0);
+            }
+        }
+    }
+
+    if (! state.userChopPresets.empty())
+    {
+        auto* presetsXml = xml.createNewChildElement ("UserChopPresets");
+
+        for (const auto& preset : state.userChopPresets)
+        {
+            auto* presetXml = presetsXml->createNewChildElement ("Preset");
+            presetXml->setAttribute ("name", preset.name);
+
+            for (const auto& edit : preset.edits)
+            {
+                auto* chopXml = presetXml->createNewChildElement ("Chop");
+                chopXml->setAttribute ("slice", edit.sliceIndex);
+                chopXml->setAttribute ("pitch", edit.pitchSemitones);
+                chopXml->setAttribute ("repeat", edit.repeat);
+                chopXml->setAttribute ("reverse", edit.reverse ? 1 : 0);
+                chopXml->setAttribute ("muted", edit.muted ? 1 : 0);
+            }
         }
     }
 
@@ -455,9 +514,128 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
         }
     }
 
+    // Preset browser favourites and user presets (version 9+).
+    if (const auto* favouritesXml = xml->getChildByName ("Favourites"))
+    {
+        for (int i = 0; i < favouritesXml->getNumChildElements(); ++i)
+        {
+            const auto* favXml = favouritesXml->getChildElement (i);
+
+            if (favXml == nullptr)
+                continue;
+
+            const auto name = favXml->getStringAttribute ("name").trim().substring (0, 60);
+
+            if (name.isEmpty())
+                continue;
+
+            if (favXml->hasTagName ("Fx"))
+            {
+                if (! state.favouriteFxPresets.contains (name) && state.favouriteFxPresets.size() < 256)
+                    state.favouriteFxPresets.add (name);
+            }
+            else if (favXml->hasTagName ("Chop"))
+            {
+                if (! state.favouriteChopPresets.contains (name) && state.favouriteChopPresets.size() < 256)
+                    state.favouriteChopPresets.add (name);
+            }
+        }
+    }
+
+    if (const auto* presetsXml = xml->getChildByName ("UserFxPresets"))
+    {
+        for (int i = 0; i < presetsXml->getNumChildElements()
+                        && static_cast<int> (state.userFxPresets.size()) < 64; ++i)
+        {
+            const auto* presetXml = presetsXml->getChildElement (i);
+
+            if (presetXml == nullptr || ! presetXml->hasTagName ("Preset"))
+                continue;
+
+            SessionState::UserFxPreset preset;
+            preset.name = presetXml->getStringAttribute ("name").trim().substring (0, 60);
+
+            if (preset.name.isEmpty())
+                continue;
+
+            for (int s = 0; s < presetXml->getNumChildElements()
+                            && static_cast<int> (preset.slots.size()) < vortex::fx::kMaxSlots; ++s)
+            {
+                const auto* slotXml = presetXml->getChildElement (s);
+
+                if (slotXml == nullptr || ! slotXml->hasTagName ("Slot"))
+                    continue;
+
+                vortex::fx::FxSlot slot;
+
+                if (! vortex::fx::fxKindFromKey (slotXml->getStringAttribute ("kind").toStdString(), slot.kind))
+                    continue;
+
+                slot.amount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
+                                            slotXml->getIntAttribute ("amount", 50));
+                slot.variant = juce::jlimit (0, std::max (0, vortex::fx::fxVariantCount (slot.kind) - 1),
+                                             slotXml->getIntAttribute ("variant", 0));
+                slot.enabled = slotXml->getIntAttribute ("enabled", 0) != 0;
+                preset.slots.push_back (slot);
+            }
+
+            if (! preset.slots.empty())
+            {
+                vortex::fx::FxChain chain;
+                chain.slots = preset.slots;
+
+                if (vortex::fx::validateChain (chain))
+                    state.userFxPresets.push_back (std::move (preset));
+            }
+        }
+    }
+
+    if (const auto* presetsXml = xml->getChildByName ("UserChopPresets"))
+    {
+        for (int i = 0; i < presetsXml->getNumChildElements()
+                        && static_cast<int> (state.userChopPresets.size()) < 64; ++i)
+        {
+            const auto* presetXml = presetsXml->getChildElement (i);
+
+            if (presetXml == nullptr || ! presetXml->hasTagName ("Preset"))
+                continue;
+
+            SessionState::UserChopPreset preset;
+            preset.name = presetXml->getStringAttribute ("name").trim().substring (0, 60);
+
+            if (preset.name.isEmpty())
+                continue;
+
+            for (int c = 0; c < presetXml->getNumChildElements()
+                            && preset.edits.size() < 256; ++c)
+            {
+                const auto* chopXml = presetXml->getChildElement (c);
+
+                if (chopXml == nullptr || ! chopXml->hasTagName ("Chop"))
+                    continue;
+
+                vortex::chops::ChopEdit edit;
+                edit.sliceIndex = juce::jmax (vortex::chops::kEmptySlice,
+                                              chopXml->getIntAttribute ("slice", vortex::chops::kEmptySlice));
+                edit.pitchSemitones = juce::jlimit (vortex::chops::kMinPitchSemitones,
+                                                    vortex::chops::kMaxPitchSemitones,
+                                                    chopXml->getIntAttribute ("pitch", 0));
+                edit.repeat = juce::jlimit (1, vortex::chops::kMaxRepeat,
+                                            chopXml->getIntAttribute ("repeat", 1));
+                edit.reverse = chopXml->getIntAttribute ("reverse", 0) != 0;
+                edit.muted = chopXml->getIntAttribute ("muted", 0) != 0;
+                preset.edits.push_back (edit);
+            }
+
+            if (! preset.edits.empty())
+                state.userChopPresets.push_back (std::move (preset));
+        }
+    }
+
     // Strip settings (version 6+), extended with fade and FX mix in version 7.
     const double savedPreset = static_cast<double> (xml->getIntAttribute ("fxPresetIndex", 0));
-    state.fxPresetIndex = juce::jlimit (0, 216, static_cast<int> (savedPreset));
+    const int maxFxPresetIndex = std::max (0, static_cast<int> (vortex::fx::fxPresets().size()) - 1);
+    state.fxPresetIndex = juce::jlimit (-1, maxFxPresetIndex, static_cast<int> (savedPreset));
     const double savedFade = xml->getDoubleAttribute ("chopFadeMs", 3.0);
     state.chopFadeMs = (std::isfinite (savedFade) && savedFade >= 0.0 && savedFade <= 20.0) ? savedFade : 3.0;
     state.fxMixPercent = juce::jlimit (0, 100, xml->getIntAttribute ("fxMixPercent", 100));

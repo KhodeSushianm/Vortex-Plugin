@@ -505,6 +505,86 @@ private:
     double lastTickMs = 0.0;
 };
 
+/** Centered Onyx preset browser: MORE / FAVOURITES / OVERWRITE, ADD and DELETE. */
+class VortexPresetBrowser : public juce::Component
+{
+public:
+    enum class Scope { Chops, Fx };
+    enum class Tab { More, Favourites, Overwrite };
+
+    struct Row
+    {
+        juce::String name;
+        juce::String description;
+        bool user = false;
+        int index = -1;
+        bool favourite = false;
+    };
+
+    VortexPresetBrowser();
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    void open (Scope newScope);
+    void close();
+    bool isOpen() const noexcept { return isVisible(); }
+    void setRows (std::vector<Row> newRows);
+    void setNotice (const juce::String& text, bool warning);
+    void clearNotice();
+    Scope getScope() const noexcept { return scope; }
+    Tab getTab() const noexcept { return tab; }
+    const std::vector<Row>& getRows() const noexcept { return rows; }
+    const Row* getSelectedRow() const;
+
+    std::function<void()> onClose;
+    std::function<void()> onRefresh;
+    std::function<void()> onLoad;
+    std::function<void()> onToggleFavourite;
+    std::function<void (const juce::String&)> onAdd;
+    std::function<void (const juce::String&)> onOverwrite;
+    std::function<void()> onDelete;
+
+private:
+    static constexpr int visibleRows = 8;
+    static constexpr int rowHeight = 32;
+    static constexpr int rowGap = 2;
+
+    juce::Rectangle<int> rowsArea() const;
+    int rowAt (juce::Point<int> position) const;
+    bool starAt (juce::Point<int> position) const;
+    juce::String suggestedName() const;
+    void switchScope (Scope newScope);
+    void switchTab (Tab newTab);
+    void refresh();
+    void updateActionState();
+
+    VortexGhostButton closeButton { "Close" };
+    VortexGhostButton scopeChopsButton { "Chop presets" };
+    VortexGhostButton scopeFxButton { "FX presets" };
+    VortexGhostButton moreButton { "More" };
+    VortexGhostButton favouritesButton { "Favourites" };
+    VortexGhostButton overwriteTabButton { "Overwrite" };
+    VortexGhostButton addButton { "Add" };
+    VortexGhostButton overwriteButton { "Overwrite" };
+    VortexGhostButton deleteButton { "Delete" };
+    VortexGhostButton loadButton { "Load" };
+    juce::TextEditor nameEditor;
+
+    std::vector<Row> rows;
+    Scope scope = Scope::Chops;
+    Tab tab = Tab::More;
+    int selected = -1;
+    int hover = -1;
+    int scroll = 0;
+    juce::String notice;
+    bool noticeWarning = false;
+};
+
 /**
     Phase 3b editor - "Onyx" 980x680 redesign + synced in-plugin preview.
 
@@ -614,10 +694,20 @@ private:
     void redoChopEdit();
     void toggleReduceMotion();
     void showPresetMenu();
-    void applyFxPreset (int index);
+    bool applyFxPreset (int index);
+    bool applyUserFxPreset (int index);
+    bool applyUserChopPreset (int index);
+    bool applyFxSlots (const std::vector<vortex::fx::FxSlot>& slots, const juce::String& label, int builtInIndex = -1);
+    void refreshPresetBrowser();
+    void loadPresetBrowserSelection();
+    void togglePresetBrowserFavourite();
+    void addUserPresetFromCurrent (const juce::String& name);
+    void overwriteUserPresetFromCurrent();
+    void deleteSelectedUserPreset();
+    void openPresetBrowser (bool fxScope);
     void showGenerateMenu();
     void applyGenerateStyle (vortex::chops::ChopStyle style);
-    void applyChopPreset (int index);
+    bool applyChopPreset (int index);
     void applyChopLengthMode (int mode);
     void persistFxGlobalState();
     void applyFxToggle (int which, bool on);
@@ -804,6 +894,7 @@ private:
     VortexGhostButton undoButton { "Undo" };
     VortexGhostButton redoButton { "Redo" };
     VortexGhostButton presetButton { "Preset" };
+    VortexPresetBrowser presetBrowser;
     VortexGhostButton exportTile { "Drag to export" };
 
     // Bottom strip controls. FADE is the splice fade of the chop render, PITCH

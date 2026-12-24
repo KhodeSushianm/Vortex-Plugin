@@ -854,6 +854,548 @@ private:
 };
 
 //==============================================================================
+// Preset browser overlay
+//==============================================================================
+VortexPresetBrowser::VortexPresetBrowser()
+{
+    setWantsKeyboardFocus (true);
+
+    auto wire = [this] (VortexGhostButton& button, std::function<void()> onClick)
+    {
+        button.setSegment (true);
+        button.onClick = std::move (onClick);
+        addAndMakeVisible (button);
+    };
+
+    closeButton.setSegment (false);
+    closeButton.onClick = [this]
+    {
+        close();
+
+        if (onClose != nullptr)
+            onClose();
+    };
+    addAndMakeVisible (closeButton);
+
+    wire (scopeChopsButton, [this] { switchScope (Scope::Chops); });
+    wire (scopeFxButton, [this] { switchScope (Scope::Fx); });
+    wire (moreButton, [this] { switchTab (Tab::More); });
+    wire (favouritesButton, [this] { switchTab (Tab::Favourites); });
+    wire (overwriteTabButton, [this] { switchTab (Tab::Overwrite); });
+    wire (addButton, [this]
+    {
+        if (onAdd != nullptr)
+            onAdd (nameEditor.getText().trim());
+    });
+    wire (overwriteButton, [this]
+    {
+        if (onOverwrite != nullptr)
+            onOverwrite (nameEditor.getText().trim());
+    });
+    wire (deleteButton, [this]
+    {
+        if (onDelete != nullptr)
+            onDelete();
+    });
+    wire (loadButton, [this]
+    {
+        if (onLoad != nullptr)
+            onLoad();
+    });
+
+    for (auto* button : { &scopeChopsButton, &scopeFxButton, &moreButton, &favouritesButton,
+                          &overwriteTabButton, &addButton, &overwriteButton, &deleteButton, &loadButton })
+        button->setPill (false);
+
+    nameEditor.setMultiLine (false);
+    nameEditor.setReturnKeyStartsNewLine (false);
+    nameEditor.setSelectAllWhenFocused (true);
+    nameEditor.setInputRestrictions (40);
+    nameEditor.setFont (onyx::uiFont (11.0f, true, 0.04f));
+    nameEditor.setIndents (8, 4);
+    nameEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour::fromRGB (17, 19, 23));
+    nameEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour::fromRGB (41, 45, 53));
+    nameEditor.setColour (juce::TextEditor::focusedOutlineColourId, onyx::white.withAlpha (0.60f));
+    nameEditor.setColour (juce::TextEditor::textColourId, onyx::text);
+    nameEditor.setColour (juce::TextEditor::highlightColourId, onyx::white.withAlpha (0.18f));
+    nameEditor.setColour (juce::TextEditor::highlightedTextColourId, onyx::white);
+    nameEditor.setTextToShowWhenEmpty ("Preset name", onyx::ghost);
+    nameEditor.onReturnKey = [this]
+    {
+        if (tab == Tab::Overwrite && getSelectedRow() != nullptr && getSelectedRow()->user)
+        {
+            if (onOverwrite != nullptr)
+                onOverwrite (nameEditor.getText().trim());
+        }
+        else if (onAdd != nullptr)
+        {
+            onAdd (nameEditor.getText().trim());
+        }
+    };
+    nameEditor.onEscapeKey = [this]
+    {
+        nameEditor.giveAwayKeyboardFocus();
+        close();
+
+        if (onClose != nullptr)
+            onClose();
+    };
+    addAndMakeVisible (nameEditor);
+
+    clearNotice();
+    updateActionState();
+}
+
+juce::Rectangle<int> VortexPresetBrowser::rowsArea() const
+{
+    return { 24, 140, 712, 270 };
+}
+
+int VortexPresetBrowser::rowAt (juce::Point<int> position) const
+{
+    const auto area = rowsArea();
+
+    if (! area.contains (position))
+        return -1;
+
+    const int visibleIndex = (position.y - area.getY()) / (rowHeight + rowGap);
+
+    if (visibleIndex < 0 || visibleIndex >= visibleRows)
+        return -1;
+
+    const int rowTop = area.getY() + visibleIndex * (rowHeight + rowGap);
+
+    if (position.y >= rowTop + rowHeight)
+        return -1;
+
+    const int index = scroll + visibleIndex;
+    return index >= 0 && index < static_cast<int> (rows.size()) ? index : -1;
+}
+
+bool VortexPresetBrowser::starAt (juce::Point<int> position) const
+{
+    const int visibleIndex = (position.y - rowsArea().getY()) / (rowHeight + rowGap);
+    const int rowTop = rowsArea().getY() + visibleIndex * (rowHeight + rowGap);
+    const juce::Rectangle<int> starRect (rowsArea().getRight() - 44, rowTop, 44, rowHeight);
+    return starRect.contains (position);
+}
+
+juce::String VortexPresetBrowser::suggestedName() const
+{
+    return scope == Scope::Fx ? juce::String ("My FX Rack") : juce::String ("My Chop Pad");
+}
+
+void VortexPresetBrowser::open (Scope newScope)
+{
+    scope = newScope;
+    tab = Tab::More;
+    selected = -1;
+    hover = -1;
+    scroll = 0;
+    clearNotice();
+    updateActionState();
+    nameEditor.setText (suggestedName(), false);
+    refresh();
+    setVisible (true);
+    toFront (false);
+    repaint();
+}
+
+void VortexPresetBrowser::close()
+{
+    setVisible (false);
+    selected = -1;
+    hover = -1;
+}
+
+void VortexPresetBrowser::setRows (std::vector<Row> newRows)
+{
+    rows = std::move (newRows);
+
+    if (selected >= static_cast<int> (rows.size()))
+        selected = static_cast<int> (rows.size()) - 1;
+
+    const int maxScroll = std::max (0, static_cast<int> (rows.size()) - visibleRows);
+    scroll = juce::jlimit (0, maxScroll, scroll);
+    updateActionState();
+    repaint();
+}
+
+void VortexPresetBrowser::setNotice (const juce::String& text, bool warning)
+{
+    notice = text;
+    noticeWarning = warning;
+    repaint();
+}
+
+void VortexPresetBrowser::clearNotice()
+{
+    notice.clear();
+    noticeWarning = false;
+    repaint();
+}
+
+const VortexPresetBrowser::Row* VortexPresetBrowser::getSelectedRow() const
+{
+    if (selected < 0 || selected >= static_cast<int> (rows.size()))
+        return nullptr;
+
+    return &rows[static_cast<size_t> (selected)];
+}
+
+void VortexPresetBrowser::refresh()
+{
+    if (onRefresh != nullptr)
+        onRefresh();
+}
+
+void VortexPresetBrowser::switchScope (Scope newScope)
+{
+    if (scope == newScope)
+        return;
+
+    scope = newScope;
+    selected = -1;
+    hover = -1;
+    scroll = 0;
+    clearNotice();
+    updateActionState();
+    nameEditor.setText (suggestedName(), false);
+    refresh();
+}
+
+void VortexPresetBrowser::switchTab (Tab newTab)
+{
+    if (tab == newTab)
+        return;
+
+    tab = newTab;
+    selected = -1;
+    hover = -1;
+    scroll = 0;
+    clearNotice();
+    updateActionState();
+    refresh();
+}
+
+void VortexPresetBrowser::updateActionState()
+{
+    scopeChopsButton.setSelected (scope == Scope::Chops);
+    scopeFxButton.setSelected (scope == Scope::Fx);
+    moreButton.setSelected (tab == Tab::More);
+    favouritesButton.setSelected (tab == Tab::Favourites);
+    overwriteTabButton.setSelected (tab == Tab::Overwrite);
+
+    const auto* selectedRow = getSelectedRow();
+    loadButton.setEnabled (selectedRow != nullptr);
+    deleteButton.setEnabled (selectedRow != nullptr && selectedRow->user);
+    overwriteButton.setEnabled (selectedRow != nullptr && selectedRow->user);
+    addButton.setEnabled (true);
+}
+
+void VortexPresetBrowser::resized()
+{
+    closeButton.setBounds (VortexGhostButton::layoutBounds ({ 660, 12, 76, 26 }));
+    scopeChopsButton.setBounds (VortexGhostButton::layoutBounds ({ 24, 56, 150, 26 }));
+    scopeFxButton.setBounds (VortexGhostButton::layoutBounds ({ 178, 56, 130, 26 }));
+    moreButton.setBounds (VortexGhostButton::layoutBounds ({ 24, 96, 120, 26 }));
+    favouritesButton.setBounds (VortexGhostButton::layoutBounds ({ 148, 96, 140, 26 }));
+    overwriteTabButton.setBounds (VortexGhostButton::layoutBounds ({ 292, 96, 140, 26 }));
+
+    nameEditor.setBounds (24, 436, 236, 28);
+    addButton.setBounds (VortexGhostButton::layoutBounds ({ 268, 436, 72, 28 }));
+    overwriteButton.setBounds (VortexGhostButton::layoutBounds ({ 348, 436, 108, 28 }));
+    deleteButton.setBounds (VortexGhostButton::layoutBounds ({ 464, 436, 86, 28 }));
+    loadButton.setBounds (VortexGhostButton::layoutBounds ({ 558, 436, 88, 28 }));
+}
+
+void VortexPresetBrowser::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+
+    // Soft shadow + Onyx panel.
+    for (int i = 4; i >= 1; --i)
+    {
+        const float fi = static_cast<float> (i);
+        g.setColour (juce::Colours::black.withAlpha (0.08f));
+        g.fillRoundedRectangle (bounds.translated (0.0f, fi * 2.0f).expanded (fi * 1.4f), 16.0f + fi);
+    }
+
+    const juce::ColourGradient panel (juce::Colour::fromRGB (18, 20, 25), bounds.getX(), bounds.getY(),
+                                      juce::Colour::fromRGB (10, 11, 14), bounds.getX(), bounds.getBottom(), false);
+    g.setGradientFill (panel);
+    g.fillRoundedRectangle (bounds, 16.0f);
+
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (bounds, 16.0f);
+        g.reduceClipRegion (clip);
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        g.fillRect (bounds.withHeight (1.0f));
+    }
+
+    g.setColour (juce::Colour::fromRGB (42, 46, 54));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 16.0f, 1.0f);
+
+    // Recessed tracks behind the segmented switches.
+    auto drawTrack = [&g] (juce::Rectangle<float> track)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRoundedRectangle (track.translated (0.0f, 1.0f), track.getHeight() * 0.5f);
+        g.setColour (juce::Colour::fromRGB (8, 9, 11));
+        g.fillRoundedRectangle (track, track.getHeight() * 0.5f);
+        g.setColour (juce::Colour::fromRGB (30, 33, 39));
+        g.drawRoundedRectangle (track.reduced (0.5f), track.getHeight() * 0.5f, 1.0f);
+    };
+
+    drawTrack ({ 20.0f, 52.0f, 294.0f, 34.0f });
+    drawTrack ({ 20.0f, 92.0f, 418.0f, 34.0f });
+
+    // Header.
+    const auto titleFont = onyx::uiFont (14.0f, true, 0.22f);
+    g.setColour (onyx::text);
+    g.setFont (titleFont);
+    g.drawText ("PRESET BROWSER", juce::Rectangle<float> (24.0f, 14.0f, 300.0f, 20.0f),
+                juce::Justification::centredLeft, false);
+
+    const auto subFont = onyx::bodyFont (10.0f, false, 0.02f);
+    g.setColour (onyx::faint);
+    g.setFont (subFont);
+    g.drawText (scope == Scope::Fx ? "Effect rack presets" : "Chop pad presets",
+                juce::Rectangle<float> (24.0f, 32.0f, 300.0f, 14.0f),
+                juce::Justification::centredLeft, false);
+
+    const auto hintFont = onyx::uiFont (9.0f, true, 0.14f);
+    g.setColour (onyx::ghost);
+    g.setFont (hintFont);
+    g.drawText (juce::String ("SELECT A PRESET  ") + onyx::midDot() + "  LOAD OR DOUBLE-CLICK TO APPLY",
+                juce::Rectangle<float> (322.0f, 18.0f, 320.0f, 18.0f),
+                juce::Justification::centredRight, false);
+
+    // Rows panel.
+    const auto area = rowsArea().toFloat();
+    g.setColour (juce::Colour::fromRGB (8, 9, 11));
+    g.fillRoundedRectangle (area, 10.0f);
+    g.setColour (juce::Colour::fromRGB (30, 33, 39));
+    g.drawRoundedRectangle (area.reduced (0.5f), 10.0f, 1.0f);
+
+    if (rows.empty())
+    {
+        const auto emptyFont = onyx::bodyFont (11.5f, false, 0.02f);
+        juce::String message;
+
+        if (tab == Tab::Favourites)
+            message = juce::String ("No favourites yet ") + onyx::midDot()
+                      + " click the heart on any preset to keep it here.";
+        else if (tab == Tab::Overwrite)
+            message = juce::String ("No saved presets yet ") + onyx::midDot()
+                      + " type a name below and press Add.";
+        else
+            message = "No presets available.";
+
+        g.setColour (onyx::muted);
+        g.setFont (emptyFont);
+        g.drawText (message, area, juce::Justification::centred, true);
+    }
+    else
+    {
+        const auto nameFont = onyx::uiFont (12.0f, true, 0.04f);
+        const auto descFont = onyx::uiFont (9.5f, true, 0.10f);
+        const auto maxScroll = std::max (0, static_cast<int> (rows.size()) - visibleRows);
+
+        for (int visibleIndex = 0; visibleIndex < visibleRows; ++visibleIndex)
+        {
+            const int index = scroll + visibleIndex;
+
+            if (index < 0 || index >= static_cast<int> (rows.size()))
+                break;
+
+            const auto& row = rows[static_cast<size_t> (index)];
+            const int rowTop = rowsArea().getY() + visibleIndex * (rowHeight + rowGap);
+            const juce::Rectangle<float> rowBounds (28.0f, static_cast<float> (rowTop),
+                                                    704.0f, static_cast<float> (rowHeight));
+            const bool isSelected = index == selected;
+            const bool isHover = index == hover;
+
+            g.setColour (juce::Colour::fromRGB (20, 22, 27)
+                             .interpolatedWith (juce::Colour::fromRGB (28, 31, 38), isHover ? 0.65f : 0.0f)
+                             .interpolatedWith (juce::Colour::fromRGB (34, 38, 46), isSelected ? 1.0f : 0.0f));
+            g.fillRoundedRectangle (rowBounds, 8.0f);
+
+            g.setColour (isSelected ? onyx::white.withAlpha (0.30f)
+                                    : juce::Colour::fromRGB (32, 35, 42)
+                                          .interpolatedWith (juce::Colour::fromRGB (48, 53, 62), isHover ? 1.0f : 0.0f));
+            g.drawRoundedRectangle (rowBounds.reduced (0.5f), 8.0f, 1.0f);
+
+            if (row.user)
+            {
+                const juce::Rectangle<float> pill (rowBounds.getX() + 12.0f, rowBounds.getY() + 8.0f, 36.0f, 16.0f);
+                g.setColour (onyx::white.withAlpha (0.08f));
+                g.fillRoundedRectangle (pill, 8.0f);
+                g.setColour (onyx::silver);
+                g.setFont (onyx::uiFont (7.5f, true, 0.12f));
+                g.drawText ("USER", pill, juce::Justification::centred, false);
+            }
+
+            const float nameX = rowBounds.getX() + (row.user ? 56.0f : 14.0f);
+            const float nameW = 300.0f - (row.user ? 42.0f : 0.0f);
+            g.setColour (isSelected ? onyx::white : onyx::text);
+            g.setFont (nameFont);
+            g.drawText (onyx::ellipsize (nameFont, row.name, nameW),
+                        juce::Rectangle<float> (nameX, rowBounds.getY() + 6.0f, nameW, 20.0f),
+                        juce::Justification::centredLeft, false);
+
+            if (row.description.isNotEmpty())
+            {
+                g.setColour (onyx::faint);
+                g.setFont (descFont);
+                g.drawText (onyx::ellipsize (descFont, row.description.toUpperCase(), 310.0f),
+                            juce::Rectangle<float> (rowBounds.getX() + 340.0f, rowBounds.getY() + 8.0f, 310.0f, 16.0f),
+                            juce::Justification::centredRight, false);
+            }
+
+            // Heart / favourite toggle.
+            {
+                const float cx = rowBounds.getRight() - 22.0f;
+                const float cy = rowBounds.getCentreY() - 1.0f;
+                juce::Path heart;
+                heart.startNewSubPath (cx, cy + 5.0f);
+                heart.cubicTo (cx - 8.0f, cy - 1.0f, cx - 5.0f, cy - 7.0f, cx, cy - 3.0f);
+                heart.cubicTo (cx + 5.0f, cy - 7.0f, cx + 8.0f, cy - 1.0f, cx, cy + 5.0f);
+                heart.closeSubPath();
+
+                if (row.favourite)
+                {
+                    g.setColour (onyx::white);
+                    g.fillPath (heart);
+                }
+                else
+                {
+                    g.setColour (onyx::ghost.withAlpha (isHover ? 0.95f : 0.65f));
+                    g.strokePath (heart, juce::PathStrokeType (1.2f));
+                }
+            }
+        }
+
+        // Slim scroll indicator when the list overflows.
+        if (maxScroll > 0)
+        {
+            const float trackX = area.getRight() - 5.0f;
+            const float trackH = area.getHeight() - 16.0f;
+            const float thumbH = std::max (18.0f, trackH * static_cast<float> (visibleRows)
+                                                     / static_cast<float> (rows.size()));
+            const float thumbY = area.getY() + 8.0f
+                                 + (trackH - thumbH) * static_cast<float> (scroll) / static_cast<float> (maxScroll);
+            g.setColour (juce::Colour::fromRGB (34, 38, 45));
+            g.fillRoundedRectangle (trackX, area.getY() + 8.0f, 2.0f, trackH, 1.0f);
+            g.setColour (onyx::ghost);
+            g.fillRoundedRectangle (trackX, thumbY, 2.0f, thumbH, 1.0f);
+        }
+    }
+
+    // Notice line.
+    if (notice.isNotEmpty())
+    {
+        g.setColour (noticeWarning ? onyx::err : onyx::silver);
+        g.setFont (onyx::bodyFont (10.5f, false, 0.01f));
+        g.drawText (onyx::ellipsize (onyx::bodyFont (10.5f, false, 0.01f), notice, 712.0f),
+                    juce::Rectangle<float> (24.0f, 414.0f, 712.0f, 18.0f),
+                    juce::Justification::centredLeft, false);
+    }
+    else
+    {
+        g.setColour (onyx::ghost);
+        g.setFont (onyx::uiFont (9.5f, true, 0.10f));
+        const juce::String hint = tab == Tab::Overwrite
+                                      ? "SELECT A SAVED PRESET TO OVERWRITE OR DELETE IT WITH THE CURRENT STATE"
+                                      : "NAME THE CURRENT STATE AND PRESS ADD TO SAVE A USER PRESET";
+        g.drawText (hint, juce::Rectangle<float> (24.0f, 414.0f, 712.0f, 18.0f),
+                    juce::Justification::centredLeft, false);
+    }
+
+    // Track behind the bottom action buttons.
+    g.setColour (juce::Colour::fromRGB (42, 46, 54));
+    g.setFont (onyx::uiFont (8.5f, true, 0.14f));
+    g.drawText (scope == Scope::Fx ? "SAVES THE CURRENT EFFECT RACK"
+                                   : "SAVES THE CURRENT CHOP PAD",
+                juce::Rectangle<float> (652.0f, 438.0f, 90.0f, 24.0f),
+                juce::Justification::centredRight, false);
+}
+
+void VortexPresetBrowser::mouseMove (const juce::MouseEvent& e)
+{
+    const int newHover = rowAt (e.getPosition());
+
+    if (newHover != hover)
+    {
+        hover = newHover;
+        repaint();
+    }
+}
+
+void VortexPresetBrowser::mouseExit (const juce::MouseEvent&)
+{
+    if (hover != -1)
+    {
+        hover = -1;
+        repaint();
+    }
+}
+
+void VortexPresetBrowser::mouseDown (const juce::MouseEvent& e)
+{
+    const int index = rowAt (e.getPosition());
+
+    if (index < 0)
+        return;
+
+    if (starAt (e.getPosition()))
+    {
+        selected = index;
+        updateActionState();
+
+        if (onToggleFavourite != nullptr)
+            onToggleFavourite();
+
+        return;
+    }
+
+    selected = index;
+    updateActionState();
+    repaint();
+
+    if (e.getNumberOfClicks() >= 2 && onLoad != nullptr)
+        onLoad();
+}
+
+void VortexPresetBrowser::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (! rowsArea().contains (e.getPosition()))
+        return;
+
+    const int maxScroll = std::max (0, static_cast<int> (rows.size()) - visibleRows);
+
+    if (maxScroll <= 0)
+        return;
+
+    const float delta = std::abs (wheel.deltaY) >= std::abs (wheel.deltaX) ? wheel.deltaY : wheel.deltaX;
+    const int step = delta > 0.0f ? -1 : (delta < 0.0f ? 1 : 0);
+
+    if (step != 0)
+    {
+        const int newScroll = juce::jlimit (0, maxScroll, scroll + step);
+
+        if (newScroll != scroll)
+        {
+            scroll = newScroll;
+            hover = -1;
+            repaint();
+        }
+    }
+}
+
+//==============================================================================
 VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
@@ -1067,9 +1609,9 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     surface->addAndMakeVisible (redoButton);
 
     presetButton.setExplicitFocusOrder (21);
-    presetButton.setTitle ("Preset");
-    presetButton.setDescription ("Load one of the built-in effect racks.");
-    presetButton.setTooltip ("Load a built-in effect rack preset.");
+    presetButton.setTitle ("Presets");
+    presetButton.setDescription ("Open the preset browser for chop pads and effect racks.");
+    presetButton.setTooltip ("Open the preset browser: More, Favourites, Overwrite, Add and Delete.");
     presetButton.onClick = [this] { showPresetMenu(); };
     surface->addAndMakeVisible (presetButton);
 
@@ -1292,6 +1834,18 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         surface->addAndMakeVisible (*tile);
         chopTiles.push_back (std::move (tile));
     }
+
+    // Preset browser overlay: added last so it sits above the pad and every
+    // other child control while open.
+    presetBrowser.onRefresh = [this] { refreshPresetBrowser(); };
+    presetBrowser.onLoad = [this] { loadPresetBrowserSelection(); };
+    presetBrowser.onToggleFavourite = [this] { togglePresetBrowserFavourite(); };
+    presetBrowser.onAdd = [this] (const juce::String& name) { addUserPresetFromCurrent (name); };
+    presetBrowser.onOverwrite = [this] (const juce::String&) { overwriteUserPresetFromCurrent(); };
+    presetBrowser.onDelete = [this] { deleteSelectedUserPreset(); };
+    presetBrowser.onClose = [this] { updateControls(); };
+    presetBrowser.setVisible (false);
+    surface->addAndMakeVisible (presetBrowser);
 
     // Restore the session (sample path, bars, grid, transpose, seed, mode).
     const auto state = processorRef.getSessionState();
@@ -2187,6 +2741,8 @@ void VortexAudioProcessorEditor::layoutSurface()
     if (chromeLayer != nullptr)
         chromeLayer->setBounds (bounds);
 
+    presetBrowser.setBounds (110, 94, 760, 476);
+
     waveView.setBounds (40, 118, 556, 150);
     inputButton.setBounds (VortexInputButton::layoutBounds ({ 464, 127, 122, 28 }));
     loadButton.setBounds (loadButtonBounds());
@@ -2468,6 +3024,9 @@ void VortexAudioProcessorEditor::applyStateToUi()
     const auto state = viewState();
     const auto session = processorRef.getSessionState();
     const bool busy = job != nullptr || chopsRendering;
+
+    if (busy && presetBrowser.isOpen())
+        presetBrowser.close();
 
     // Knobs and buttons.
     barsKnob.setValue (session.bars);
@@ -2975,6 +3534,13 @@ void VortexAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 
 bool VortexAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
+    if (presetBrowser.isOpen() && key == juce::KeyPress::escapeKey)
+    {
+        presetBrowser.close();
+        updateControls();
+        return true;
+    }
+
     if (job != nullptr || chopsRendering)
     {
         if (key == juce::KeyPress::escapeKey)
@@ -4803,10 +5369,14 @@ void VortexAudioProcessorEditor::updateChopTiles()
             tile.setInteractive (! busy);
             tile.setDimmed (false);
             tile.setDragState (false, false);
-            tile.setContent (slotIndex + 1, vortex::chops::kEmptySlice,
-                             slot.enabled ? juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant))
-                                                + " " + juce::String (slot.amount)
-                                          : juce::String ("Off"),
+            const auto effectDetail = slot.enabled
+                                          ? juce::String (vortex::fx::fxName (slot.kind)) + " "
+                                                + onyx::midDot() + " "
+                                                + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant))
+                                                + " " + onyx::midDot() + " " + juce::String (slot.amount) + "%"
+                                          : juce::String (vortex::fx::fxName (slot.kind)) + " "
+                                                + onyx::midDot() + " Off";
+            tile.setContent (slotIndex + 1, vortex::chops::kEmptySlice, effectDetail,
                              {}, ! slot.enabled, juce::String (vortex::fx::fxShortName (slot.kind)));
             continue;
         }
@@ -5211,6 +5781,9 @@ void VortexAudioProcessorEditor::commitFxSlot (int slotIndex, const vortex::fx::
         return;
 
     fxSlots[static_cast<size_t> (slotIndex)] = slot;
+    auto state = processorRef.getSessionState();
+    state.fxPresetIndex = -1;
+    processorRef.setSessionState (state);
     clearChopsFinalOutput();
     ++chopUiRevision;
     persistChopsState();
@@ -5218,67 +5791,470 @@ void VortexAudioProcessorEditor::commitFxSlot (int slotIndex, const vortex::fx::
     updateControls();
 }
 
-void VortexAudioProcessorEditor::showPresetMenu()
+void VortexAudioProcessorEditor::openPresetBrowser (bool fxScope)
 {
     if (job != nullptr || chopsRendering)
         return;
 
-    const auto fxList = vortex::fx::fxPresets();
-    const auto chopList = vortex::chops::chopPresets();
-
-    // Categorized FX browser: 200+ racks grouped by recipe name, plus the 69
-    // built-in chop patterns. The top-bar PRESET button opens both.
-    juce::PopupMenu fxMenu;
-
-    for (int i = 0; i < static_cast<int> (fxList.size()); ++i)
-        fxMenu.addItem (5000 + i, juce::String (fxList[static_cast<size_t> (i)].name.c_str()));
-
-    juce::PopupMenu chopMenu;
-
-    for (int i = 0; i < static_cast<int> (chopList.size()); ++i)
-        chopMenu.addItem (6000 + i, juce::String (chopList[static_cast<size_t> (i)].name));
-
-    juce::PopupMenu menu;
-    menu.addSubMenu ("FX Presets (" + juce::String (static_cast<int> (fxList.size())) + ")", fxMenu);
-    menu.addSubMenu ("Chop Presets (" + juce::String (static_cast<int> (chopList.size())) + ")", chopMenu);
-
-    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton),
-                        [safe] (int result)
-                        {
-                            if (safe == nullptr || result == 0)
-                                return;
-
-                            if (result >= 5000 && result < 6000)
-                            {
-                                safe->fxMode = true;
-                                safe->chopsMode = false;
-                                safe->applyFxPreset (result - 5000);
-                            }
-                            else if (result >= 6000)
-                            {
-                                safe->applyChopPreset (result - 6000);
-                            }
-                        });
+    presetBrowser.open (fxScope ? VortexPresetBrowser::Scope::Fx : VortexPresetBrowser::Scope::Chops);
 }
 
-void VortexAudioProcessorEditor::applyFxPreset (int index)
+void VortexAudioProcessorEditor::showPresetMenu()
 {
-    const auto presets = vortex::fx::fxPresets();
+    openPresetBrowser (fxMode);
+}
 
-    if (index < 0 || index >= static_cast<int> (presets.size()))
+void VortexAudioProcessorEditor::refreshPresetBrowser()
+{
+    const auto state = processorRef.getSessionState();
+    const auto scope = presetBrowser.getScope();
+    const auto tab = presetBrowser.getTab();
+    std::vector<VortexPresetBrowser::Row> rows;
+    const bool showBuiltIns = tab != VortexPresetBrowser::Tab::Overwrite;
+    const bool favouritesOnly = tab == VortexPresetBrowser::Tab::Favourites;
+
+    if (scope == VortexPresetBrowser::Scope::Fx)
+    {
+        if (showBuiltIns)
+        {
+            const auto presets = vortex::fx::fxPresets();
+
+            for (int i = 0; i < static_cast<int> (presets.size()); ++i)
+            {
+                const auto& preset = presets[static_cast<size_t> (i)];
+                const juce::String name (preset.name.c_str());
+                const bool favourite = state.favouriteFxPresets.contains (name);
+
+                if (favouritesOnly && ! favourite)
+                    continue;
+
+                int enabled = 0;
+
+                for (const auto& slot : preset.slots)
+                    if (slot.enabled)
+                        ++enabled;
+
+                VortexPresetBrowser::Row row;
+                row.name = name;
+                row.description = enabled > 0 ? juce::String (enabled) + (enabled == 1 ? " effect" : " effects")
+                                              : juce::String ("Dry rack");
+                row.user = false;
+                row.index = i;
+                row.favourite = favourite;
+                rows.push_back (std::move (row));
+            }
+        }
+
+        for (int i = 0; i < static_cast<int> (state.userFxPresets.size()); ++i)
+        {
+            const auto& preset = state.userFxPresets[static_cast<size_t> (i)];
+            const bool favourite = state.favouriteFxPresets.contains (preset.name);
+
+            if (favouritesOnly && ! favourite)
+                continue;
+
+            int enabled = 0;
+
+            for (const auto& slot : preset.slots)
+                if (slot.enabled)
+                    ++enabled;
+
+            VortexPresetBrowser::Row row;
+            row.name = preset.name;
+            row.description = juce::String ("User rack") + " " + onyx::midDot() + " "
+                              + juce::String (enabled) + (enabled == 1 ? " effect" : " effects");
+            row.user = true;
+            row.index = i;
+            row.favourite = favourite;
+            rows.push_back (std::move (row));
+        }
+    }
+    else
+    {
+        if (showBuiltIns)
+        {
+            const auto presets = vortex::chops::chopPresets();
+
+            for (int i = 0; i < static_cast<int> (presets.size()); ++i)
+            {
+                const auto& preset = presets[static_cast<size_t> (i)];
+                const juce::String name (preset.name.c_str());
+                const bool favourite = state.favouriteChopPresets.contains (name);
+
+                if (favouritesOnly && ! favourite)
+                    continue;
+
+                VortexPresetBrowser::Row row;
+                row.name = name;
+                row.description = juce::String (preset.description.c_str());
+                row.user = false;
+                row.index = i;
+                row.favourite = favourite;
+                rows.push_back (std::move (row));
+            }
+        }
+
+        for (int i = 0; i < static_cast<int> (state.userChopPresets.size()); ++i)
+        {
+            const auto& preset = state.userChopPresets[static_cast<size_t> (i)];
+            const bool favourite = state.favouriteChopPresets.contains (preset.name);
+
+            if (favouritesOnly && ! favourite)
+                continue;
+
+            VortexPresetBrowser::Row row;
+            row.name = preset.name;
+            row.description = juce::String ("User pad") + " " + onyx::midDot() + " "
+                              + juce::String (static_cast<int> (preset.edits.size())) + " chops";
+            row.user = true;
+            row.index = i;
+            row.favourite = favourite;
+            rows.push_back (std::move (row));
+        }
+    }
+
+    presetBrowser.setRows (std::move (rows));
+}
+
+void VortexAudioProcessorEditor::loadPresetBrowserSelection()
+{
+    if (job != nullptr || chopsRendering)
         return;
 
-    fxSlots = vortex::fx::fxPresetSlots (index);
+    const auto* row = presetBrowser.getSelectedRow();
+
+    if (row == nullptr)
+        return;
+
+    const bool fxScope = presetBrowser.getScope() == VortexPresetBrowser::Scope::Fx;
+
+    if (! fxScope && (! rendered.ok || ! rendered.plan.valid))
+    {
+        presetBrowser.setNotice ("Slice a loop first, then load a chop preset.", true);
+        setStatus ("Slice a loop before loading a chop preset.", true);
+        updateControls();
+        return;
+    }
+
+    const bool ok = row->user
+                        ? (fxScope ? applyUserFxPreset (row->index) : applyUserChopPreset (row->index))
+                        : (fxScope ? applyFxPreset (row->index) : applyChopPreset (row->index));
+
+    if (ok)
+    {
+        presetBrowser.close();
+        updateControls();
+    }
+}
+
+void VortexAudioProcessorEditor::togglePresetBrowserFavourite()
+{
+    const auto* row = presetBrowser.getSelectedRow();
+
+    if (row == nullptr)
+        return;
+
     auto state = processorRef.getSessionState();
-    state.fxPresetIndex = index;
+    auto& list = presetBrowser.getScope() == VortexPresetBrowser::Scope::Fx
+                     ? state.favouriteFxPresets
+                     : state.favouriteChopPresets;
+    juce::String message;
+
+    if (list.contains (row->name))
+    {
+        list.removeString (row->name);
+        message = "Removed " + row->name + " from favourites.";
+    }
+    else
+    {
+        if (list.size() >= 256)
+        {
+            presetBrowser.setNotice ("Favourites are full (256 names) - remove one first.", true);
+            return;
+        }
+
+        list.add (row->name);
+        message = "Added " + row->name + " to favourites.";
+    }
+
+    processorRef.setSessionState (state);
+    presetBrowser.setNotice (message, false);
+    setStatus (message, false);
+    refreshPresetBrowser();
+}
+
+void VortexAudioProcessorEditor::addUserPresetFromCurrent (const juce::String& name)
+{
+    const auto trimmed = name.trim().substring (0, 60);
+
+    if (trimmed.isEmpty())
+    {
+        presetBrowser.setNotice ("Type a preset name first.", true);
+        return;
+    }
+
+    auto state = processorRef.getSessionState();
+    const bool fxScope = presetBrowser.getScope() == VortexPresetBrowser::Scope::Fx;
+
+    if (fxScope)
+    {
+        if (state.userFxPresets.size() >= 64)
+        {
+            presetBrowser.setNotice ("User FX preset storage is full (64) - delete one first.", true);
+            return;
+        }
+
+        for (const auto& preset : vortex::fx::fxPresets())
+            if (trimmed == juce::String (preset.name.c_str()))
+            {
+                presetBrowser.setNotice ("That name belongs to a built-in preset - choose another.", true);
+                return;
+            }
+
+        for (const auto& preset : state.userFxPresets)
+            if (preset.name == trimmed)
+            {
+                presetBrowser.setNotice ("A saved preset with that name already exists - use Overwrite.", true);
+                return;
+            }
+
+        auto slots = fxSlots;
+
+        if (slots.empty())
+            slots = vortex::fx::defaultChain();
+
+        if (static_cast<int> (slots.size()) > vortex::fx::kMaxSlots)
+            slots.resize (static_cast<size_t> (vortex::fx::kMaxSlots));
+
+        while (static_cast<int> (slots.size()) < vortex::fx::kMaxSlots)
+            slots.push_back ({});
+
+        vortex::fx::FxChain chain;
+        chain.slots = slots;
+
+        if (! vortex::fx::validateChain (chain))
+        {
+            presetBrowser.setNotice ("The current effect rack is not valid to save.", true);
+            return;
+        }
+
+        state.userFxPresets.push_back ({ trimmed, std::move (slots) });
+        processorRef.setSessionState (state);
+        presetBrowser.setNotice ("Saved FX preset \"" + trimmed + "\".", false);
+        setStatus ("Saved FX preset " + trimmed + ".", false);
+        refreshPresetBrowser();
+        return;
+    }
+
+    if (! rendered.ok || ! rendered.plan.valid || chopEdits.empty()
+        || static_cast<int> (chopEdits.size()) != rendered.plan.sliceCount
+        || ! vortex::chops::validateChops (rendered.plan, chopEdits))
+    {
+        presetBrowser.setNotice ("Slice a loop first so there is a chop pad to save.", true);
+        return;
+    }
+
+    if (state.userChopPresets.size() >= 64)
+    {
+        presetBrowser.setNotice ("User chop preset storage is full (64) - delete one first.", true);
+        return;
+    }
+
+    for (const auto& preset : vortex::chops::chopPresets())
+        if (trimmed == juce::String (preset.name.c_str()))
+        {
+            presetBrowser.setNotice ("That name belongs to a built-in preset - choose another.", true);
+            return;
+        }
+
+    for (const auto& preset : state.userChopPresets)
+        if (preset.name == trimmed)
+        {
+            presetBrowser.setNotice ("A saved preset with that name already exists - use Overwrite.", true);
+            return;
+        }
+
+    state.userChopPresets.push_back ({ trimmed, chopEdits });
+    processorRef.setSessionState (state);
+    presetBrowser.setNotice ("Saved chop preset \"" + trimmed + "\".", false);
+    setStatus ("Saved chop preset " + trimmed + ".", false);
+    refreshPresetBrowser();
+}
+
+void VortexAudioProcessorEditor::overwriteUserPresetFromCurrent()
+{
+    const auto* row = presetBrowser.getSelectedRow();
+
+    if (row == nullptr || ! row->user)
+    {
+        presetBrowser.setNotice ("Select a saved user preset to overwrite.", true);
+        return;
+    }
+
+    auto state = processorRef.getSessionState();
+    const bool fxScope = presetBrowser.getScope() == VortexPresetBrowser::Scope::Fx;
+
+    if (fxScope)
+    {
+        if (row->index < 0 || row->index >= static_cast<int> (state.userFxPresets.size()))
+            return;
+
+        auto slots = fxSlots;
+
+        if (slots.empty())
+            slots = vortex::fx::defaultChain();
+
+        if (static_cast<int> (slots.size()) > vortex::fx::kMaxSlots)
+            slots.resize (static_cast<size_t> (vortex::fx::kMaxSlots));
+
+        while (static_cast<int> (slots.size()) < vortex::fx::kMaxSlots)
+            slots.push_back ({});
+
+        vortex::fx::FxChain chain;
+        chain.slots = slots;
+
+        if (! vortex::fx::validateChain (chain))
+        {
+            presetBrowser.setNotice ("The current effect rack is not valid to save.", true);
+            return;
+        }
+
+        const auto presetName = state.userFxPresets[static_cast<size_t> (row->index)].name;
+        state.userFxPresets[static_cast<size_t> (row->index)] = { presetName, std::move (slots) };
+        processorRef.setSessionState (state);
+        presetBrowser.setNotice ("Overwrote FX preset \"" + presetName + "\".", false);
+        setStatus ("Overwrote FX preset " + presetName + ".", false);
+        refreshPresetBrowser();
+        return;
+    }
+
+    if (row->index < 0 || row->index >= static_cast<int> (state.userChopPresets.size()))
+        return;
+
+    if (! rendered.ok || ! rendered.plan.valid || chopEdits.empty()
+        || static_cast<int> (chopEdits.size()) != rendered.plan.sliceCount
+        || ! vortex::chops::validateChops (rendered.plan, chopEdits))
+    {
+        presetBrowser.setNotice ("Slice a matching loop first so there is a chop pad to save.", true);
+        return;
+    }
+
+    const auto presetName = state.userChopPresets[static_cast<size_t> (row->index)].name;
+    state.userChopPresets[static_cast<size_t> (row->index)] = { presetName, chopEdits };
+    processorRef.setSessionState (state);
+    presetBrowser.setNotice ("Overwrote chop preset \"" + presetName + "\".", false);
+    setStatus ("Overwrote chop preset " + presetName + ".", false);
+    refreshPresetBrowser();
+}
+
+void VortexAudioProcessorEditor::deleteSelectedUserPreset()
+{
+    const auto* row = presetBrowser.getSelectedRow();
+
+    if (row == nullptr || ! row->user)
+    {
+        presetBrowser.setNotice ("Select a saved user preset to delete.", true);
+        return;
+    }
+
+    auto state = processorRef.getSessionState();
+    const bool fxScope = presetBrowser.getScope() == VortexPresetBrowser::Scope::Fx;
+
+    if (fxScope)
+    {
+        if (row->index < 0 || row->index >= static_cast<int> (state.userFxPresets.size()))
+            return;
+
+        const auto presetName = state.userFxPresets[static_cast<size_t> (row->index)].name;
+        state.userFxPresets.erase (state.userFxPresets.begin() + row->index);
+        state.favouriteFxPresets.removeString (presetName);
+        processorRef.setSessionState (state);
+        presetBrowser.setNotice ("Deleted FX preset \"" + presetName + "\".", false);
+        setStatus ("Deleted FX preset " + presetName + ".", false);
+        refreshPresetBrowser();
+        return;
+    }
+
+    if (row->index < 0 || row->index >= static_cast<int> (state.userChopPresets.size()))
+        return;
+
+    const auto presetName = state.userChopPresets[static_cast<size_t> (row->index)].name;
+    state.userChopPresets.erase (state.userChopPresets.begin() + row->index);
+    state.favouriteChopPresets.removeString (presetName);
+    processorRef.setSessionState (state);
+    presetBrowser.setNotice ("Deleted chop preset \"" + presetName + "\".", false);
+    setStatus ("Deleted chop preset " + presetName + ".", false);
+    refreshPresetBrowser();
+}
+
+bool VortexAudioProcessorEditor::applyFxSlots (const std::vector<vortex::fx::FxSlot>& slots,
+                                               const juce::String& label,
+                                               int builtInIndex)
+{
+    auto normalized = slots;
+
+    if (normalized.empty())
+        normalized = vortex::fx::defaultChain();
+
+    if (static_cast<int> (normalized.size()) > vortex::fx::kMaxSlots)
+        normalized.resize (static_cast<size_t> (vortex::fx::kMaxSlots));
+
+    while (static_cast<int> (normalized.size()) < vortex::fx::kMaxSlots)
+        normalized.push_back ({});
+
+    vortex::fx::FxChain chain;
+    chain.slots = normalized;
+
+    if (! vortex::fx::validateChain (chain))
+        return false;
+
+    fxSlots = std::move (normalized);
+    auto state = processorRef.getSessionState();
+    state.fxPresetIndex = builtInIndex;
     processorRef.setSessionState (state);
     clearChopsFinalOutput();
     ++chopUiRevision;
     persistChopsState();
-    setStatus (juce::String ("FX preset ") + juce::String (presets[static_cast<size_t> (index)].name.c_str()) + ".", false);
+    setStatus (label, false);
     updateControls();
+    return true;
+}
+
+bool VortexAudioProcessorEditor::applyFxPreset (int index)
+{
+    const auto presets = vortex::fx::fxPresets();
+
+    if (index < 0 || index >= static_cast<int> (presets.size()))
+        return false;
+
+    if (! fxMode)
+        setFxMode (true);
+
+    const juce::String name (presets[static_cast<size_t> (index)].name.c_str());
+    return applyFxSlots (vortex::fx::fxPresetSlots (index),
+                         "FX preset " + name + ".", index);
+}
+
+bool VortexAudioProcessorEditor::applyUserFxPreset (int index)
+{
+    const auto state = processorRef.getSessionState();
+
+    if (index < 0 || index >= static_cast<int> (state.userFxPresets.size()))
+        return false;
+
+    if (! fxMode)
+        setFxMode (true);
+
+    const auto& preset = state.userFxPresets[static_cast<size_t> (index)];
+
+    if (! applyFxSlots (preset.slots, "User FX preset " + preset.name + ".", -1))
+    {
+        if (presetBrowser.isOpen())
+            presetBrowser.setNotice ("That saved FX preset is not valid.", true);
+        return false;
+    }
+
+    return true;
 }
 
 void VortexAudioProcessorEditor::showGenerateMenu()
@@ -5331,20 +6307,23 @@ void VortexAudioProcessorEditor::applyGenerateStyle (vortex::chops::ChopStyle st
     beginRenderChops();
 }
 
-void VortexAudioProcessorEditor::applyChopPreset (int index)
+bool VortexAudioProcessorEditor::applyChopPreset (int index)
 {
     const auto presets = vortex::chops::chopPresets();
 
     if (index < 0 || index >= static_cast<int> (presets.size()))
-        return;
+        return false;
 
     if (job != nullptr || chopsRendering)
-        return;
+        return false;
 
     if (! rendered.ok || ! rendered.plan.valid)
     {
+        if (presetBrowser.isOpen())
+            presetBrowser.setNotice ("Slice a loop first, then load a chop preset.", true);
+
         setStatus ("Slice a loop before loading a chop preset.", true);
-        return;
+        return false;
     }
 
     chopsMode = true;
@@ -5364,6 +6343,67 @@ void VortexAudioProcessorEditor::applyChopPreset (int index)
                    + " " + onyx::midDot() + " rendering...",
                false);
     beginRenderChops();
+    return true;
+}
+
+bool VortexAudioProcessorEditor::applyUserChopPreset (int index)
+{
+    if (job != nullptr || chopsRendering)
+        return false;
+
+    const auto state = processorRef.getSessionState();
+
+    if (index < 0 || index >= static_cast<int> (state.userChopPresets.size()))
+        return false;
+
+    if (! rendered.ok || ! rendered.plan.valid)
+    {
+        if (presetBrowser.isOpen())
+            presetBrowser.setNotice ("Slice a loop first, then load a chop preset.", true);
+
+        setStatus ("Slice a loop before loading a chop preset.", true);
+        return false;
+    }
+
+    const auto& preset = state.userChopPresets[static_cast<size_t> (index)];
+
+    if (static_cast<int> (preset.edits.size()) != rendered.plan.sliceCount)
+    {
+        if (presetBrowser.isOpen())
+            presetBrowser.setNotice ("That saved chop preset has " + juce::String (static_cast<int> (preset.edits.size()))
+                                         + " chops, but the current loop has " + juce::String (rendered.plan.sliceCount)
+                                         + " - match the bars/grid first.",
+                                     true);
+        return false;
+    }
+
+    std::string error;
+
+    if (! vortex::chops::validateChops (rendered.plan, preset.edits, &error))
+    {
+        if (presetBrowser.isOpen())
+            presetBrowser.setNotice ("That saved chop preset no longer matches the loop: "
+                                         + juce::String (error.empty() ? "invalid chop data" : error),
+                                     true);
+        return false;
+    }
+
+    chopsMode = true;
+    fxMode = false;
+    arrangementMode = false;
+    pushChopUndo();
+    chopEdits = preset.edits;
+    chopsPage = 0;
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    persistChopsState();
+    layoutSurface();
+    updateChopTiles();
+    updateReadouts();
+    updateControls();
+    setStatus ("User chop preset " + preset.name + " " + onyx::midDot() + " rendering...", false);
+    beginRenderChops();
+    return true;
 }
 
 void VortexAudioProcessorEditor::persistFxGlobalState()
@@ -5545,6 +6585,9 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
                             if (result == 3)
                             {
                                 safe->fxSlots = vortex::fx::defaultChain();
+                                auto state = safe->processorRef.getSessionState();
+                                state.fxPresetIndex = -1;
+                                safe->processorRef.setSessionState (state);
                                 safe->clearChopsFinalOutput();
                                 ++safe->chopUiRevision;
                                 safe->persistChopsState();

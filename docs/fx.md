@@ -46,11 +46,30 @@ its input through unchanged.
 * The rack runs only on the chop render (`VortexChopsJob`). Variations and
   arrangements ignore it.
 
+
+## Preset browser
+
+The top-bar PRESET button opens the centered preset browser over the pad.
+
+- Scope tabs switch between CHOP PRESETS and FX PRESETS.
+- Filter tabs switch between MORE (all built-in and user presets),
+  FAVOURITES (presets whose heart is filled) and OVERWRITE (saved user
+  presets only).
+- Select a row and press LOAD (or double-click the row) to apply it.
+- The heart at the right of each row toggles the favourite, which is
+  persisted with the session.
+- Type a name and press ADD to save the current chop pad or effect rack as a
+  user preset. In the OVERWRITE tab, OVERWRITE replaces the selected saved
+  preset with the current state and DELETE removes it.
+- User presets and favourites are stored in session XML version 9.
 ## State
 
-`PluginProcessor` stores the rack in session XML version 5:
+`PluginProcessor` stores the rack in session XML version 9:
 
 ```xml
+<Favourites>...</Favourites>
+<UserFxPresets>...</UserFxPresets>
+<UserChopPresets>...</UserChopPresets>
 <Fx mode="1">
   <Slot kind="lowpass" amount="45" enabled="1"/>
 </Fx>
