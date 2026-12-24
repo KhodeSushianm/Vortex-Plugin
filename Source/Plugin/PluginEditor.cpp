@@ -773,6 +773,7 @@ public:
                     vortex::loop::LoopPlan planToUse,
                     std::vector<vortex::chops::ChopEdit> editsToUse,
                     vortex::fx::FxChain chainToUse,
+                    vortex::fx::FxMasterSettings masterToUse,
                     double fadeMsToUse,
                     vortex::IStretcher& stretcherToUse,
                     Callback callback)
@@ -781,6 +782,7 @@ public:
           plan (std::move (planToUse)),
           edits (std::move (editsToUse)),
           chain (std::move (chainToUse)),
+          master (masterToUse),
           fadeMs (fadeMsToUse),
           stretcher (stretcherToUse),
           onFinished (std::move (callback))
@@ -810,14 +812,15 @@ public:
         bool ok = vortex::chops::renderChops (loop, plan, request, stretcher, rendered, &error,
                                               &cancelRequested);
 
-        // The rack runs on the assembled loop, so the effects hear the pad
-        // exactly as it will be exported.
-        if (ok && vortex::fx::anyEnabled (chain))
+        // The rack and its master controls run on the assembled loop, so the
+        // effects hear the pad exactly as it will be exported.
+        if (ok)
         {
             vortex::AudioClip processed;
             std::string fxError;
 
-            if (! vortex::fx::processChain (rendered, chain, plan.targetBpm, processed, &fxError, &cancelRequested))
+            if (! vortex::fx::processRack (rendered, chain, plan.targetBpm, master,
+                                           processed, &fxError, &cancelRequested))
                 error = fxError;
             else
                 rendered = std::move (processed);
@@ -843,6 +846,7 @@ private:
     vortex::loop::LoopPlan plan;
     std::vector<vortex::chops::ChopEdit> edits;
     vortex::fx::FxChain chain;
+    vortex::fx::FxMasterSettings master;
     double fadeMs = 3.0;
     vortex::IStretcher& stretcher;
     std::atomic<bool> cancelRequested { false };
@@ -1149,6 +1153,112 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     outputKnob.setExplicitFocusOrder (26);
     surface->addAndMakeVisible (outputKnob);
 
+    // Chop length segmented switch plus transient sensitivity knob.
+    {
+        auto wireLength = [this] (VortexGhostButton& button, int mode)
+        {
+            button.setSegment (true);
+            button.onClick = [this, mode]
+            {
+                applyChopLengthMode (chopLengthMode == mode ? -1 : mode);
+            };
+        };
+
+        wireLength (lengthQuarterButton, 0);
+        wireLength (lengthHalfButton, 1);
+        wireLength (lengthBarButton, 2);
+        wireLength (lengthTwoBarsButton, 3);
+        wireLength (lengthFourBarsButton, 4);
+        wireLength (lengthTransientButton, 5);
+
+        lengthQuarterButton.setTitle ("Chop length 1/4 bar");
+        lengthHalfButton.setTitle ("Chop length 1/2 bar");
+        lengthBarButton.setTitle ("Chop length 1 bar");
+        lengthTwoBarsButton.setTitle ("Chop length 2 bars");
+        lengthFourBarsButton.setTitle ("Chop length 4 bars");
+        lengthTransientButton.setTitle ("Transient slicing");
+        lengthQuarterButton.setTooltip ("Slice once per beat. Click the active length again for the Grid knob.");
+        lengthHalfButton.setTooltip ("Slice every half bar. Click the active length again for the Grid knob.");
+        lengthBarButton.setTooltip ("Slice once per bar. Click the active length again for the Grid knob.");
+        lengthTwoBarsButton.setTooltip ("Slice every two bars. Click the active length again for the Grid knob.");
+        lengthFourBarsButton.setTooltip ("Slice every four bars. Click the active length again for the Grid knob.");
+        lengthTransientButton.setTooltip ("Slice at detected transients. Click again for the Grid knob.");
+
+        for (auto* button : { &lengthQuarterButton, &lengthHalfButton, &lengthBarButton,
+                              &lengthTwoBarsButton, &lengthFourBarsButton, &lengthTransientButton })
+            surface->addAndMakeVisible (*button);
+
+        transientKnob.onChange = [this] (int percent)
+        {
+            if (job != nullptr || chopsRendering)
+                return;
+
+            transientSensitivity = juce::jlimit (0, 100, percent);
+            auto state = processorRef.getSessionState();
+            state.transientSensitivity = transientSensitivity;
+            processorRef.setSessionState (state);
+
+            if (chopLengthMode == 5 && analysed.ok)
+            {
+                setStatus ("Transient sensitivity " + juce::String (transientSensitivity) + "% - reslicing...", false);
+                beginSlice();
+            }
+            else
+            {
+                setStatus ("Transient sensitivity " + juce::String (transientSensitivity) + "%.", false);
+                updateReadouts();
+                updateControls();
+            }
+        };
+        transientKnob.onReset = [this]
+        {
+            transientSensitivity = 50;
+            transientKnob.setValue (50);
+            auto state = processorRef.getSessionState();
+            state.transientSensitivity = transientSensitivity;
+            processorRef.setSessionState (state);
+            updateControls();
+        };
+        transientKnob.setExplicitFocusOrder (27);
+        surface->addAndMakeVisible (transientKnob);
+    }
+
+    // FX page master filter knobs and global processing toggles.
+    masterHpKnob.onChange = [this] (int hz) { applyMasterFilter (static_cast<double> (hz), masterLpHz); };
+    masterHpKnob.onReset = [this] { applyMasterFilter (20.0, masterLpHz); };
+    masterHpKnob.setExplicitFocusOrder (28);
+    surface->addAndMakeVisible (masterHpKnob);
+
+    masterLpKnob.onChange = [this] (int hz) { applyMasterFilter (masterHpHz, static_cast<double> (hz)); };
+    masterLpKnob.onReset = [this] { applyMasterFilter (masterHpHz, 20000.0); };
+    masterLpKnob.setExplicitFocusOrder (29);
+    surface->addAndMakeVisible (masterLpKnob);
+
+    auto wireFxToggle = [this] (VortexGhostButton& button, int which)
+    {
+        button.setSegment (true);
+        button.onClick = [this, which] { applyFxToggle (which, ! (which == 0 ? fxBypassAll : (which == 1 ? fxCollapseUnused
+                                                                                                    : (which == 2 ? fxOnly : includeFxTail)))); };
+        surface->addAndMakeVisible (button);
+    };
+
+    wireFxToggle (fxBypassButton, 0);
+    wireFxToggle (fxCollapseButton, 1);
+    wireFxToggle (fxOnlyButton, 2);
+    wireFxToggle (fxTailButton, 3);
+    fxBypassButton.setTitle ("Bypass all FX");
+    fxBypassButton.setTooltip ("Skip every effect slot and the master filter.");
+    fxCollapseButton.setTitle ("Collapse unused FX");
+    fxCollapseButton.setTooltip ("Hide disabled effect slots from the rack.");
+    fxOnlyButton.setTitle ("FX only");
+    fxOnlyButton.setTooltip ("Output only the wet effect signal, without the dry loop.");
+    fxTailButton.setTitle ("Include FX tail");
+    fxTailButton.setTooltip ("Append a two second silent tail so delays and reverbs can ring out.");
+    fxBypassButton.setExplicitFocusOrder (30);
+    fxCollapseButton.setExplicitFocusOrder (31);
+    fxOnlyButton.setExplicitFocusOrder (32);
+    fxTailButton.setExplicitFocusOrder (33);
+
     mainRow.setExplicitFocusOrder (13);
 
     for (int i = 0; i < m::padCols * 2; ++i)
@@ -1194,8 +1304,19 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     fxSlots = state.fxSlots;
     chopFadeMs = state.chopFadeMs;
     fxMixPercent = state.fxMixPercent;
+    chopLengthMode = state.chopLengthMode;
+    transientSensitivity = state.transientSensitivity;
+    fxBypassAll = state.fxBypassAll;
+    fxCollapseUnused = state.fxCollapseUnused;
+    fxOnly = state.fxOnly;
+    includeFxTail = state.includeFxTail;
+    masterHpHz = state.masterHpHz;
+    masterLpHz = state.masterLpHz;
     fadeKnob.setValue (juce::roundToInt (chopFadeMs));
     mixKnob.setValue (fxMixPercent);
+    transientKnob.setValue (transientSensitivity);
+    masterHpKnob.setValue (juce::roundToInt (masterHpHz));
+    masterLpKnob.setValue (juce::roundToInt (masterLpHz));
 
     if (fxSlots.empty())
         fxSlots = vortex::fx::defaultChain();
@@ -1579,7 +1700,7 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
                     break;
                 }
 
-                if (chopsMode)
+                if (chopsMode || fxMode)
                 {
                     if (chopsOutputReady && chopsFinalClip != nullptr)
                     {
@@ -1886,6 +2007,20 @@ void VortexAudioProcessorEditor::paintRightColumn (juce::Graphics& g) const
     const float textAlpha = 0.35f + 0.65f * textIn;
     const float textShift = (1.0f - textIn) * 2.0f;
 
+    // Recessed track behind the chop-length switch in Chops mode.
+    if (chopsMode && ! fxMode)
+    {
+        const juce::Rectangle<float> track (m::margin, 297.0f,
+                                            static_cast<float> (m::designW) - m::margin * 2.0f
+                                                - 344.0f, 26.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRoundedRectangle (track.translated (0.0f, 1.0f), 13.0f);
+        g.setColour (juce::Colour::fromRGB (8, 9, 11));
+        g.fillRoundedRectangle (track, 13.0f);
+        g.setColour (juce::Colour::fromRGB (30, 33, 39));
+        g.drawRoundedRectangle (track.reduced (0.5f), 13.0f, 1.0f);
+    }
+
     // Hero caption.
     {
         const auto captionFont = onyx::uiFont (10.0f, true, 0.18f);
@@ -2077,6 +2212,29 @@ void VortexAudioProcessorEditor::layoutSurface()
     barsKnob.setBounds (636, 330, 100, 98);
     gridKnob.setBounds (746, 330, 100, 98);
     transposeKnob.setBounds (856, 330, 100, 98);
+
+    // Chops page: horizontal length switch across the strip above the main
+    // loop row; the right column keeps Bars/Grid plus Transpose (or the
+    // transient sensitivity knob while Transient slicing is active).
+    constexpr int lengthButtonW = 92;
+    constexpr int lengthButtonGap = 7;
+    VortexGhostButton* const lengthButtons[] { &lengthQuarterButton, &lengthHalfButton, &lengthBarButton,
+                                               &lengthTwoBarsButton, &lengthFourBarsButton, &lengthTransientButton };
+
+    for (int i = 0; i < 6; ++i)
+        lengthButtons[i]->setBounds (VortexGhostButton::layoutBounds (
+            { 24 + i * (lengthButtonW + lengthButtonGap), 300, lengthButtonW, 20 }));
+
+    transientKnob.setBounds (858, 326, 96, 98);
+
+    // FX page: master filter knobs in the right column, global switches in the
+    // free lower pad row.
+    masterHpKnob.setBounds (636, 330, 100, 98);
+    masterLpKnob.setBounds (746, 330, 100, 98);
+    fxBypassButton.setBounds (VortexGhostButton::layoutBounds ({ 24, 528, 200, 28 }));
+    fxCollapseButton.setBounds (VortexGhostButton::layoutBounds ({ 268, 528, 200, 28 }));
+    fxOnlyButton.setBounds (VortexGhostButton::layoutBounds ({ 512, 528, 200, 28 }));
+    fxTailButton.setBounds (VortexGhostButton::layoutBounds ({ 756, 528, 200, 28 }));
 
     seedButton.setBounds (seedButtonBounds());
     mainRow.setBounds (juce::roundToInt (m::margin), juce::roundToInt (m::mainRowY),
@@ -2319,6 +2477,9 @@ void VortexAudioProcessorEditor::applyStateToUi()
     fadeKnob.setValue (juce::roundToInt (chopFadeMs));
     mixKnob.setValue (fxMixPercent);
     outputKnob.setValue (outputDb);
+    transientKnob.setValue (transientSensitivity);
+    masterHpKnob.setValue (juce::roundToInt (masterHpHz));
+    masterLpKnob.setValue (juce::roundToInt (masterLpHz));
 
     barsKnob.setInteractive (! busy);
     gridKnob.setInteractive (! busy);
@@ -2326,7 +2487,51 @@ void VortexAudioProcessorEditor::applyStateToUi()
     pitchKnob.setInteractive (! busy);
     fadeKnob.setInteractive (! busy);
     mixKnob.setInteractive (! busy);
+    transientKnob.setInteractive (! busy);
+    masterHpKnob.setInteractive (! busy);
+    masterLpKnob.setInteractive (! busy);
     seedButton.setEnabled (! busy);
+
+    // Right column and pad row change function with the active page. Bars and
+    // grid stay available while chopping; in FX mode the column carries the
+    // master filter instead (switch to Chops to change bars/grid).
+    const bool chopsPageActive = chopsMode && ! fxMode;
+    const bool fxPageActive = fxMode && ! chopsMode;
+    barsKnob.setVisible (! fxPageActive);
+    gridKnob.setVisible (! fxPageActive);
+    transposeKnob.setVisible (! fxPageActive && ! (chopsPageActive && chopLengthMode == 5));
+    transientKnob.setVisible (chopsPageActive && chopLengthMode == 5);
+
+    for (auto* button : { &lengthQuarterButton, &lengthHalfButton, &lengthBarButton,
+                          &lengthTwoBarsButton, &lengthFourBarsButton, &lengthTransientButton })
+        button->setVisible (chopsPageActive);
+
+    lengthQuarterButton.setSelected (chopLengthMode == 0);
+    lengthHalfButton.setSelected (chopLengthMode == 1);
+    lengthBarButton.setSelected (chopLengthMode == 2);
+    lengthTwoBarsButton.setSelected (chopLengthMode == 3);
+    lengthFourBarsButton.setSelected (chopLengthMode == 4);
+    lengthTransientButton.setSelected (chopLengthMode == 5);
+
+    for (auto* button : { &lengthQuarterButton, &lengthHalfButton, &lengthBarButton,
+                          &lengthTwoBarsButton, &lengthFourBarsButton, &lengthTransientButton })
+        button->setEnabled (! busy);
+
+    masterHpKnob.setVisible (fxPageActive);
+    masterLpKnob.setVisible (fxPageActive);
+
+    fxBypassButton.setVisible (fxPageActive);
+    fxCollapseButton.setVisible (fxPageActive);
+    fxOnlyButton.setVisible (fxPageActive);
+    fxTailButton.setVisible (fxPageActive);
+    fxBypassButton.setSelected (fxBypassAll);
+    fxCollapseButton.setSelected (fxCollapseUnused);
+    fxOnlyButton.setSelected (fxOnly);
+    fxTailButton.setSelected (includeFxTail);
+    fxBypassButton.setEnabled (! busy);
+    fxCollapseButton.setEnabled (! busy);
+    fxOnlyButton.setEnabled (! busy);
+    fxTailButton.setEnabled (! busy);
 
     // Top bar actions and the export tile.
     const bool ready = state == ViewState::Ready;
@@ -2490,7 +2695,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
                 break;
 
             case ViewState::Ready:
-                if (chopsMode)
+                if (chopsMode || fxMode)
                 {
                     if (chopsRendering)
                     {
@@ -2512,13 +2717,14 @@ void VortexAudioProcessorEditor::applyStateToUi()
                 break;
         }
 
-        mainRow.setTexts (chopsMode ? "Final output" : "Main loop", rowSub);
+        const bool finalMode = chopsMode || fxMode;
+        mainRow.setTexts (finalMode ? "Final output" : "Main loop", rowSub);
         mainRow.setAppearance (rowOpacity, dashed, interactive);
         mainRow.setSelected (previewSelection == -1);
 
         if (state == ViewState::Ready)
         {
-            if (chopsMode)
+            if (finalMode)
                 mainRow.setPeaks (chopsFinalClip != nullptr ? chopsFinalPeaks : std::vector<float> {});
             else
                 mainRow.setPeaks (renderedMainRowPeaks);
@@ -2537,7 +2743,7 @@ void VortexAudioProcessorEditor::applyStateToUi()
     for (size_t i = 0; i < variationTiles.size(); ++i)
     {
         const auto itemIndex = i + (arrangementMode ? size_t { 6 } : size_t { 0 });
-        const bool available = ! chopsMode && itemIndex < exportedVariations.size()
+        const bool available = ! chopsMode && ! fxMode && itemIndex < exportedVariations.size()
                             && (state == ViewState::Ready || state == ViewState::Stale);
         variationTiles[i]->setVisible (available);
         variationTiles[i]->setDimmed (state == ViewState::Stale);
@@ -3342,7 +3548,7 @@ void VortexAudioProcessorEditor::togglePreview()
 
     if (selection == sourceSelection || previewClipForSelection (selection) == nullptr)
     {
-        const bool primaryAvailable = chopsMode ? chopsFinalClip != nullptr : mainPreviewClip != nullptr;
+        const bool primaryAvailable = (chopsMode || fxMode) ? chopsFinalClip != nullptr : mainPreviewClip != nullptr;
 
         if (primaryAvailable)
         {
@@ -3352,7 +3558,7 @@ void VortexAudioProcessorEditor::togglePreview()
         {
             selection = sourceSelection;
 
-            if (! chopsMode)
+            if (! chopsMode && ! fxMode)
             {
                 for (size_t i = 0; i < exportedVariations.size(); ++i)
                 {
@@ -3557,7 +3763,7 @@ bool VortexAudioProcessorEditor::exportVariationFile (int index)
 
 void VortexAudioProcessorEditor::revealExportedLoop()
 {
-    if (chopsMode)
+    if (chopsMode || fxMode)
     {
         if (viewState() != ViewState::Ready || chopsFinalClip == nullptr)
         {
@@ -3867,6 +4073,18 @@ vortex::engine::EngineRequest VortexAudioProcessorEditor::makeRequest() const
     request.loopSettings.slicesPerBar = state.slicesPerBar;
     request.loopSettings.targetBpm = effectiveTargetBpm();
     request.loopSettings.transposeSemitones = state.transposeSemitones;
+    request.loopSettings.transientSensitivity = static_cast<double> (state.transientSensitivity);
+
+    switch (state.chopLengthMode)
+    {
+        case 0:  request.loopSettings.chopLength = vortex::loop::ChopLength::QuarterBar; break;
+        case 1:  request.loopSettings.chopLength = vortex::loop::ChopLength::HalfBar; break;
+        case 2:  request.loopSettings.chopLength = vortex::loop::ChopLength::Bar; break;
+        case 3:  request.loopSettings.chopLength = vortex::loop::ChopLength::TwoBars; break;
+        case 4:  request.loopSettings.chopLength = vortex::loop::ChopLength::FourBars; break;
+        case 5:  request.loopSettings.chopLength = vortex::loop::ChopLength::Transient; break;
+        default: request.loopSettings.chopLength = vortex::loop::ChopLength::Grid; break;
+    }
     request.manualSourceBpm = state.manualSourceBpm;
     request.variationSeed = state.variationSeed;
     request.arrangementRequest.bars = state.bars;
@@ -3914,7 +4132,7 @@ void VortexAudioProcessorEditor::startExportDrag()
 
     juce::File fileToDrag;
 
-    if (chopsMode)
+    if (chopsMode || fxMode)
     {
         if (chopsFinalClip == nullptr)
             return;
@@ -3996,7 +4214,7 @@ std::shared_ptr<const vortex::AudioClip> VortexAudioProcessorEditor::previewClip
         return sourcePreviewClip;
 
     if (selection == -1)
-        return chopsMode ? chopsFinalClip : mainPreviewClip;
+        return (chopsMode || fxMode) ? chopsFinalClip : mainPreviewClip;
 
     if (selection < 0)
         return nullptr;
@@ -4370,7 +4588,7 @@ void VortexAudioProcessorEditor::clearChopsFinalOutput()
     if (hadOutput)
         ++waveRevision;
 
-    if (chopsMode && previewSelection == -1)
+    if ((chopsMode || fxMode) && previewSelection == -1)
         stopPreviewAndClearClip();
 }
 
@@ -4463,17 +4681,11 @@ void VortexAudioProcessorEditor::beginRenderChops()
             safe->onChopsFinished (std::move (audio), jobError, jobId);
     };
 
-    // MIX scales the depth of every rack slot, so the knob works as a global
-    // wet amount for the effects on the chop loop.
-    auto chainSlots = fxSlots;
-
-    if (fxMixPercent < 100)
-        for (auto& slot : chainSlots)
-            slot.amount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
-                                        juce::roundToInt (slot.amount * fxMixPercent / 100.0f));
-
+    // MIX scales the depth of every rack slot inside the render; the master
+    // filter, FX-only mode and the tail are applied in the same worker pass.
     chopsJob = std::make_unique<VortexChopsJob> (rendered.loopAudio, rendered.plan, chopEdits,
-                                                 vortex::fx::FxChain { chainSlots },
+                                                 vortex::fx::FxChain { fxSlots },
+                                                 makeFxMasterSettings(),
                                                  chopFadeMs,
                                                  stretcher, std::move (finished));
     chopsJob->startThread (juce::Thread::Priority::normal);
@@ -4573,7 +4785,11 @@ void VortexAudioProcessorEditor::updateChopTiles()
         const int slotIndex = pageStart + col;
         const int slotCount = fxMode ? static_cast<int> (fxSlots.size())
                                      : static_cast<int> (chopEdits.size());
-        const bool valid = active && slotIndex < slotCount && (! reversedRow || ! fxMode);
+        bool valid = active && slotIndex < slotCount && (! reversedRow || ! fxMode);
+
+        if (valid && fxMode && fxCollapseUnused && slotIndex >= 0
+            && ! fxSlots[static_cast<size_t> (slotIndex)].enabled)
+            valid = false;
 
         tile.setVisible (valid);
 
@@ -5148,6 +5364,126 @@ void VortexAudioProcessorEditor::applyChopPreset (int index)
                    + " " + onyx::midDot() + " rendering...",
                false);
     beginRenderChops();
+}
+
+void VortexAudioProcessorEditor::persistFxGlobalState()
+{
+    auto state = processorRef.getSessionState();
+    state.chopLengthMode = chopLengthMode;
+    state.transientSensitivity = transientSensitivity;
+    state.fxBypassAll = fxBypassAll;
+    state.fxCollapseUnused = fxCollapseUnused;
+    state.fxOnly = fxOnly;
+    state.includeFxTail = includeFxTail;
+    state.masterHpHz = masterHpHz;
+    state.masterLpHz = masterLpHz;
+    processorRef.setSessionState (state);
+}
+
+vortex::fx::FxMasterSettings VortexAudioProcessorEditor::makeFxMasterSettings() const
+{
+    vortex::fx::FxMasterSettings settings;
+    settings.highPassHz = masterHpHz;
+    settings.lowPassHz = masterLpHz;
+    settings.bypassAll = fxBypassAll;
+    settings.fxOnly = fxOnly;
+    settings.includeTail = includeFxTail;
+    settings.mixPercent = fxMixPercent;
+    return settings;
+}
+
+void VortexAudioProcessorEditor::applyChopLengthMode (int mode)
+{
+    if (job != nullptr || chopsRendering)
+        return;
+
+    mode = juce::jlimit (-1, 5, mode);
+
+    if (mode == chopLengthMode)
+        return;
+
+    chopLengthMode = mode;
+    persistFxGlobalState();
+    clearChopsFinalOutput();
+
+    static const char* const names[] { "1/4 Bar", "1/2 Bar", "1 Bar", "2 Bars", "4 Bars", "Transient" };
+    const auto label = mode < 0 ? juce::String ("Grid") : juce::String (names[mode]);
+    setStatus ("Chop length " + label + " " + onyx::midDot() + " rebuilding the loop...", false);
+    updateControls();
+
+    // Re-slice straight away so the pad always matches the chosen length.
+    if (analysed.ok)
+        beginSlice();
+}
+
+void VortexAudioProcessorEditor::applyFxToggle (int which, bool on)
+{
+    if (job != nullptr || chopsRendering)
+        return;
+
+    switch (which)
+    {
+        case 0: fxBypassAll = on; break;
+        case 1: fxCollapseUnused = on; break;
+        case 2: fxOnly = on; break;
+        case 3: includeFxTail = on; break;
+        default: return;
+    }
+
+    persistFxGlobalState();
+
+    if (which != 1)
+    {
+        clearChopsFinalOutput();
+        ++chopUiRevision;
+    }
+
+    switch (which)
+    {
+        case 0: setStatus (fxBypassAll ? "All effects bypassed." : "Effects active.", false); break;
+        case 1: setStatus (fxCollapseUnused ? "Unused effects collapsed." : "All effect slots shown.", false); break;
+        case 2: setStatus (fxOnly ? "FX only: wet signal without the dry loop." : "FX only off: dry and wet mixed.", false); break;
+        case 3: setStatus (includeFxTail ? "FX tail included (2 s)." : "FX tail off.", false); break;
+        default: break;
+    }
+
+    updateControls();
+}
+
+void VortexAudioProcessorEditor::applyMasterFilter (double hpHz, double lpHz)
+{
+    if (job != nullptr || chopsRendering)
+        return;
+
+    auto hp = juce::jlimit (20.0, 20000.0, hpHz);
+    auto lp = juce::jlimit (100.0, 20000.0, lpHz);
+
+    if (hp >= lp)
+        hp = juce::jmax (20.0, lp * 0.5);
+
+    if (hp >= lp)
+        hp = 20.0;
+
+    masterHpHz = hp;
+    masterLpHz = lp;
+    masterHpKnob.setValue (juce::roundToInt (hp));
+    masterLpKnob.setValue (juce::roundToInt (lp));
+    // Keep the stored cutoffs on values the knobs can actually show.
+    masterHpHz = static_cast<double> (masterHpKnob.getValue());
+    masterLpHz = static_cast<double> (masterLpKnob.getValue());
+    persistFxGlobalState();
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+
+    auto formatFreq = [] (double hz)
+    {
+        return hz >= 1000.0 ? juce::String (hz / 1000.0, 1) + " kHz"
+                            : juce::String (juce::roundToInt (hz)) + " Hz";
+    };
+    setStatus ("Master filter " + formatFreq (masterHpHz) + " HP " + onyx::midDot() + " "
+                   + formatFreq (masterLpHz) + " LP.",
+               false);
+    updateControls();
 }
 
 void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> screenPos)

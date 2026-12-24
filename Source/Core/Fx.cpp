@@ -1186,4 +1186,124 @@ bool processChain (const AudioClip& input,
     return true;
 }
 
+bool processRack (const AudioClip& input,
+                  const FxChain& chain,
+                  double bpm,
+                  const FxMasterSettings& settings,
+                  AudioClip& output,
+                  std::string* error,
+                  const std::atomic<bool>* cancel)
+{
+    auto fail = [&output, error] (const std::string& message)
+    {
+        output = {};
+        if (error != nullptr)
+            *error = message;
+
+        return false;
+    };
+
+    auto cancelled = [cancel]
+    {
+        return cancel != nullptr && cancel->load();
+    };
+
+    if (cancelled())
+        return fail ("cancelled");
+
+    if (input.isEmpty() || input.sampleRate <= 0.0)
+        return fail ("cannot process an empty loop");
+
+    if (! std::isfinite (settings.highPassHz) || ! std::isfinite (settings.lowPassHz)
+        || settings.highPassHz < 20.0 || settings.highPassHz > 20000.0
+        || settings.lowPassHz < 100.0 || settings.lowPassHz > 20000.0)
+        return fail ("master filter frequencies are out of range");
+
+    if (settings.highPassHz >= settings.lowPassHz)
+        return fail ("master high-pass must sit below the low-pass");
+
+    if (! std::isfinite (settings.tailSeconds) || settings.tailSeconds < 0.0 || settings.tailSeconds > 10.0)
+        return fail ("FX tail must be between 0 and 10 seconds");
+
+    if (settings.mixPercent < 0 || settings.mixPercent > 100)
+        return fail ("FX mix must be between 0 and 100");
+
+    AudioClip source = input;
+
+    if (! settings.bypassAll && settings.includeTail && settings.tailSeconds > 0.0)
+    {
+        const auto tailFrames = static_cast<int64_t> (std::llround (settings.tailSeconds * input.sampleRate));
+        resizeTo (source, source.numFrames() + tailFrames);
+    }
+
+    AudioClip processed = source;
+
+    if (settings.bypassAll)
+    {
+        output = std::move (processed);
+        return true;
+    }
+
+    auto effective = chain;
+
+    if (settings.mixPercent < 100)
+    {
+        for (auto& slot : effective.slots)
+            slot.amount = std::clamp (static_cast<int> (std::lround (slot.amount * (settings.mixPercent / 100.0))),
+                                      kMinAmount, kMaxAmount);
+    }
+
+    if (anyEnabled (effective))
+    {
+        if (! processChain (source, effective, bpm, processed, error, cancel))
+        {
+            output = {};
+            return false;
+        }
+
+        if (settings.fxOnly)
+        {
+            for (int ch = 0; ch < processed.numChannels(); ++ch)
+            {
+                auto* wet = processed.getWrite (ch);
+                const auto* dry = source.getRead (ch);
+
+                for (int64_t i = 0; i < processed.numFrames(); ++i)
+                    wet[i] = static_cast<float> (wet[i] - dry[i]);
+            }
+        }
+    }
+    else if (settings.fxOnly)
+    {
+        processed = AudioClip::silent (source.numChannels(), source.numFrames(), source.sampleRate);
+    }
+    else
+    {
+        processed = source;
+    }
+
+    if (settings.highPassHz > 20.001)
+    {
+        applyFilter (processed, settings.highPassHz, true);
+        applyFilter (processed, settings.highPassHz, true);
+    }
+
+    if (settings.lowPassHz < 19999.999)
+    {
+        applyFilter (processed, settings.lowPassHz, false);
+        applyFilter (processed, settings.lowPassHz, false);
+    }
+
+    if (cancelled())
+        return fail ("cancelled");
+
+    for (const auto& channel : processed.chans)
+        for (const auto sample : channel)
+            if (! std::isfinite (sample))
+                return fail ("the effect rack produced invalid samples");
+
+    output = std::move (processed);
+    return true;
+}
+
 } // namespace vortex::fx

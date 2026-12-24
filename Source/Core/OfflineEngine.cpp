@@ -239,32 +239,39 @@ bool OfflineEngine::renderFromAnalysis (const AudioClip& source,
 
     if (variations != nullptr)
     {
-        if (cancelled())
-            return failCancelled (error);
-
-        report (progress, EngineStage::Rendering, 0.9f, "building variations");
-
-        arrangement::VariationRequest variationRequest;
-        variationRequest.styles = request.variationStyles;
-        variationRequest.baseSeed = request.variationSeed;
-
-        std::string variationError;
-
-        if (! arrangement::generateVariations (renderedLoop, plan, analysis.key,
-                                               variationRequest, *variations, &variationError, cancel))
+        if (plan.variableSlices)
+        {
+            variations->clear();
+        }
+        else
         {
             if (cancelled())
                 return failCancelled (error);
 
-            if (error != nullptr)
-                *error = variationError.empty() ? "variation generation failed" : variationError;
+            report (progress, EngineStage::Rendering, 0.9f, "building variations");
 
-            report (progress, EngineStage::Failed, 0.0f, "variations failed");
-            return false;
+            arrangement::VariationRequest variationRequest;
+            variationRequest.styles = request.variationStyles;
+            variationRequest.baseSeed = request.variationSeed;
+
+            std::string variationError;
+
+            if (! arrangement::generateVariations (renderedLoop, plan, analysis.key,
+                                                   variationRequest, *variations, &variationError, cancel))
+            {
+                if (cancelled())
+                    return failCancelled (error);
+
+                if (error != nullptr)
+                    *error = variationError.empty() ? "variation generation failed" : variationError;
+
+                report (progress, EngineStage::Failed, 0.0f, "variations failed");
+                return false;
+            }
         }
     }
 
-    if (request.generateIntelligentArrangements && arrangements != nullptr && arrangementAudio != nullptr)
+    if (! plan.variableSlices && request.generateIntelligentArrangements && arrangements != nullptr && arrangementAudio != nullptr)
     {
         if (cancelled()) return failCancelled (error);
         report (progress, EngineStage::Planning, 0.94f, "planning intelligent arrangements");

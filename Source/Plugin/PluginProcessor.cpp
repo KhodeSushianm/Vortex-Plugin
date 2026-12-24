@@ -277,7 +277,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 7);
+    xml.setAttribute ("version", 8);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -298,6 +298,14 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("chopFadeMs", state.chopFadeMs);
     xml.setAttribute ("fxMixPercent", state.fxMixPercent);
     xml.setAttribute ("outputGain", static_cast<double> (state.outputGain));
+    xml.setAttribute ("chopLengthMode", state.chopLengthMode);
+    xml.setAttribute ("transientSensitivity", state.transientSensitivity);
+    xml.setAttribute ("fxBypassAll", state.fxBypassAll);
+    xml.setAttribute ("fxCollapseUnused", state.fxCollapseUnused);
+    xml.setAttribute ("fxOnly", state.fxOnly);
+    xml.setAttribute ("includeFxTail", state.includeFxTail);
+    xml.setAttribute ("masterHpHz", state.masterHpHz);
+    xml.setAttribute ("masterLpHz", state.masterLpHz);
 
     if (! state.fxSlots.empty())
     {
@@ -349,7 +357,8 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                      : 4;
 
     const int savedSlices = xml->getIntAttribute ("slicesPerBar", 8);
-    state.slicesPerBar = (savedSlices == 2 || savedSlices == 4 || savedSlices == 8 || savedSlices == 16)
+    state.slicesPerBar = (savedSlices == 1 || savedSlices == 2 || savedSlices == 4
+                          || savedSlices == 8 || savedSlices == 16)
                              ? savedSlices
                              : 8;
 
@@ -378,7 +387,7 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                          : 0;
 
     const int savedChopSlices = xml->getIntAttribute ("chopSlicesPerBar", 0);
-    state.chopSlicesPerBar = (savedChopSlices == 2 || savedChopSlices == 4
+    state.chopSlicesPerBar = (savedChopSlices == 1 || savedChopSlices == 2 || savedChopSlices == 4
                               || savedChopSlices == 8 || savedChopSlices == 16)
                                  ? savedChopSlices
                                  : 0;
@@ -453,6 +462,25 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
     state.chopFadeMs = (std::isfinite (savedFade) && savedFade >= 0.0 && savedFade <= 20.0) ? savedFade : 3.0;
     state.fxMixPercent = juce::jlimit (0, 100, xml->getIntAttribute ("fxMixPercent", 100));
     state.outputGain = static_cast<float> (juce::jlimit (0.0, 4.0, xml->getDoubleAttribute ("outputGain", 1.0)));
+
+    // Version 8: chop length/transient slicing and FX global controls.
+    state.chopLengthMode = juce::jlimit (-1, 5, xml->getIntAttribute ("chopLengthMode", -1));
+    state.transientSensitivity = juce::jlimit (0, 100, xml->getIntAttribute ("transientSensitivity", 50));
+    state.fxBypassAll = xml->getBoolAttribute ("fxBypassAll", false);
+    state.fxCollapseUnused = xml->getBoolAttribute ("fxCollapseUnused", false);
+    state.fxOnly = xml->getBoolAttribute ("fxOnly", false);
+    state.includeFxTail = xml->getBoolAttribute ("includeFxTail", false);
+
+    const double savedHp = xml->getDoubleAttribute ("masterHpHz", 20.0);
+    const double savedLp = xml->getDoubleAttribute ("masterLpHz", 20000.0);
+    state.masterHpHz = (std::isfinite (savedHp) && savedHp >= 20.0 && savedHp <= 20000.0) ? savedHp : 20.0;
+    state.masterLpHz = (std::isfinite (savedLp) && savedLp >= 100.0 && savedLp <= 20000.0) ? savedLp : 20000.0;
+
+    if (state.masterHpHz >= state.masterLpHz)
+    {
+        state.masterHpHz = 20.0;
+        state.masterLpHz = 20000.0;
+    }
 
     setSessionState (state);
 }

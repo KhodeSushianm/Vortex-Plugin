@@ -17,7 +17,7 @@ bool isSupportedBars (int bars)
 
 bool isSupportedGrid (int slicesPerBar)
 {
-    return slicesPerBar == 2 || slicesPerBar == 4 || slicesPerBar == 8 || slicesPerBar == 16;
+    return slicesPerBar == 1 || slicesPerBar == 2 || slicesPerBar == 4 || slicesPerBar == 8 || slicesPerBar == 16;
 }
 
 std::string formatSeconds (double seconds)
@@ -68,9 +68,16 @@ LoopPlan makeLoopPlan (const AudioClip& source,
         return plan;
     }
 
-    if (! isSupportedGrid (settings.slicesPerBar))
+    if (settings.chopLength == ChopLength::Grid && ! isSupportedGrid (settings.slicesPerBar))
     {
-        plan.error = "slice grid must be 2, 4, 8 or 16 per bar";
+        plan.error = "slice grid must be 1, 2, 4, 8 or 16 per bar";
+        return plan;
+    }
+
+    if (! std::isfinite (settings.transientSensitivity)
+        || settings.transientSensitivity < 0.0 || settings.transientSensitivity > 100.0)
+    {
+        plan.error = "transient sensitivity must be between 0 and 100";
         return plan;
     }
 
@@ -90,8 +97,8 @@ LoopPlan makeLoopPlan (const AudioClip& source,
     plan.targetBpm = settings.targetBpm;
     plan.bars = settings.bars;
     plan.beatsPerBar = settings.beatsPerBar;
-    plan.slicesPerBar = settings.slicesPerBar;
-    plan.sliceCount = settings.bars * settings.slicesPerBar;
+    plan.chopLength = settings.chopLength;
+    plan.transientSensitivity = settings.transientSensitivity;
     plan.pitchSemitones = settings.transposeSemitones;
     plan.sourceFrames = source.numFrames();
     plan.sourceSeconds = source.durationSeconds();
@@ -130,15 +137,6 @@ LoopPlan makeLoopPlan (const AudioClip& source,
             plan.warnings.push_back ("source is very short; tiling may sound repetitive");
     }
 
-    // --- slice grid ---------------------------------------------------------
-    const auto sliceLen = static_cast<double> (plan.loopFrames) / static_cast<double> (plan.sliceCount);
-
-    if (sliceLen < 8.0)
-        plan.warnings.push_back ("slice grid is very fine for this sample rate");
-
-    plan.sliceMarkers.reserve (static_cast<size_t> (plan.sliceCount + 1));
-    plan.sourceSliceStarts.reserve (static_cast<size_t> (plan.sliceCount + 1));
-
     // --- musical start ------------------------------------------------------
     // Begin the loop on the first hit when it sits inside the first beat. A
     // pickup or a loose head otherwise moves the downbeat off the loop point.
@@ -156,23 +154,11 @@ LoopPlan makeLoopPlan (const AudioClip& source,
                                                          0, source.numFrames() - 1);
     }
 
-    for (int k = 0; k <= plan.sliceCount; ++k)
+    // --- transients mapped into the loop domain -----------------------------
+    std::vector<double> loopOnsets;
+
+    if (onsetTimes != nullptr && ! onsetTimes->empty())
     {
-        const auto marker = k == plan.sliceCount
-                                ? plan.loopFrames
-                                : static_cast<int64_t> (std::llround (sliceLen * static_cast<double> (k)));
-
-        plan.sliceMarkers.push_back (marker);
-    }
-
-    // --- transient snapping -------------------------------------------------
-    if (settings.quantizeSlices && onsetTimes != nullptr && ! onsetTimes->empty() && plan.sliceCount > 1)
-    {
-        const auto tolerance = settings.quantizeToleranceMs * 0.001 * source.sampleRate;
-        const auto minSpacing = std::max<int64_t> (1, static_cast<int64_t> (0.008 * source.sampleRate));
-
-        // Onsets live in the source domain; map them into the loop domain once.
-        std::vector<double> loopOnsets;
         loopOnsets.reserve (onsetTimes->size());
 
         const auto startOffsetSeconds = static_cast<double> (plan.sourceStartFrame) / source.sampleRate;
@@ -192,37 +178,161 @@ LoopPlan makeLoopPlan (const AudioClip& source,
 
         std::sort (loopOnsets.begin(), loopOnsets.end());
 
-        for (int k = 1; k < plan.sliceCount; ++k)
+        for (const auto position : loopOnsets)
+            plan.loopOnsets.push_back (static_cast<int64_t> (std::llround (position)));
+    }
+
+    // --- slice grid ---------------------------------------------------------
+    int slicesPerBar = settings.slicesPerBar;
+    int sliceCount = 0;
+    bool variableSlices = false;
+
+    switch (settings.chopLength)
+    {
+        case ChopLength::Grid:
+            sliceCount = plan.bars * slicesPerBar;
+            break;
+
+        case ChopLength::QuarterBar:
+            slicesPerBar = std::max (1, plan.beatsPerBar);
+            sliceCount = plan.bars * slicesPerBar;
+            break;
+
+        case ChopLength::HalfBar:
+            slicesPerBar = std::max (1, plan.beatsPerBar / 2);
+            sliceCount = plan.bars * slicesPerBar;
+            break;
+
+        case ChopLength::Bar:
+            slicesPerBar = 1;
+            sliceCount = plan.bars;
+            break;
+
+        case ChopLength::TwoBars:
+            slicesPerBar = 1;
+            sliceCount = std::max (1, plan.bars / 2);
+            variableSlices = sliceCount != plan.bars * slicesPerBar;
+            break;
+
+        case ChopLength::FourBars:
+            slicesPerBar = 1;
+            sliceCount = std::max (1, plan.bars / 4);
+            variableSlices = sliceCount != plan.bars * slicesPerBar;
+            break;
+
+        case ChopLength::Transient:
+            sliceCount = 0;
+            break;
+    }
+
+    if (settings.chopLength == ChopLength::Transient)
+    {
+        plan.sliceMarkers.push_back (0);
+
+        if (! plan.loopOnsets.empty())
         {
-            const auto original = plan.sliceMarkers[static_cast<size_t> (k)];
+            const double beatFrames = source.sampleRate * 60.0 / plan.targetBpm;
+            const double sensitivity = std::clamp (settings.transientSensitivity / 100.0, 0.0, 1.0);
+            const auto minSpacing = std::max<int64_t> (1, static_cast<int64_t> (std::llround (
+                beatFrames * (0.5 - 0.4375 * sensitivity))));
+            constexpr size_t maxSlices = 128;
 
-            double nearest = 0.0;
-            double nearestDistance = tolerance + 1.0;
-
-            for (const auto position : loopOnsets)
+            for (const auto onset : plan.loopOnsets)
             {
-                const auto distance = std::abs (position - static_cast<double> (original));
+                if (plan.sliceMarkers.size() >= maxSlices)
+                    break;
 
-                if (distance < nearestDistance)
-                {
-                    nearestDistance = distance;
-                    nearest = position;
-                }
+                const auto last = plan.sliceMarkers.back();
+
+                if (onset >= last + minSpacing && onset <= plan.loopFrames - minSpacing)
+                    plan.sliceMarkers.push_back (onset);
             }
+        }
 
-            if (nearestDistance > tolerance)
-                continue;
+        if (plan.sliceMarkers.size() < 2)
+        {
+            // No usable transients: fall back to the regular grid.
+            slicesPerBar = isSupportedGrid (settings.slicesPerBar) ? settings.slicesPerBar : 4;
+            sliceCount = plan.bars * slicesPerBar;
+            variableSlices = false;
+            plan.sliceMarkers.clear();
+            const auto sliceLen = static_cast<double> (plan.loopFrames) / static_cast<double> (sliceCount);
 
-            const auto snapped = static_cast<int64_t> (std::llround (nearest));
-            const auto previous = plan.sliceMarkers[static_cast<size_t> (k - 1)] + minSpacing;
+            for (int k = 0; k <= sliceCount; ++k)
+                plan.sliceMarkers.push_back (k == sliceCount ? plan.loopFrames
+                                                             : static_cast<int64_t> (std::llround (sliceLen * static_cast<double> (k))));
+        }
+        else
+        {
+            if (plan.sliceMarkers.back() != plan.loopFrames)
+                plan.sliceMarkers.push_back (plan.loopFrames);
 
-            if (snapped >= previous && snapped <= plan.loopFrames - minSpacing)
+            sliceCount = static_cast<int> (plan.sliceMarkers.size()) - 1;
+            slicesPerBar = std::max (1, sliceCount / std::max (1, plan.bars));
+            variableSlices = true;
+        }
+    }
+    else
+    {
+        const auto sliceLen = static_cast<double> (plan.loopFrames) / static_cast<double> (sliceCount);
+
+        if (sliceLen < 8.0)
+            plan.warnings.push_back ("slice grid is very fine for this sample rate");
+
+        plan.sliceMarkers.reserve (static_cast<size_t> (sliceCount + 1));
+
+        for (int k = 0; k <= sliceCount; ++k)
+        {
+            const auto marker = k == sliceCount
+                                    ? plan.loopFrames
+                                    : static_cast<int64_t> (std::llround (sliceLen * static_cast<double> (k)));
+
+            plan.sliceMarkers.push_back (marker);
+        }
+
+        // --- transient snapping ---------------------------------------------
+        if (settings.quantizeSlices && ! loopOnsets.empty() && sliceCount > 1)
+        {
+            const auto tolerance = settings.quantizeToleranceMs * 0.001 * source.sampleRate;
+            const auto minSpacing = std::max<int64_t> (1, static_cast<int64_t> (0.008 * source.sampleRate));
+
+            for (int k = 1; k < sliceCount; ++k)
             {
-                plan.sliceMarkers[static_cast<size_t> (k)] = snapped;
-                ++plan.snappedSliceCount;
+                const auto original = plan.sliceMarkers[static_cast<size_t> (k)];
+
+                double nearest = 0.0;
+                double nearestDistance = tolerance + 1.0;
+
+                for (const auto position : loopOnsets)
+                {
+                    const auto distance = std::abs (position - static_cast<double> (original));
+
+                    if (distance < nearestDistance)
+                    {
+                        nearestDistance = distance;
+                        nearest = position;
+                    }
+                }
+
+                if (nearestDistance > tolerance)
+                    continue;
+
+                const auto snapped = static_cast<int64_t> (std::llround (nearest));
+                const auto previous = plan.sliceMarkers[static_cast<size_t> (k - 1)] + minSpacing;
+
+                if (snapped >= previous && snapped <= plan.loopFrames - minSpacing)
+                {
+                    plan.sliceMarkers[static_cast<size_t> (k)] = snapped;
+                    ++plan.snappedSliceCount;
+                }
             }
         }
     }
+
+    plan.slicesPerBar = slicesPerBar;
+    plan.sliceCount = sliceCount;
+    plan.variableSlices = variableSlices;
+    plan.sourceSliceStarts.reserve (static_cast<size_t> (plan.sliceCount + 1));
 
     // Monotonic safety: never let rounding or snapping reorder the grid.
     for (int k = 1; k <= plan.sliceCount; ++k)
