@@ -3395,6 +3395,27 @@ void testFx()
     }
 
     {
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 0));
+
+        vortex::AudioClip open;
+        check (vortex::fx::processChain (sine, chain, bpm, open, &error),
+               "open-tone chain processes the loop", error);
+        check (rms (open) == rms (sine), "default tone 100 leaves the effect output untouched");
+
+        chain.slots[0].tone = 20;
+        vortex::AudioClip dark;
+        check (vortex::fx::processChain (sine, chain, bpm, dark, &error),
+               "dark-tone chain processes the loop", error);
+        check (rms (dark) < rms (open) * 0.5, "tone 20 low-passes an 8 kHz tone");
+
+        chain.slots[0].tone = 101;
+        check (! vortex::fx::validateChain (chain, &error), "a tone above 100 is rejected");
+        chain.slots[0].tone = -1;
+        check (! vortex::fx::validateChain (chain, &error), "a negative tone is rejected");
+    }
+
+    {
         auto impulse = makeSilence (sampleRate, 1.0, 1);
         impulse.getWrite (0)[0] = 1.0f;
 

@@ -41,14 +41,18 @@ const char* fxVariantName (FxKind kind, int variant);
 inline constexpr int kMaxSlots = 8;
 inline constexpr int kMinAmount = 0;
 inline constexpr int kMaxAmount = 100;
+inline constexpr int kMinTone = 0;
+inline constexpr int kMaxTone = 100;
 
-/** One rack slot. `amount` is 0..100 and means depth, mix or cutoff, per effect. */
+/** One rack slot. `amount` is 0..100 and means depth, mix or cutoff, per effect.
+    `tone` is a 0..100 post-effect low-pass; 100 is fully open (no filter). */
 struct FxSlot
 {
     FxKind kind = FxKind::LowPass;
     int amount = 50;
     int variant = 0;          // effect mode, see fxVariantName()
     bool enabled = false;
+    int tone = kMaxTone;      // 100 = bypass the per-slot tone filter
 };
 
 /** The rack: 0..kMaxSlots slots, processed from front to back. */

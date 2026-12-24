@@ -277,7 +277,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     const auto state = getSessionState();
 
     juce::XmlElement xml ("VortexState");
-    xml.setAttribute ("version", 9);
+    xml.setAttribute ("version", 10);
     xml.setAttribute ("samplePath", state.samplePath);
     xml.setAttribute ("bars", state.bars);
     xml.setAttribute ("slicesPerBar", state.slicesPerBar);
@@ -317,6 +317,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             slotXml->setAttribute ("kind", vortex::fx::fxKindKey (slot.kind));
             slotXml->setAttribute ("amount", slot.amount);
             slotXml->setAttribute ("variant", slot.variant);
+            slotXml->setAttribute ("tone", slot.tone);
             slotXml->setAttribute ("enabled", slot.enabled ? 1 : 0);
         }
     }
@@ -336,7 +337,8 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         }
     }
 
-    // Preset browser favourites and user presets (version 9).
+    // Preset browser favourites and user presets (version 9), plus per-slot
+    // Tone on every effect slot (version 10).
     if (! state.favouriteFxPresets.isEmpty() || ! state.favouriteChopPresets.isEmpty())
     {
         auto* favouritesXml = xml.createNewChildElement ("Favourites");
@@ -369,6 +371,7 @@ void VortexAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
                 slotXml->setAttribute ("kind", vortex::fx::fxKindKey (slot.kind));
                 slotXml->setAttribute ("amount", slot.amount);
                 slotXml->setAttribute ("variant", slot.variant);
+                slotXml->setAttribute ("tone", slot.tone);
                 slotXml->setAttribute ("enabled", slot.enabled ? 1 : 0);
             }
         }
@@ -483,6 +486,8 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                                         slotXml->getIntAttribute ("amount", 50));
             slot.variant = juce::jlimit (0, std::max (0, vortex::fx::fxVariantCount (slot.kind) - 1),
                                          slotXml->getIntAttribute ("variant", 0));
+            slot.tone = juce::jlimit (vortex::fx::kMinTone, vortex::fx::kMaxTone,
+                                      slotXml->getIntAttribute ("tone", vortex::fx::kMaxTone));
             slot.enabled = slotXml->getIntAttribute ("enabled", 0) != 0;
             state.fxSlots.push_back (slot);
         }
@@ -575,6 +580,8 @@ void VortexAudioProcessor::setStateInformation (const void* data, int sizeInByte
                                             slotXml->getIntAttribute ("amount", 50));
                 slot.variant = juce::jlimit (0, std::max (0, vortex::fx::fxVariantCount (slot.kind) - 1),
                                              slotXml->getIntAttribute ("variant", 0));
+                slot.tone = juce::jlimit (vortex::fx::kMinTone, vortex::fx::kMaxTone,
+                                          slotXml->getIntAttribute ("tone", vortex::fx::kMaxTone));
                 slot.enabled = slotXml->getIntAttribute ("enabled", 0) != 0;
                 preset.slots.push_back (slot);
             }
