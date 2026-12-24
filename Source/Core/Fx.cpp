@@ -987,7 +987,23 @@ std::vector<FxPreset> fxPresets()
         { "Wide Awake", { makeSlot (FxKind::Chorus, 55, 1), makeSlot (FxKind::Delay, 42, 1),
                           makeSlot (FxKind::Drive, 18, 0) } },
         { "Stutter Step", { makeSlot (FxKind::Stutter, 56, 0), makeSlot (FxKind::Gate, 36, 0),
-                            makeSlot (FxKind::Delay, 30, 1), makeSlot (FxKind::Reverb, 26, 1) } }
+                            makeSlot (FxKind::Delay, 30, 1), makeSlot (FxKind::Reverb, 26, 1) } },
+        { "Chorus Bloom", { makeSlot (FxKind::Chorus, 58, 2), makeSlot (FxKind::Reverb, 44, 0),
+                            makeSlot (FxKind::Filter, 22, 1) } },
+        { "Echo Chamber", { makeSlot (FxKind::Delay, 64, 2), makeSlot (FxKind::Delay, 36, 0),
+                            makeSlot (FxKind::Reverb, 40, 1) } },
+        { "Dusty Rhodes", { makeSlot (FxKind::Movement, 48, 2), makeSlot (FxKind::Drive, 34, 2),
+                            makeSlot (FxKind::Reverb, 28, 1), makeSlot (FxKind::Filter, 24, 0) } },
+        { "Low Ceiling", { makeSlot (FxKind::LowPass, 52, 0), makeSlot (FxKind::Drive, 30, 1),
+                           makeSlot (FxKind::Reverb, 22, 0) } },
+        { "High Wire", { makeSlot (FxKind::HighPass, 46, 0), makeSlot (FxKind::Delay, 38, 1),
+                         makeSlot (FxKind::Chorus, 26, 0) } },
+        { "Frozen Glass", { makeSlot (FxKind::Freeze, 48, 0), makeSlot (FxKind::Reverb, 58, 3),
+                            makeSlot (FxKind::Filter, 28, 2) } },
+        { "Tape Stop Club", { makeSlot (FxKind::TapeStop, 52, 0), makeSlot (FxKind::Halftime, 40, 0),
+                              makeSlot (FxKind::Reverb, 30, 0) } },
+        { "Shimmer Steps", { makeSlot (FxKind::Stutter, 42, 0), makeSlot (FxKind::Chorus, 34, 1),
+                             makeSlot (FxKind::Reverb, 48, 2), makeSlot (FxKind::Delay, 30, 2) } }
     };
 
     const std::vector<const char*> suffixes {

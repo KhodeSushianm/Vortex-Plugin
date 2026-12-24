@@ -85,6 +85,21 @@ public:
         bool fxMode = false;
         std::vector<vortex::fx::FxSlot> fxSlots;
         int fxPresetIndex = 0;
+        // Preset browser: favourite names (per scope) and user-saved presets.
+        struct UserFxPreset
+        {
+            juce::String name;
+            std::vector<vortex::fx::FxSlot> slots;
+        };
+        struct UserChopPreset
+        {
+            juce::String name;
+            std::vector<vortex::chops::ChopEdit> edits;
+        };
+        juce::StringArray favouriteFxPresets;
+        juce::StringArray favouriteChopPresets;
+        std::vector<UserFxPreset> userFxPresets;
+        std::vector<UserChopPreset> userChopPresets;
         bool fxBypassAll = false;
         bool fxCollapseUnused = false;
         bool fxOnly = false;
