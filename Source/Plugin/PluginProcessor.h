@@ -84,8 +84,11 @@ public:
         // Effect rack applied to the rendered chop loop.
         bool fxMode = false;
         std::vector<vortex::fx::FxSlot> fxSlots;
+        int fxPresetIndex = 0;
 
-        // Strip settings shown in the bottom bar (0..1 linear output gain).
+        // Strip settings shown in the bottom bar.
+        double chopFadeMs = 3.0;
+        int fxMixPercent = 100;
         float outputGain = 1.0f;
     };
 

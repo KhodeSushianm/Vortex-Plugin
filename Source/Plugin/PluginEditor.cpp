@@ -1042,7 +1042,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
             return;
 
         if ((chopsMode || fxMode) && viewState() == ViewState::Ready)
-            beginRenderChops();
+            showGenerateMenu();
         else
             beginSlice();
     };
@@ -1081,12 +1081,20 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     fadeKnob.onChange = [this] (int ms)
     {
         chopFadeMs = ms;
+        auto state = processorRef.getSessionState();
+        state.chopFadeMs = chopFadeMs;
+        processorRef.setSessionState (state);
+        clearChopsFinalOutput();
         setStatus ("Chop fade " + juce::String (ms) + " ms.", false);
+        updateControls();
     };
     fadeKnob.onReset = [this]
     {
         chopFadeMs = 3.0;
         fadeKnob.setValue (3);
+        auto state = processorRef.getSessionState();
+        state.chopFadeMs = chopFadeMs;
+        processorRef.setSessionState (state);
     };
     fadeKnob.setExplicitFocusOrder (23);
     surface->addAndMakeVisible (fadeKnob);
@@ -1099,12 +1107,20 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     mixKnob.onChange = [this] (int percent)
     {
         fxMixPercent = percent;
+        auto state = processorRef.getSessionState();
+        state.fxMixPercent = fxMixPercent;
+        processorRef.setSessionState (state);
+        clearChopsFinalOutput();
         setStatus ("Effect depth " + juce::String (percent) + "%.", false);
+        updateControls();
     };
     mixKnob.onReset = [this]
     {
         fxMixPercent = 100;
         mixKnob.setValue (100);
+        auto state = processorRef.getSessionState();
+        state.fxMixPercent = fxMixPercent;
+        processorRef.setSessionState (state);
     };
     mixKnob.setExplicitFocusOrder (25);
     surface->addAndMakeVisible (mixKnob);
@@ -1176,6 +1192,10 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     chopEdits = state.chopEdits;
     fxMode = state.fxMode;
     fxSlots = state.fxSlots;
+    chopFadeMs = state.chopFadeMs;
+    fxMixPercent = state.fxMixPercent;
+    fadeKnob.setValue (juce::roundToInt (chopFadeMs));
+    mixKnob.setValue (fxMixPercent);
 
     if (fxSlots.empty())
         fxSlots = vortex::fx::defaultChain();
@@ -4568,7 +4588,9 @@ void VortexAudioProcessorEditor::updateChopTiles()
             tile.setDimmed (false);
             tile.setDragState (false, false);
             tile.setContent (slotIndex + 1, vortex::chops::kEmptySlice,
-                             slot.enabled ? "Amount " + juce::String (slot.amount) : juce::String ("Off"),
+                             slot.enabled ? juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant))
+                                                + " " + juce::String (slot.amount)
+                                          : juce::String ("Off"),
                              {}, ! slot.enabled, juce::String (vortex::fx::fxShortName (slot.kind)));
             continue;
         }
@@ -4985,19 +5007,43 @@ void VortexAudioProcessorEditor::showPresetMenu()
     if (job != nullptr || chopsRendering)
         return;
 
-    const auto presets = vortex::fx::fxPresets();
-    juce::PopupMenu menu;
+    const auto fxList = vortex::fx::fxPresets();
+    const auto chopList = vortex::chops::chopPresets();
 
-    for (int i = 0; i < static_cast<int> (presets.size()); ++i)
-        menu.addItem (300 + i, presets[static_cast<size_t> (i)].name);
+    // Categorized FX browser: 200+ racks grouped by recipe name, plus the 69
+    // built-in chop patterns. The top-bar PRESET button opens both.
+    juce::PopupMenu fxMenu;
+
+    for (int i = 0; i < static_cast<int> (fxList.size()); ++i)
+        fxMenu.addItem (5000 + i, juce::String (fxList[static_cast<size_t> (i)].name.c_str()));
+
+    juce::PopupMenu chopMenu;
+
+    for (int i = 0; i < static_cast<int> (chopList.size()); ++i)
+        chopMenu.addItem (6000 + i, juce::String (chopList[static_cast<size_t> (i)].name));
+
+    juce::PopupMenu menu;
+    menu.addSubMenu ("FX Presets (" + juce::String (static_cast<int> (fxList.size())) + ")", fxMenu);
+    menu.addSubMenu ("Chop Presets (" + juce::String (static_cast<int> (chopList.size())) + ")", chopMenu);
 
     auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton),
                         [safe] (int result)
                         {
-                            if (safe != nullptr && result >= 300)
-                                safe->applyFxPreset (result - 300);
+                            if (safe == nullptr || result == 0)
+                                return;
+
+                            if (result >= 5000 && result < 6000)
+                            {
+                                safe->fxMode = true;
+                                safe->chopsMode = false;
+                                safe->applyFxPreset (result - 5000);
+                            }
+                            else if (result >= 6000)
+                            {
+                                safe->applyChopPreset (result - 6000);
+                            }
                         });
 }
 
@@ -5009,11 +5055,99 @@ void VortexAudioProcessorEditor::applyFxPreset (int index)
         return;
 
     fxSlots = vortex::fx::fxPresetSlots (index);
+    auto state = processorRef.getSessionState();
+    state.fxPresetIndex = index;
+    processorRef.setSessionState (state);
     clearChopsFinalOutput();
     ++chopUiRevision;
     persistChopsState();
-    setStatus (juce::String ("Effect rack preset ") + presets[static_cast<size_t> (index)].name + ".", false);
+    setStatus (juce::String ("FX preset ") + juce::String (presets[static_cast<size_t> (index)].name.c_str()) + ".", false);
     updateControls();
+}
+
+void VortexAudioProcessorEditor::showGenerateMenu()
+{
+    if (job != nullptr || chopsRendering || viewState() != ViewState::Ready || ! rendered.ok)
+        return;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Generate chops");
+    menu.addItem (1, "Chill  -  sparse, musical, few surprises");
+    menu.addItem (2, "Spontaneous  -  balanced random pad");
+    menu.addItem (3, "Wild  -  octave jumps, reverses and repeats");
+
+    auto safe = juce::Component::SafePointer<VortexAudioProcessorEditor> (this);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&generateButton),
+                        [safe] (int result)
+                        {
+                            if (safe == nullptr || result < 1 || result > 3)
+                                return;
+
+                            safe->applyGenerateStyle (result == 1 ? vortex::chops::ChopStyle::Chill
+                                                     : (result == 2 ? vortex::chops::ChopStyle::Spontaneous
+                                                                    : vortex::chops::ChopStyle::Wild));
+                        });
+}
+
+void VortexAudioProcessorEditor::applyGenerateStyle (vortex::chops::ChopStyle style)
+{
+    if (job != nullptr || chopsRendering || ! rendered.ok || ! rendered.plan.valid)
+        return;
+
+    auto state = processorRef.getSessionState();
+    state.variationSeed = state.variationSeed >= 0x7FFFFFFEu ? 1u : state.variationSeed + 1u;
+    processorRef.setSessionState (state);
+
+    pushChopUndo();
+    chopEdits = vortex::chops::randomChops (rendered.plan, state.variationSeed, style);
+    chopsPage = 0;
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    persistChopsState();
+    updateChopTiles();
+    updateReadouts();
+    updateControls();
+
+    const auto name = style == vortex::chops::ChopStyle::Chill ? "Chill"
+                    : (style == vortex::chops::ChopStyle::Wild ? "Wild" : "Spontaneous");
+    setStatus (juce::String ("Generated ") + name + " pad " + onyx::midDot() + " rendering...", false);
+    beginRenderChops();
+}
+
+void VortexAudioProcessorEditor::applyChopPreset (int index)
+{
+    const auto presets = vortex::chops::chopPresets();
+
+    if (index < 0 || index >= static_cast<int> (presets.size()))
+        return;
+
+    if (job != nullptr || chopsRendering)
+        return;
+
+    if (! rendered.ok || ! rendered.plan.valid)
+    {
+        setStatus ("Slice a loop before loading a chop preset.", true);
+        return;
+    }
+
+    chopsMode = true;
+    fxMode = false;
+    arrangementMode = false;
+    pushChopUndo();
+    chopEdits = vortex::chops::presetChops (rendered.plan, index);
+    chopsPage = 0;
+    clearChopsFinalOutput();
+    ++chopUiRevision;
+    persistChopsState();
+    layoutSurface();
+    updateChopTiles();
+    updateReadouts();
+    updateControls();
+    setStatus (juce::String ("Chop preset ") + juce::String (presets[static_cast<size_t> (index)].name.c_str())
+                   + " " + onyx::midDot() + " rendering...",
+               false);
+    beginRenderChops();
 }
 
 void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> screenPos)
@@ -5027,27 +5161,34 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
     const auto slot = fxSlots[static_cast<size_t> (localSlot)];
     const int number = localSlot + 1;
 
+    const auto kinds = vortex::fx::allFxKinds();
     juce::PopupMenu kindMenu;
 
-    for (auto kind : vortex::fx::allFxKinds())
-        kindMenu.addItem (200 + static_cast<int> (kind), vortex::fx::fxName (kind), true, slot.kind == kind);
+    for (int i = 0; i < static_cast<int> (kinds.size()); ++i)
+        kindMenu.addItem (2000 + i, vortex::fx::fxName (kinds[static_cast<size_t> (i)]), true, slot.kind == kinds[static_cast<size_t> (i)]);
+
+    juce::PopupMenu variantMenu;
+
+    for (int variant = 0; variant < vortex::fx::fxVariantCount (slot.kind); ++variant)
+        variantMenu.addItem (3000 + variant, vortex::fx::fxVariantName (slot.kind, variant), true, slot.variant == variant);
 
     juce::PopupMenu amountMenu;
 
     for (int amount = 10; amount <= vortex::fx::kMaxAmount; amount += 10)
-        amountMenu.addItem (100 + amount, juce::String (amount), true, slot.amount == amount);
+        amountMenu.addItem (1000 + amount, juce::String (amount), true, slot.amount == amount);
 
-    juce::PopupMenu presetMenu;
     const auto presets = vortex::fx::fxPresets();
+    juce::PopupMenu presetMenu;
 
     for (int i = 0; i < static_cast<int> (presets.size()); ++i)
-        presetMenu.addItem (300 + i, presets[static_cast<size_t> (i)].name);
+        presetMenu.addItem (4000 + i, juce::String (presets[static_cast<size_t> (i)].name.c_str()));
 
     juce::PopupMenu menu;
     menu.addItem (1, slot.enabled ? "Turn Off" : "Turn On", true, slot.enabled);
-    menu.addSubMenu ("Effect", kindMenu);
-    menu.addSubMenu ("Amount", amountMenu);
-    menu.addSubMenu ("Presets", presetMenu);
+    menu.addSubMenu ("Effect  (" + juce::String (vortex::fx::fxName (slot.kind)) + ")", kindMenu);
+    menu.addSubMenu ("Mode  (" + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant)) + ")", variantMenu, vortex::fx::fxVariantCount (slot.kind) > 1);
+    menu.addSubMenu ("Amount  (" + juce::String (slot.amount) + ")", amountMenu);
+    menu.addSubMenu ("FX Presets", presetMenu);
     menu.addItem (2, "Reset");
     menu.addSeparator();
     menu.addItem (3, "Clear Rack");
@@ -5076,20 +5217,9 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
                                 return;
                             }
 
-                            if (result >= 300)
+                            if (result >= 4000 && result < 5000)
                             {
-                                const auto presetIndex = result - 300;
-                                const auto presets = vortex::fx::fxPresets();
-
-                                if (presetIndex < 0 || presetIndex >= static_cast<int> (presets.size()))
-                                    return;
-
-                                safe->fxSlots = vortex::fx::fxPresetSlots (presetIndex);
-                                safe->clearChopsFinalOutput();
-                                ++safe->chopUiRevision;
-                                safe->persistChopsState();
-                                safe->setStatus (juce::String ("Effect preset ") + presets[static_cast<size_t> (presetIndex)].name + ".", false);
-                                safe->updateControls();
+                                safe->applyFxPreset (result - 4000);
                                 return;
                             }
 
@@ -5105,23 +5235,31 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
                             {
                                 updated.enabled = false;
                                 updated.amount = 50;
+                                updated.variant = 0;
                                 action = "reset";
                             }
-                            else if (result >= 200)
+                            else if (result >= 2000 && result < 3000)
                             {
-                                const auto kindIndex = result - 200;
-                                const auto kinds = vortex::fx::allFxKinds();
+                                const auto kindIndex = result - 2000;
+                                const auto list = vortex::fx::allFxKinds();
 
-                                if (kindIndex < 0 || kindIndex >= static_cast<int> (kinds.size()))
+                                if (kindIndex < 0 || kindIndex >= static_cast<int> (list.size()))
                                     return;
 
-                                updated.kind = kinds[static_cast<size_t> (kindIndex)];
+                                updated.kind = list[static_cast<size_t> (kindIndex)];
+                                updated.variant = 0;
                                 updated.enabled = true;
                                 action = juce::String (vortex::fx::fxName (updated.kind)) + " on";
                             }
-                            else if (result > 100)
+                            else if (result >= 3000 && result < 4000)
                             {
-                                updated.amount = result - 100;
+                                updated.variant = result - 3000;
+                                updated.enabled = true;
+                                action = juce::String (vortex::fx::fxVariantName (updated.kind, updated.variant));
+                            }
+                            else if (result >= 1000 && result < 2000)
+                            {
+                                updated.amount = result - 1000;
                                 updated.enabled = true;
                                 action = "amount " + juce::String (updated.amount);
                             }
@@ -5156,7 +5294,7 @@ void VortexAudioProcessorEditor::pushChopUndo()
 {
     chopUndoStack.push_back (chopEdits);
 
-    if (chopUndoStack.size() > 32u)
+    if (chopUndoStack.size() > 50u)
         chopUndoStack.erase (chopUndoStack.begin());
 
     chopRedoStack.clear();

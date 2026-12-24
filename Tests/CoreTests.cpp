@@ -3285,21 +3285,21 @@ void testFx()
     {
         vortex::fx::FxChain chain;
 
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < vortex::fx::kMaxSlots + 1; ++i)
             chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 50));
 
-        check (! vortex::fx::validateChain (chain, &error), "a rack with seven slots is rejected");
+        check (! vortex::fx::validateChain (chain, &error), "a rack with too many slots is rejected");
 
-        chain.slots.resize (6);
-        check (vortex::fx::validateChain (chain, &error), "a rack with six slots is accepted");
+        chain.slots.resize (vortex::fx::kMaxSlots);
+        check (vortex::fx::validateChain (chain, &error), "a rack with eight slots is accepted");
         check (vortex::fx::anyEnabled (chain), "an enabled slot is reported");
 
         chain.slots[0].amount = 150;
         check (! vortex::fx::validateChain (chain, &error), "an amount above 100 is rejected");
 
         check (static_cast<int> (vortex::fx::defaultChain().size()) == vortex::fx::kMaxSlots,
-               "the default rack has six slots");
-        check (vortex::fx::allFxKinds().size() == 8, "the rack offers eight effects");
+               "the default rack has eight slots");
+        check (vortex::fx::allFxKinds().size() == 14, "the rack offers fourteen effects");
 
         vortex::fx::FxKind kind = vortex::fx::FxKind::LowPass;
         check (vortex::fx::fxKindFromKey ("stutter", kind) && kind == vortex::fx::FxKind::Stutter,
@@ -3320,14 +3320,14 @@ void testFx()
             const auto slots = vortex::fx::fxPresetSlots (i);
             vortex::fx::FxChain chain;
             chain.slots = slots;
-            named = named && presets[static_cast<size_t> (i)].name != nullptr
-                    && presets[static_cast<size_t> (i)].name[0] != '\0';
+            named = named && ! presets[static_cast<size_t> (i)].name.empty();
             sixSlots = sixSlots && static_cast<int> (slots.size()) == vortex::fx::kMaxSlots;
             valid = valid && vortex::fx::validateChain (chain, &error);
         }
 
         check (named, "every preset has a name");
-        check (sixSlots, "every preset fills six slots");
+        check (sixSlots, "every preset fills the full slot count");
+        check (presets.size() > 200, "the rack ships with 200+ FX presets");
         check (valid, "every preset is a valid chain");
 
         for (const auto& slot : vortex::fx::fxPresetSlots (0))
