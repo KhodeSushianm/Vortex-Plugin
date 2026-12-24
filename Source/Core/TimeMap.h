@@ -9,11 +9,26 @@
 namespace vortex::loop
 {
 
+/** How the loop is chopped: the classic slice grid, a fixed musical length per
+    chop, or transient-driven slice points. */
+enum class ChopLength
+{
+    Grid,
+    QuarterBar,
+    HalfBar,
+    Bar,
+    TwoBars,
+    FourBars,
+    Transient
+};
+
 struct LoopSettings
 {
     int bars = 4;
     int beatsPerBar = 4;
     int slicesPerBar = 8;
+    ChopLength chopLength = ChopLength::Grid;
+    double transientSensitivity = 50.0; // 0..100: higher picks up more onsets
 
     double targetBpm = 120.0;
     int targetSampleRate = 0;        // reserved: output stays at the source rate for now
@@ -54,6 +69,9 @@ struct LoopPlan
     int beatsPerBar = 4;
     int slicesPerBar = 0;
     int sliceCount = 0;
+    ChopLength chopLength = ChopLength::Grid;
+    double transientSensitivity = 50.0;
+    bool variableSlices = false;     // markers are not a uniform bars*slicesPerBar grid
 
     int64_t loopFrames = 0;
     double loopSeconds = 0.0;
@@ -66,6 +84,7 @@ struct LoopPlan
 
     std::vector<int64_t> sliceMarkers;       // sliceCount + 1 entries, loop domain
     std::vector<int64_t> sourceSliceStarts;   // same size, source domain (reference)
+    std::vector<int64_t> loopOnsets;          // detected transients mapped to the loop domain
     int snappedSliceCount = 0;
 
     std::vector<std::string> warnings;

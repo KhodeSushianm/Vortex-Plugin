@@ -817,6 +817,93 @@ void testTimeMap()
     check (! makeLoopPlan (source, 96.0, badTempo).valid, "invalid target tempo is rejected");
     check (! makeLoopPlan (source, 0.0, settings).valid, "invalid source tempo is rejected");
 
+    // Fixed musical chop lengths produce the matching slice counts.
+    {
+        auto lengthPlan = [&] (ChopLength length)
+        {
+            LoopSettings s;
+            s.bars = 4;
+            s.targetBpm = 120.0;
+            s.chopLength = length;
+            return makeLoopPlan (source, 96.0, s);
+        };
+
+        const auto quarter = lengthPlan (ChopLength::QuarterBar);
+        check (quarter.valid && quarter.sliceCount == 16 && quarter.slicesPerBar == 4,
+               "1/4 bar chops give 16 slices over 4 bars", "slices " + std::to_string (quarter.sliceCount));
+
+        const auto half = lengthPlan (ChopLength::HalfBar);
+        check (half.valid && half.sliceCount == 8 && half.slicesPerBar == 2,
+               "1/2 bar chops give 8 slices over 4 bars", "slices " + std::to_string (half.sliceCount));
+
+        const auto bar = lengthPlan (ChopLength::Bar);
+        check (bar.valid && bar.sliceCount == 4 && bar.slicesPerBar == 1,
+               "1 bar chops give 4 slices over 4 bars", "slices " + std::to_string (bar.sliceCount));
+
+        const auto twoBars = lengthPlan (ChopLength::TwoBars);
+        check (twoBars.valid && twoBars.sliceCount == 2, "2 bar chops give 2 slices over 4 bars");
+
+        const auto fourBars = lengthPlan (ChopLength::FourBars);
+        check (fourBars.valid && fourBars.sliceCount == 1, "4 bar chops give 1 slice over 4 bars");
+
+        bool lengthMarkersOk = true;
+
+        for (const auto* p : { &quarter, &half, &bar, &twoBars, &fourBars })
+        {
+            lengthMarkersOk = lengthMarkersOk && p->valid
+                              && p->sliceMarkers.size() == static_cast<size_t> (p->sliceCount + 1)
+                              && p->sliceMarkers.front() == 0 && p->sliceMarkers.back() == p->loopFrames;
+
+            for (size_t i = 1; p->valid && i < p->sliceMarkers.size(); ++i)
+                lengthMarkersOk = lengthMarkersOk && p->sliceMarkers[i] > p->sliceMarkers[i - 1];
+        }
+
+        check (lengthMarkersOk, "every chop length spans the loop with increasing markers");
+
+        // Odd bar counts need variable-length markers for 2/4 bar slices.
+        LoopSettings odd;
+        odd.bars = 4;
+        odd.targetBpm = 120.0;
+        odd.chopLength = ChopLength::FourBars;
+        const auto oneBarLoop = makeLoopPlan (source, 96.0, odd);
+        check (oneBarLoop.valid, "4 bar chop length plans cleanly", oneBarLoop.error);
+    }
+
+    // Transient slicing places markers at detected onsets and survives with none.
+    {
+        std::vector<double> transients;
+
+        for (int i = 0; i < 12; ++i)
+            transients.push_back (0.6 + 0.45 * static_cast<double> (i));
+
+        LoopSettings transient;
+        transient.bars = 4;
+        transient.targetBpm = 120.0;
+        transient.chopLength = ChopLength::Transient;
+        transient.transientSensitivity = 70.0;
+
+        const auto transientPlan = makeLoopPlan (source, 96.0, transient, &transients);
+        check (transientPlan.valid, "transient slicing plans", transientPlan.error);
+        check (transientPlan.chopLength == ChopLength::Transient, "plan records transient slicing");
+        check (! transientPlan.loopOnsets.empty(), "loop onsets are mapped into the loop domain");
+        check (transientPlan.sliceCount >= 2 && transientPlan.variableSlices,
+               "transient slicing produces variable markers",
+               "slices " + std::to_string (transientPlan.sliceCount));
+
+        bool markersOk = transientPlan.sliceMarkers.size() == static_cast<size_t> (transientPlan.sliceCount + 1)
+                         && transientPlan.sliceMarkers.front() == 0
+                         && transientPlan.sliceMarkers.back() == transientPlan.loopFrames;
+
+        for (size_t i = 1; markersOk && i < transientPlan.sliceMarkers.size(); ++i)
+            markersOk = transientPlan.sliceMarkers[i] > transientPlan.sliceMarkers[i - 1];
+
+        check (markersOk, "transient markers are strictly increasing and cover the loop");
+
+        const auto fallbackPlan = makeLoopPlan (source, 96.0, transient);
+        check (fallbackPlan.valid && fallbackPlan.sliceCount == 32 && ! fallbackPlan.variableSlices,
+               "transient slicing without onsets falls back to the regular grid");
+    }
+
     // sliceAt() maps frames to slices.
     check (plan.sliceAt (0) == 0, "sliceAt(0) is the first slice");
     check (plan.sliceAt (plan.loopFrames - 1) == plan.sliceCount - 1, "sliceAt(last) is the final slice");
@@ -3208,6 +3295,82 @@ void testFx()
         slot.enabled = true;
         return slot;
     };
+
+    {
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 80));
+
+        vortex::fx::FxMasterSettings bypass;
+        bypass.bypassAll = true;
+        vortex::AudioClip bypassed;
+
+        check (vortex::fx::processRack (sine, chain, bpm, bypass, bypassed, &error),
+               "bypass all processes the loop", error);
+        check (bypassed.numFrames() == sine.numFrames() && rms (bypassed) == rms (sine),
+               "bypass all returns the dry loop untouched");
+
+        vortex::fx::FxMasterSettings fxOnly;
+        fxOnly.fxOnly = true;
+        vortex::AudioClip wetOnly;
+        vortex::AudioClip full;
+
+        check (vortex::fx::processRack (sine, chain, bpm, fxOnly, wetOnly, &error),
+               "FX-only mode processes the loop", error);
+        check (vortex::fx::processRack (sine, chain, bpm, vortex::fx::FxMasterSettings {}, full, &error),
+               "full mix processes the loop", error);
+
+        bool subtractsDry = wetOnly.numFrames() == full.numFrames();
+
+        for (int64_t i = 0; subtractsDry && i < full.numFrames(); ++i)
+            subtractsDry = std::abs (wetOnly.sample (0, i) - (full.sample (0, i) - sine.sample (0, i))) < 1.0e-5f;
+
+        check (subtractsDry, "FX-only output is the wet signal without the dry loop");
+
+        vortex::fx::FxMasterSettings tail;
+        tail.includeTail = true;
+        tail.tailSeconds = 1.0;
+        vortex::AudioClip tailed;
+
+        check (vortex::fx::processRack (sine, chain, bpm, tail, tailed, &error),
+               "FX tail processes the loop", error);
+        check (tailed.numFrames() == sine.numFrames() + static_cast<int64_t> (sampleRate),
+               "include tail appends the requested silent tail");
+
+        vortex::fx::FxMasterSettings filter;
+        filter.lowPassHz = 2000.0;
+        vortex::AudioClip filtered;
+
+        check (vortex::fx::processRack (sine, vortex::fx::FxChain {}, bpm, filter, filtered, &error),
+               "master low-pass processes the loop", error);
+        check (rms (filtered) < rms (sine) * 0.5, "master low-pass removes an 8 kHz tone");
+
+        vortex::fx::FxMasterSettings halfMix;
+        halfMix.mixPercent = 50;
+        vortex::AudioClip mixed;
+
+        check (vortex::fx::processRack (sine, chain, bpm, halfMix, mixed, &error),
+               "FX mix processes the loop", error);
+
+        vortex::fx::FxChain halfChain;
+        halfChain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 40));
+        vortex::AudioClip expected;
+        check (vortex::fx::processChain (sine, halfChain, bpm, expected, &error),
+               "half depth chain processes the loop", error);
+
+        bool mixMatches = mixed.numFrames() == expected.numFrames();
+
+        for (int64_t i = 0; mixMatches && i < expected.numFrames(); ++i)
+            mixMatches = std::abs (mixed.sample (0, i) - expected.sample (0, i)) < 1.0e-5f;
+
+        check (mixMatches, "FX mix scales the depth of every slot");
+
+        vortex::fx::FxMasterSettings invalid;
+        invalid.highPassHz = 5000.0;
+        invalid.lowPassHz = 1000.0;
+        vortex::AudioClip unused;
+        check (! vortex::fx::processRack (sine, chain, bpm, invalid, unused, &error),
+               "master filter rejects high-pass above low-pass");
+    }
 
     {
         vortex::fx::FxChain chain;

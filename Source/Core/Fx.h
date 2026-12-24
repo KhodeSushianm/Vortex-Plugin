@@ -73,6 +73,27 @@ std::vector<FxPreset> fxPresets();
 /** The slots of a preset, or the default chain when `index` is out of range. */
 std::vector<FxSlot> fxPresetSlots (int index);
 
+/** Global processing around the rack, matching the FX page controls. */
+struct FxMasterSettings
+{
+    double highPassHz = 20.0;    // master filter, 24 dB/oct
+    double lowPassHz = 20000.0;
+    bool bypassAll = false;      // skip every rack slot and the master filter
+    bool fxOnly = false;         // output only the wet difference (no dry loop)
+    bool includeTail = false;    // let delays/reverbs ring into a silent tail
+    double tailSeconds = 2.0;    // tail length when includeTail is on
+    int mixPercent = 100;        // 0..100, scales every enabled slot's depth
+};
+
+/** Rack + master filter. `processChain` is the dry-only fast path used by tests. */
+bool processRack (const AudioClip& input,
+                  const FxChain& chain,
+                  double bpm,
+                  const FxMasterSettings& settings,
+                  AudioClip& output,
+                  std::string* error = nullptr,
+                  const std::atomic<bool>* cancel = nullptr);
+
 bool validateChain (const FxChain& chain, std::string* error = nullptr);
 bool anyEnabled (const FxChain& chain);
 

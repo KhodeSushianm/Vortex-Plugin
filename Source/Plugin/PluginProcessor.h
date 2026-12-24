@@ -85,6 +85,17 @@ public:
         bool fxMode = false;
         std::vector<vortex::fx::FxSlot> fxSlots;
         int fxPresetIndex = 0;
+        bool fxBypassAll = false;
+        bool fxCollapseUnused = false;
+        bool fxOnly = false;
+        bool includeFxTail = false;
+        double masterHpHz = 20.0;
+        double masterLpHz = 20000.0;
+
+        // Chop length: -1 keeps the Grid knob, 0..4 are 1/4 bar .. 4 bars and
+        // 5 is transient slicing driven by transientSensitivity (0..100).
+        int chopLengthMode = -1;
+        int transientSensitivity = 50;
 
         // Strip settings shown in the bottom bar.
         double chopFadeMs = 3.0;

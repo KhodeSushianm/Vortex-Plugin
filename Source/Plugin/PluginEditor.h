@@ -618,6 +618,11 @@ private:
     void showGenerateMenu();
     void applyGenerateStyle (vortex::chops::ChopStyle style);
     void applyChopPreset (int index);
+    void applyChopLengthMode (int mode);
+    void persistFxGlobalState();
+    void applyFxToggle (int which, bool on);
+    void applyMasterFilter (double hpHz, double lpHz);
+    vortex::fx::FxMasterSettings makeFxMasterSettings() const;
 
     void applyBars (int bars);
     void applyGrid (int slicesPerBar);
@@ -808,6 +813,32 @@ private:
     VortexKnob pitchKnob { "Pitch", "st", VortexKnob::range (-12, 12) };
     VortexKnob mixKnob { "Mix", "%", { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 } };
     VortexKnob outputKnob { "Output", "dB", VortexKnob::range (-24, 6) };
+    VortexKnob masterHpKnob { "HP", "Hz", { 20, 30, 40, 50, 60, 80, 100, 150, 200, 300, 400, 600, 800, 1000, 2000, 4000 } };
+    VortexKnob masterLpKnob { "LP", "Hz", { 1000, 1500, 2000, 3000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000, 20000 } };
+    VortexKnob transientKnob { "Sens", "%", { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 } };
+
+    // Chop length switch: 1/4 Bar .. 4 Bars and Transient.
+    VortexGhostButton lengthQuarterButton { "1/4 Bar" };
+    VortexGhostButton lengthHalfButton { "1/2 Bar" };
+    VortexGhostButton lengthBarButton { "1 Bar" };
+    VortexGhostButton lengthTwoBarsButton { "2 Bars" };
+    VortexGhostButton lengthFourBarsButton { "4 Bars" };
+    VortexGhostButton lengthTransientButton { "Transient" };
+
+    // FX page header toggles.
+    VortexGhostButton fxBypassButton { "Bypass All" };
+    VortexGhostButton fxCollapseButton { "Collapse" };
+    VortexGhostButton fxOnlyButton { "FX Only" };
+    VortexGhostButton fxTailButton { "Tail" };
+
+    int chopLengthMode = -1;
+    int transientSensitivity = 50;
+    bool fxBypassAll = false;
+    bool fxCollapseUnused = false;
+    bool fxOnly = false;
+    bool includeFxTail = false;
+    double masterHpHz = 20.0;
+    double masterLpHz = 20000.0;
 
     double chopFadeMs = 3.0;
     int fxMixPercent = 100;
