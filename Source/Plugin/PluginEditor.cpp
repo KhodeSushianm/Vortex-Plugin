@@ -1825,9 +1825,27 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         else
         {
             tile->onClick = [this, slot] { toggleFxSlotEnabled (slot); };
-            tile->onDragStart = [this, slot] { beginChopDrag (slot); };
-            tile->onDragMove = [this, slot] (juce::Point<int> screenPos) { updateChopDrag (slot, screenPos); };
-            tile->onDragEnd = [this, slot] (juce::Point<int> screenPos) { endChopDrag (slot, screenPos); };
+            tile->onDragStart = [this, slot] (juce::Point<int> screenPos)
+            {
+                if (fxMode)
+                    beginFxAmountDrag (slot, screenPos);
+                else
+                    beginChopDrag (slot);
+            };
+            tile->onDragMove = [this, slot] (juce::Point<int> screenPos)
+            {
+                if (fxMode)
+                    updateFxAmountDrag (slot, screenPos);
+                else
+                    updateChopDrag (slot, screenPos);
+            };
+            tile->onDragEnd = [this, slot] (juce::Point<int> screenPos)
+            {
+                if (fxMode)
+                    endFxAmountDrag (slot, screenPos);
+                else
+                    endChopDrag (slot, screenPos);
+            };
         }
 
         tile->onScroll = [this, slot] (int direction)
@@ -5370,11 +5388,22 @@ void VortexAudioProcessorEditor::updateChopTiles()
     const bool busy = job != nullptr || chopsRendering;
     const int pageStart = fxMode ? 0 : chopsPage * m::padSlots;
 
-    if ((! active || busy) && (chopDragSource >= 0 || chopDragGhost.isValid()))
+    const bool padIdle = active && ! busy;
+    const bool hasChopDrag = chopDragSource >= 0 || chopDragGhost.isValid();
+    const bool hasFxDrag = fxAmountDragSlot >= 0 && (! fxMode || ! padIdle);
+
+    if ((! padIdle && hasChopDrag) || hasFxDrag)
     {
         chopDragSource = -1;
         chopDragTarget = -1;
         chopDragGhost = {};
+
+        if (hasFxDrag)
+        {
+            fxAmountDragSlot = -1;
+            fxAmountDragPreview = -1;
+        }
+
         repaint (24, 398, 932, 246);
     }
 
@@ -5404,26 +5433,13 @@ void VortexAudioProcessorEditor::updateChopTiles()
             tile.setInteractive (! busy);
             tile.setDimmed (false);
             tile.setDragState (false, false);
-            const auto effectDetail = slot.enabled
-                                          ? juce::String (vortex::fx::fxName (slot.kind)) + " "
-                                                + onyx::midDot() + " "
-                                                + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant))
-                                                + " " + onyx::midDot() + " " + juce::String (slot.amount) + "%"
-                                                + (slot.tone < vortex::fx::kMaxTone
-                                                       ? juce::String (" ") + onyx::midDot() + " T"
-                                                             + juce::String (slot.tone)
-                                                       : juce::String())
-                                          : juce::String (vortex::fx::fxName (slot.kind)) + " "
-                                                + onyx::midDot() + " Off";
-            tile.setContent (slotIndex + 1, vortex::chops::kEmptySlice, effectDetail,
-                             {}, ! slot.enabled, juce::String (vortex::fx::fxShortName (slot.kind)));
-            tile.setTooltip ("FX " + juce::String (slotIndex + 1) + " " + onyx::midDot() + " "
-                             + juce::String (vortex::fx::fxName (slot.kind)) + " " + onyx::midDot() + " "
-                             + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant)) + " "
-                             + onyx::midDot() + " " + juce::String (slot.amount) + "% " + onyx::midDot()
-                             + " Tone " + juce::String (slot.tone) + "%"
-                             + (slot.enabled ? " " + onyx::midDot() + " On" : " " + onyx::midDot() + " Off")
-                             + ". Click to toggle, wheel to change amount, right-click for all controls.");
+            const bool previewing = fxAmountDragSlot == slotIndex;
+            const int previewAmount = previewing ? fxAmountDragPreview : slot.amount;
+            const bool slotActive = slot.enabled || (previewing && previewAmount != slot.amount);
+            tile.setFxSlot (slotIndex + 1,
+                            juce::String (vortex::fx::fxName (slot.kind)),
+                            juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant)),
+                            previewAmount, slot.tone, slotActive, previewing);
             continue;
         }
 
@@ -6585,6 +6601,91 @@ void VortexAudioProcessorEditor::adjustFxSlotAmount (int localSlot, int directio
     commitFxSlot (localSlot, slot,
                   "FX " + juce::String (localSlot + 1).paddedLeft ('0', 2) + " "
                       + vortex::fx::fxName (slot.kind) + " amount " + juce::String (slot.amount) + "%.");
+}
+
+void VortexAudioProcessorEditor::beginFxAmountDrag (int localSlot, juce::Point<int> screenPos)
+{
+    if (job != nullptr || chopsRendering || ! fxMode || viewState() != ViewState::Ready)
+        return;
+
+    if (localSlot < 0 || localSlot >= static_cast<int> (fxSlots.size()))
+        return;
+
+    fxAmountDragSlot = localSlot;
+    fxAmountDragStartX = screenPos.x;
+    fxAmountDragStartAmount = fxSlots[static_cast<size_t> (localSlot)].amount;
+    fxAmountDragPreview = fxAmountDragStartAmount;
+    updateChopTiles();
+}
+
+void VortexAudioProcessorEditor::updateFxAmountDrag (int localSlot, juce::Point<int> screenPos)
+{
+    if (fxAmountDragSlot < 0 || localSlot != fxAmountDragSlot)
+        return;
+
+    if (! fxMode || viewState() != ViewState::Ready)
+    {
+        resetFxAmountDrag();
+        return;
+    }
+
+    // 2 px per percent horizontally: a normal card width sweeps almost the full
+    // range, while small nudges stay precise.
+    const int delta = juce::roundToInt (static_cast<float> (screenPos.x - fxAmountDragStartX) / 2.0f);
+    const int next = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
+                                   fxAmountDragStartAmount + delta);
+
+    if (next == fxAmountDragPreview)
+        return;
+
+    fxAmountDragPreview = next;
+    updateChopTiles();
+}
+
+void VortexAudioProcessorEditor::endFxAmountDrag (int localSlot, juce::Point<int> screenPos)
+{
+    if (fxAmountDragSlot < 0)
+        return;
+
+    if (fxMode && viewState() == ViewState::Ready && localSlot == fxAmountDragSlot)
+        updateFxAmountDrag (localSlot, screenPos);
+
+    const int slotIndex = fxAmountDragSlot;
+    const int newAmount = fxAmountDragPreview;
+    fxAmountDragSlot = -1;
+    fxAmountDragPreview = -1;
+
+    if (slotIndex < 0 || slotIndex >= static_cast<int> (fxSlots.size()) || ! fxMode)
+    {
+        updateChopTiles();
+        return;
+    }
+
+    auto slot = fxSlots[static_cast<size_t> (slotIndex)];
+
+    if (newAmount == slot.amount)
+    {
+        updateChopTiles();
+        return;
+    }
+
+    slot.amount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount, newAmount);
+    slot.enabled = true;
+    commitFxSlot (slotIndex, slot,
+                  "FX " + juce::String (slotIndex + 1).paddedLeft ('0', 2) + " "
+                      + vortex::fx::fxName (slot.kind) + " amount " + juce::String (slot.amount) + "%.");
+}
+
+void VortexAudioProcessorEditor::resetFxAmountDrag()
+{
+    if (fxAmountDragSlot < 0)
+        return;
+
+    fxAmountDragSlot = -1;
+    fxAmountDragPreview = -1;
+
+    if (fxMode)
+        updateChopTiles();
 }
 
 void VortexAudioProcessorEditor::applyMasterFilter (double hpHz, double lpHz)

@@ -32,6 +32,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -3496,8 +3497,10 @@ void testFx()
         check (! presets.empty(), "the rack ships with presets");
 
         bool named = true;
-        bool sixSlots = true;
+        bool eightSlots = true;
         bool valid = true;
+        bool unique = true;
+        std::set<std::string> names;
 
         for (int i = 0; i < static_cast<int> (presets.size()); ++i)
         {
@@ -3505,17 +3508,147 @@ void testFx()
             vortex::fx::FxChain chain;
             chain.slots = slots;
             named = named && ! presets[static_cast<size_t> (i)].name.empty();
-            sixSlots = sixSlots && static_cast<int> (slots.size()) == vortex::fx::kMaxSlots;
+            unique = unique && names.insert (presets[static_cast<size_t> (i)].name).second;
+            eightSlots = eightSlots && static_cast<int> (slots.size()) == vortex::fx::kMaxSlots;
             valid = valid && vortex::fx::validateChain (chain, &error);
         }
 
         check (named, "every preset has a name");
-        check (sixSlots, "every preset fills the full slot count");
+        check (unique, "every built-in preset name is unique");
+        check (eightSlots, "every preset fills the full slot count");
         check (presets.size() > 200, "the rack ships with 200+ FX presets");
         check (valid, "every preset is a valid chain");
+        check (! presets.empty() && presets[0].name == "Off", "the Off preset is listed first");
 
         for (const auto& slot : vortex::fx::fxPresetSlots (0))
             check (! slot.enabled, "the Off preset has no enabled slot");
+
+        const auto fallback = vortex::fx::fxPresetSlots (-1);
+        vortex::fx::FxChain fallbackChain;
+        fallbackChain.slots = fallback;
+        check (static_cast<int> (fallback.size()) == vortex::fx::kMaxSlots,
+               "an out-of-range preset index falls back to the eight-slot default rack");
+        check (! vortex::fx::anyEnabled (fallbackChain),
+               "the fallback rack has every slot off");
+    }
+
+    {
+        auto defaults = vortex::fx::defaultChain();
+        vortex::fx::FxChain defaultRack;
+        defaultRack.slots = defaults;
+
+        bool inRange = true;
+
+        for (const auto& slot : defaults)
+            inRange = inRange && slot.amount == 50 && slot.variant == 0
+                      && slot.tone == vortex::fx::kMaxTone && ! slot.enabled;
+
+        check (! vortex::fx::anyEnabled (defaultRack), "the default rack starts with every slot off");
+        check (inRange, "the default rack starts at amount 50, mode 0 and open tone");
+        check (vortex::fx::validateChain (defaultRack, &error), "the default rack is valid");
+
+        vortex::fx::FxChain chain;
+        chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 100));
+        chain.slots[0].enabled = false;
+
+        vortex::AudioClip output;
+        check (vortex::fx::processChain (sine, chain, bpm, output, &error),
+               "a rack of disabled slots processes the loop", error);
+        check (rms (output) == rms (sine), "disabled slots pass the input through unchanged");
+
+        chain.slots[0].enabled = true;
+        chain.slots[0].amount = -1;
+        check (! vortex::fx::validateChain (chain, &error), "a negative amount is rejected");
+        chain.slots[0].amount = 101;
+        check (! vortex::fx::validateChain (chain, &error), "an amount above 100 is rejected");
+        chain.slots[0].amount = 50;
+        chain.slots[0].variant = vortex::fx::fxVariantCount (chain.slots[0].kind);
+        check (! vortex::fx::validateChain (chain, &error), "an out-of-range effect variant is rejected");
+        chain.slots[0].variant = 0;
+        chain.slots[0].tone = vortex::fx::kMinTone;
+        check (vortex::fx::validateChain (chain, &error), "tone 0 is accepted");
+        chain.slots[0].tone = vortex::fx::kMaxTone;
+        check (vortex::fx::validateChain (chain, &error), "tone 100 is accepted");
+    }
+
+    {
+        const auto input = makeSine (sampleRate, 1.0, 330.0, 0.4f, 2);
+        const auto original = input;
+
+        bool keysRoundTrip = true;
+        bool namesReadable = true;
+        bool variantsNamed = true;
+        bool chainsValid = true;
+        bool allProcessed = true;
+        bool allFormatsKept = true;
+        bool allFinite = true;
+        int variantTotal = 0;
+
+        for (const auto kind : vortex::fx::allFxKinds())
+        {
+            vortex::fx::FxKind parsed = vortex::fx::FxKind::LowPass;
+            const auto name = vortex::fx::fxName (kind);
+            const auto shortName = vortex::fx::fxShortName (kind);
+            keysRoundTrip = keysRoundTrip && vortex::fx::fxKindFromKey (vortex::fx::fxKindKey (kind), parsed)
+                            && parsed == kind;
+            namesReadable = namesReadable && name != nullptr && *name != '\0'
+                            && shortName != nullptr && *shortName != '\0';
+
+            const int count = vortex::fx::fxVariantCount (kind);
+            variantsNamed = variantsNamed && count >= 1;
+            variantTotal += count;
+
+            for (int variant = 0; variant < count; ++variant)
+            {
+                const auto variantName = vortex::fx::fxVariantName (kind, variant);
+                variantsNamed = variantsNamed && variantName != nullptr && *variantName != '\0';
+
+                vortex::fx::FxChain chain;
+                chain.slots.push_back (slotFor (kind, 65));
+                chain.slots[0].variant = variant;
+                chainsValid = chainsValid && vortex::fx::validateChain (chain, &error);
+
+                vortex::AudioClip output;
+                const bool processed = vortex::fx::processChain (input, chain, bpm, output, &error);
+                allProcessed = allProcessed && processed;
+                allFormatsKept = allFormatsKept && processed
+                                 && output.numFrames() == input.numFrames()
+                                 && output.numChannels() == input.numChannels()
+                                 && std::abs (output.sampleRate - input.sampleRate) < 1.0e-9;
+
+                if (processed)
+                {
+                    for (int ch = 0; ch < output.numChannels() && allFinite; ++ch)
+                        for (int64_t i = 0; i < output.numFrames(); ++i)
+                            if (! std::isfinite (output.sample (ch, i)))
+                            {
+                                allFinite = false;
+                                break;
+                            }
+                }
+            }
+        }
+
+        bool inputUntouched = input.numFrames() == original.numFrames()
+                              && input.numChannels() == original.numChannels();
+
+        for (int ch = 0; ch < input.numChannels() && inputUntouched; ++ch)
+            for (int64_t i = 0; i < input.numFrames(); ++i)
+                if (input.sample (ch, i) != original.sample (ch, i))
+                {
+                    inputUntouched = false;
+                    break;
+                }
+
+        check (keysRoundTrip, "every effect key round-trips through session state parsing");
+        check (namesReadable, "every effect has a readable name and short name");
+        check (variantsNamed && variantTotal > static_cast<int> (vortex::fx::allFxKinds().size()),
+               "every effect exposes named mode variants");
+        check (chainsValid, "every effect and mode validates in a chain");
+        check (allProcessed, "every effect and mode processes the loop", error);
+        check (allFormatsKept, "every effect and mode keeps length, channels and sample rate");
+        check (allFinite, "every effect and mode produces finite samples");
+        check (inputUntouched, "processing every effect leaves its input untouched");
     }
 
     {

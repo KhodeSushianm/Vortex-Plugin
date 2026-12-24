@@ -2952,7 +2952,7 @@ void VortexChopTile::setContent (int newNumber,
 {
     const auto newTitle = "Chop " + juce::String (newNumber).paddedLeft ('0', 2);
 
-    if (number == newNumber && sourceSlice == newSourceSlice && detail == newDetail
+    if (! fxCard && number == newNumber && sourceSlice == newSourceSlice && detail == newDetail
         && peaks == newPeaks && muted == newMuted && tailText == newTail)
         return;
 
@@ -2960,8 +2960,10 @@ void VortexChopTile::setContent (int newNumber,
     sourceSlice = newSourceSlice;
     tailText = std::move (newTail);
     detail = newDetail;
+    fxCard = false;
     peaks = std::move (newPeaks);
     muted = newMuted;
+    setMouseCursor (interactive ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
 
     setTitle (newTitle);
     setDescription (newTitle + ": " + detail + ". Drag onto a slot to place it there; right-click for Reverse, Pitch, Repeat, Mute, Duplicate, Clear or Reset.");
@@ -2977,6 +2979,61 @@ void VortexChopTile::setContent (int newNumber,
     {
         contentT = 1.0f;
     }
+
+    repaint();
+}
+
+void VortexChopTile::setFxSlot (int newNumber,
+                                const juce::String& effectName,
+                                const juce::String& modeName,
+                                int newAmount,
+                                int newTone,
+                                bool active,
+                                bool previewing)
+{
+    newAmount = juce::jlimit (0, 100, newAmount);
+    newTone = juce::jlimit (0, 100, newTone);
+    const auto newTitle = "FX " + juce::String (newNumber).paddedLeft ('0', 2);
+
+    if (fxCard && number == newNumber && fxEffect == effectName && fxMode == modeName
+        && fxAmount == newAmount && fxTone == newTone && fxEnabled == active
+        && fxDragging == previewing)
+        return;
+
+    number = newNumber;
+    fxCard = true;
+    fxEffect = effectName;
+    fxMode = modeName;
+    fxAmount = newAmount;
+    fxTone = newTone;
+    fxEnabled = active;
+    fxDragging = previewing;
+    peaks.clear();
+    muted = false;
+    sourceSlice = vortex::chops::kEmptySlice;
+    tailText.clear();
+    detail.clear();
+
+    const auto amountText = juce::String (newAmount) + "%";
+    const auto stateText = active ? juce::String ("On") : juce::String ("Off");
+    const auto dot = onyx::midDot();
+    setTitle (newTitle + " " + effectName);
+    setDescription (newTitle + ": " + effectName + " " + modeName + ", amount " + amountText
+                    + ", tone " + juce::String (newTone) + "%, " + stateText
+                    + ". Click to toggle, drag or roll the wheel to change amount, right-click for all controls.");
+    setTooltip (newTitle + " " + dot + " " + effectName + " " + dot + " " + modeName + " " + dot + " "
+                + amountText + " " + dot + " Tone " + juce::String (newTone) + "% "
+                + dot + " " + stateText
+                + ". Click to toggle, drag or roll the wheel to change amount, right-click for all controls.");
+    notifyAccessibleTitleChanged (*this);
+
+    if (interactive)
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+
+    if (isShowing() && contentT < 1.0f)
+        startAnimating();
+    else
+        contentT = 1.0f;
 
     repaint();
 }
@@ -3007,7 +3064,9 @@ void VortexChopTile::setInteractive (bool shouldBeInteractive)
         dragging = false;
     }
 
-    setMouseCursor (interactive ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (interactive ? (fxCard ? juce::MouseCursor::PointingHandCursor
+                                           : juce::MouseCursor::DraggingHandCursor)
+                                : juce::MouseCursor::NormalCursor);
     startAnimating();
     repaint();
 }
@@ -3149,7 +3208,7 @@ void VortexChopTile::mouseDrag (const juce::MouseEvent& e)
         pressed = false;
 
         if (onDragStart != nullptr)
-            onDragStart();
+            onDragStart (e.getScreenPosition());
     }
 
     if (onDragMove != nullptr)
@@ -3297,6 +3356,121 @@ void VortexChopTile::paint (juce::Graphics& g)
     const auto border = baseBorder.interpolatedWith (onyx::white.withAlpha (0.88f), dropTarget ? drag : 0.0f);
     g.setColour (border);
     g.drawRoundedRectangle (body.reduced (0.5f), 12.0f, dropTarget ? 1.4f : 1.0f);
+
+    if (fxCard)
+    {
+        const float innerX = body.getX() + 11.0f;
+        const float innerW = body.getWidth() - 22.0f;
+        const bool on = fxEnabled;
+        const bool previewing = fxDragging;
+
+        if (previewing)
+        {
+            g.setColour (onyx::white.withAlpha (0.55f));
+            g.drawRoundedRectangle (body.reduced (1.0f), 11.5f, 1.3f);
+        }
+
+        // Power badge: filled LED when the slot is on, outline when off.
+        const juce::Rectangle<float> badge (innerX, body.getY() + 6.0f, 10.0f, 10.0f);
+
+        if (on)
+        {
+            g.setColour (onyx::white.withAlpha (0.94f));
+            g.fillRoundedRectangle (badge, 3.0f);
+            g.setColour (juce::Colour::fromRGB (15, 17, 20));
+            g.fillEllipse (badge.getCentreX() - 2.0f, badge.getCentreY() - 2.0f, 4.0f, 4.0f);
+        }
+        else
+        {
+            g.setColour (juce::Colour::fromRGB (62, 68, 78));
+            g.drawRoundedRectangle (badge, 3.0f, 1.0f);
+            g.fillEllipse (badge.getCentreX() - 1.5f, badge.getCentreY() - 1.5f, 3.0f, 3.0f);
+        }
+
+        // Effect name + slot number.
+        const float numW = 14.0f;
+        const float nameX = innerX + 14.0f;
+        const float nameW = std::max (0.0f, innerW - 14.0f - numW);
+        const auto nameFont = onyx::uiFont (9.5f, true, 0.05f);
+        g.setColour (on ? onyx::text : onyx::muted);
+        g.setFont (nameFont);
+        g.drawText (onyx::ellipsize (nameFont, fxEffect.toUpperCase(), nameW),
+                    juce::Rectangle<float> (nameX, body.getY() + 5.0f, nameW, 12.0f),
+                    juce::Justification::centredLeft, false);
+        g.setColour (onyx::faint.withAlpha (on ? 0.9f : 0.55f));
+        g.setFont (onyx::uiFont (8.0f, true, 0.08f));
+        g.drawText (juce::String (number).paddedLeft ('0', 2),
+                    juce::Rectangle<float> (innerX + innerW - numW, body.getY() + 6.0f, numW, 11.0f),
+                    juce::Justification::centredRight, false);
+
+        // Mode pill on the left, amount (or OFF) on the right.
+        const auto valueFont = onyx::uiFont (9.5f, true, 0.02f);
+        const auto valueText = on ? juce::String (fxAmount) + "%" : juce::String ("OFF");
+        const float valueW = std::min (innerW, onyx::textWidth (valueFont, valueText) + 2.0f);
+        const float pillMaxW = std::max (0.0f, innerW - valueW - 4.0f);
+        const auto pillFont = onyx::uiFont (7.5f, true, 0.08f);
+        const auto modeText = onyx::ellipsize (pillFont, fxMode.toUpperCase(), std::max (0.0f, pillMaxW - 10.0f));
+        const float pillW = std::min (pillMaxW, onyx::textWidth (pillFont, modeText) + 10.0f);
+        const juce::Rectangle<float> pill (innerX, body.getY() + 22.0f, pillW, 13.0f);
+
+        if (pillW > 6.0f)
+        {
+            g.setColour (juce::Colour::fromRGB (30, 34, 41).withAlpha (on ? 0.95f : 0.55f));
+            g.fillRoundedRectangle (pill, 6.5f);
+            g.setColour (on ? juce::Colour::fromRGB (62, 68, 78) : juce::Colour::fromRGB (40, 44, 51));
+            g.drawRoundedRectangle (pill.reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (on ? onyx::silver : onyx::ghost);
+            g.setFont (pillFont);
+            g.drawText (modeText, pill, juce::Justification::centred, false);
+        }
+
+        g.setColour (on ? onyx::text : onyx::muted);
+        g.setFont (valueFont);
+        g.drawText (valueText,
+                    juce::Rectangle<float> (innerX + innerW - valueW, body.getY() + 21.0f, valueW, 14.0f),
+                    juce::Justification::centredRight, false);
+
+        // Amount meter with quarter ticks and the post-effect tone marker.
+        const juce::Rectangle<float> meter (innerX, body.getBottom() - 13.0f, innerW, 4.0f);
+        g.setColour (juce::Colour::fromRGB (9, 10, 12).withAlpha (0.90f));
+        g.fillRoundedRectangle (meter, 2.0f);
+        g.setColour (juce::Colour::fromRGB (36, 40, 47));
+        g.drawRoundedRectangle (meter.reduced (0.5f), 1.5f, 1.0f);
+        g.setColour (juce::Colour::fromRGB (44, 49, 57).withAlpha (on ? 0.85f : 0.45f));
+
+        for (const float fraction : { 0.25f, 0.5f, 0.75f })
+            g.fillRect (meter.getX() + meter.getWidth() * fraction, meter.getY() + 1.0f,
+                        1.0f, meter.getHeight() - 2.0f);
+
+        if (on && fxAmount > 0)
+        {
+            const float fillW = std::max (2.0f, meter.getWidth() * (static_cast<float> (fxAmount) / 100.0f));
+            const juce::Rectangle<float> fill (meter.getX(), meter.getY(), fillW, meter.getHeight());
+            g.setColour (onyx::silver.withAlpha (0.94f));
+            g.fillRoundedRectangle (fill, 2.0f);
+            g.setColour (onyx::white.withAlpha (0.90f));
+            g.fillRoundedRectangle (fill.withWidth (std::min (fillW, 4.0f)), 2.0f);
+        }
+
+        if (fxTone < 100)
+        {
+            const float toneX = meter.getX() + meter.getWidth() * (static_cast<float> (fxTone) / 100.0f);
+            g.setColour ((on ? onyx::silver : onyx::ghost).withAlpha (0.92f));
+            g.fillRoundedRectangle (juce::jlimit (meter.getX(), meter.getRight() - 2.0f, toneX - 1.0f),
+                                    meter.getY() - 3.0f, 2.0f, 8.0f, 1.0f);
+        }
+
+        if (fade)
+            g.endTransparencyLayer();
+
+        if (hasKeyboardFocus (true) && keyboardFocusVisible)
+        {
+            g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
+            g.drawRoundedRectangle (bounds.reduced (4.0f).reduced (1.5f), 12.0f, 2.0f);
+        }
+
+        return;
+    }
 
     const float innerX = body.getX() + 11.0f;
     const float innerW = body.getWidth() - 22.0f;

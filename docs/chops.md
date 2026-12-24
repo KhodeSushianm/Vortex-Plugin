@@ -62,7 +62,7 @@ the new render.
 
 ## Session state
 
-`VortexState` XML version 4 stores:
+`VortexState` XML version 10 stores the Chops state:
 
 - `chopsMode`
 - plan signature: `chopBars`, `chopSlicesPerBar`, `chopTransposeSemitones`,
@@ -70,7 +70,12 @@ the new render.
 - a `Chops` element containing one `Chop` child per slot with `slice`, `pitch`,
   `repeat`, `reverse` and `muted`
 
-Loading an older (v1-v3) state defaults to Chops off and no saved edits; the
-first render creates default chops. On restore, saved edits are only applied
-when the plan signature matches the newly rendered loop and `validateChops`
-accepts the list; otherwise the editor falls back to default chops.
+The same XML document also stores the FX rack and mode (`<Fx>` with per-slot
+`kind`, `amount`, `variant`, `tone` and `enabled`), global FX and strip
+settings, preset favourites and user chop/FX presets; see `docs/fx.md`.
+
+Loading an older state written before Chops defaults to Chops off and no saved
+edits; the first render creates default chops. On restore, saved edits are only
+applied when the plan signature matches the newly rendered loop and
+`validateChops` accepts the list; otherwise the editor falls back to default
+chops.

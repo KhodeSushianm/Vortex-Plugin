@@ -448,6 +448,16 @@ public:
                      std::vector<float> newPeaks,
                      bool newMuted,
                      juce::String newTail = {});
+
+    /** Switches the tile to an FX card: power LED, effect name, mode pill,
+        amount meter and tone marker. */
+    void setFxSlot (int newNumber,
+                    const juce::String& effectName,
+                    const juce::String& modeName,
+                    int newAmount,
+                    int newTone,
+                    bool active,
+                    bool previewing = false);
     void setDragState (bool isDragSource, bool isDropTarget);
     void setInteractive (bool shouldBeInteractive);
     void setDimmed (bool shouldDim);
@@ -457,7 +467,7 @@ public:
 
     std::function<void (juce::Point<int>)> onContextMenu;
     std::function<void()> onClick;
-    std::function<void()> onDragStart;
+    std::function<void (juce::Point<int>)> onDragStart;
     std::function<void (juce::Point<int>)> onDragMove;
     std::function<void (juce::Point<int>)> onDragEnd;
     std::function<void (int)> onScroll;
@@ -483,6 +493,13 @@ private:
     int sourceSlice = 0;
     juce::String tailText;
     juce::String detail;
+    bool fxCard = false;
+    juce::String fxEffect;
+    juce::String fxMode;
+    int fxAmount = 50;
+    int fxTone = 100;
+    bool fxEnabled = false;
+    bool fxDragging = false;
     std::vector<float> peaks;
     bool muted = false;
     bool interactive = true;
@@ -713,6 +730,10 @@ private:
     void applyFxToggle (int which, bool on);
     void toggleFxSlotEnabled (int localSlot);
     void adjustFxSlotAmount (int localSlot, int direction);
+    void beginFxAmountDrag (int localSlot, juce::Point<int> screenPos);
+    void updateFxAmountDrag (int localSlot, juce::Point<int> screenPos);
+    void endFxAmountDrag (int localSlot, juce::Point<int> screenPos);
+    void resetFxAmountDrag();
     void applyMasterFilter (double hpHz, double lpHz);
     vortex::fx::FxMasterSettings makeFxMasterSettings() const;
 
@@ -841,6 +862,10 @@ private:
     int chopDragTarget = -1;
     juce::Image chopDragGhost;
     juce::Point<int> chopDragCursor;
+    int fxAmountDragSlot = -1;
+    int fxAmountDragStartX = 0;
+    int fxAmountDragStartAmount = 0;
+    int fxAmountDragPreview = -1;
     int chopUiRevision = 0;
     int lastChopUiRevision = -1;
     std::vector<vortex::chops::ChopEdit> chopEdits;

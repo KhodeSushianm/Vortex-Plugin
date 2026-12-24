@@ -7,10 +7,14 @@ rack you set.
 ## Use
 
 1. Press `SLICE` to render the loop.
-2. Open `FX`. Each tile shows the slot number, effect short name, effect mode
-   and amount.
-3. Click a tile to turn that slot on or off, or roll the mouse wheel over it to
-   nudge the amount in 5% steps. Right-click for the full menu:
+2. Open `FX`. The rack shows eight cards in a single row. Each card shows a
+   power LED (filled when on, outline when off), the slot number, effect name,
+   mode pill, amount readout (`OFF` when disabled) and an amount meter with
+   quarter ticks plus a Tone marker when Tone is below 100.
+3. Click a card to turn that slot on or off, drag horizontally on a card
+   (about 2 px per percent, clamped 0..100) or roll the mouse wheel over it to
+   nudge the amount in 5% steps. Dragging or wheeling a disabled slot enables
+   it when the amount changes. Right-click for the full menu:
    * `Turn On` / `Turn Off` – bypass the slot.
    * `Effect` – Low Pass, High Pass, Drive, Chorus, Delay, Reverb, Gate,
      Stutter, Halftime, Resample, Movement, Filter, Tape Stop or Freeze.
