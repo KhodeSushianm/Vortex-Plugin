@@ -711,6 +711,8 @@ private:
     void applyChopLengthMode (int mode);
     void persistFxGlobalState();
     void applyFxToggle (int which, bool on);
+    void toggleFxSlotEnabled (int localSlot);
+    void adjustFxSlotAmount (int localSlot, int direction);
     void applyMasterFilter (double hpHz, double lpHz);
     vortex::fx::FxMasterSettings makeFxMasterSettings() const;
 

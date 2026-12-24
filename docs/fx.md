@@ -1,23 +1,31 @@
 # Effect rack
 
-The `FX` tab of the mode switch opens six effect slots. The rack runs on the
+The `FX` tab of the mode switch opens eight effect slots. The rack runs on the
 finished chop render, so the loop you export is the pad you built plus the
 rack you set.
 
 ## Use
 
 1. Press `SLICE` to render the loop.
-2. Open `FX`. The six tiles show slot number and effect short name.
-3. Right-click a tile:
-   * `Turn On` / `Turn Off` — bypass the slot.
-   * `Effect` — Low Pass, High Pass, Drive, Chorus, Delay, Reverb, Gate,
-     Stutter.
-   * `Amount` — 10..100.
-   * `Presets` — Off, Lo-Fi Tape, Dub Echo, Stutter Gate, Wide Chorus,
-     Telephone. A preset replaces the whole rack.
-   * `Reset` — effect amount back to 50 and slot off.
-   * `Clear Rack` — all six slots off and back to their default effects.
-4. Press `PROCESS`. The rack runs in slot order, front to back, then the final
+2. Open `FX`. Each tile shows the slot number, effect short name, effect mode
+   and amount.
+3. Click a tile to turn that slot on or off, or roll the mouse wheel over it to
+   nudge the amount in 5% steps. Right-click for the full menu:
+   * `Turn On` / `Turn Off` – bypass the slot.
+   * `Effect` – Low Pass, High Pass, Drive, Chorus, Delay, Reverb, Gate,
+     Stutter, Halftime, Resample, Movement, Filter, Tape Stop or Freeze.
+   * `Mode` – effect-specific variants (e.g. Hall / Room / Plate / Shimmer for
+     Reverb).
+   * `Amount` – 10..100 in ten-point steps.
+   * `FX Presets` – the full built-in rack library (and user presets from the
+     PRESET browser).
+   * `Reset` – effect amount back to 50, mode to Std and slot off.
+   * `Clear Rack` – all eight slots off and back to their default effects.
+4. Use the global FX page controls: `BYPASS ALL FX`, `COLLAPSE UNUSED`,
+   `FX ONLY` (wet signal without the dry loop), `INCLUDE FX TAIL` (append two
+   seconds of silence so delays and reverbs ring out), `FX MIX` (scales every
+   enabled slot) and the master HP/LP filter knobs.
+5. Press `PROCESS`. The rack runs in slot order, front to back, then the final
    WAV is written and can be auditioned or dragged to the DAW.
 
 Choosing an effect or an amount turns the slot on. A slot that is off passes
@@ -29,18 +37,27 @@ its input through unchanged.
 |---|---|
 | Low Pass | Cutoff from 12 kHz (0) down to 500 Hz (100) |
 | High Pass | Cutoff from 60 Hz (0) up to 6 kHz (100) |
-| Drive | Pre-gain and tanh saturation, level-compensated |
-| Chorus | Depth and wet mix of a 12 ms modulated delay |
-| Delay | Wet and feedback of an eighth-note echo at the host BPM |
-| Reverb | Wet and tail level of a four-comb Schroeder reverb |
-| Gate | Closed-step gain: 1.0 at 0, silence at 100, sixteenth-note steps |
-| Stutter | Mix of a beat whose first sixteenth repeats four times |
+| Drive | Soft, Hard, Fold, Crush and Tube saturation modes |
+| Chorus | Ensemble, Doubler, Flanger and Phaser modulated-delay modes |
+| Delay | Stereo, Ping Pong, Dotted and Reverse echo modes |
+| Reverb | Hall, Room, Plate and Shimmer reverb modes |
+| Gate | Closed-step gain with 1/16, 1/8 and 1/32 modes |
+| Stutter | Rhythmic slice repeat with 1/16, 1/8, 1/32 and 1/64 modes |
+| Halftime | 2x and 4x speed-down modes |
+| Resample | Pre and Post downsampling modes |
+| Movement | Tape and Vinyl wow/flutter modes |
+| Filter | LP, BP and HP resonant filter modes |
+| Tape Stop | Pitch/level brake over the loop |
+| Freeze | Beat-length grain freeze mix |
+
+All effects are processed offline on the finished loop; every mode respects the
+slot's amount and global FX mix.
 
 ## Contract
 
 * `vortex::fx::processChain` keeps length, channel count and sample rate.
 * It never changes its input clip.
-* It fails on an empty loop, more than six slots, an amount outside 0..100,
+* It fails on an empty loop, more than eight slots, an amount outside 0..100,
   a cancel request, or a non-finite sample.
 * Disabled slots are skipped, and an empty chain returns the input unchanged.
 * The rack runs only on the chop render (`VortexChopsJob`). Variations and
@@ -76,4 +93,5 @@ The top-bar PRESET button opens the centered preset browser over the pad.
 ```
 
 `kind` is one of `lowpass`, `highpass`, `drive`, `chorus`, `delay`, `reverb`,
-`gate`, `stutter`. Older sessions load with the rack off and six default slots.
+`gate`, `stutter`, `halftime`, `resample`, `movement`, `filter`, `tapestop` or
+`freeze`. Older sessions load with the rack off and eight default slots.

@@ -1557,7 +1557,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     fxTab.setExplicitFocusOrder (12);
     fxTab.setTitle ("Effect rack mode");
     fxTab.setDescription ("Process the loop with a chain of six effect slots.");
-    fxTab.setTooltip ("Open the effect rack: right-click a slot to choose an effect and its amount.");
+    fxTab.setTooltip ("Open the effect rack: click a slot to toggle, wheel for amount, right-click for the full menu.");
     fxTab.onClick = [this] { setFxMode (true); };
     surface->addAndMakeVisible (fxTab);
 
@@ -1824,12 +1824,19 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
         }
         else
         {
+            tile->onClick = [this, slot] { toggleFxSlotEnabled (slot); };
             tile->onDragStart = [this, slot] { beginChopDrag (slot); };
             tile->onDragMove = [this, slot] (juce::Point<int> screenPos) { updateChopDrag (slot, screenPos); };
             tile->onDragEnd = [this, slot] (juce::Point<int> screenPos) { endChopDrag (slot, screenPos); };
         }
 
-        tile->onScroll = [this] (int direction) { turnChopPage (direction); };
+        tile->onScroll = [this, slot] (int direction)
+        {
+            if (fxMode)
+                adjustFxSlotAmount (slot, direction);
+            else
+                turnChopPage (direction);
+        };
         tile->setVisible (false);
         surface->addAndMakeVisible (*tile);
         chopTiles.push_back (std::move (tile));
@@ -3098,6 +3105,34 @@ void VortexAudioProcessorEditor::applyStateToUi()
     undoButton.setEnabled (! busy && ! chopUndoStack.empty());
     redoButton.setEnabled (! busy && ! chopRedoStack.empty());
     presetButton.setEnabled (! busy);
+
+    {
+        // RevChop shows the loaded preset name in the top bar; fall back to
+        // the button's purpose when the rack is custom or a chop preset is active.
+        const auto presetFont = onyx::uiFont (11.0f, true, 0.08f);
+        juce::String presetText = "Presets";
+
+        if (fxMode)
+        {
+            const auto presets = vortex::fx::fxPresets();
+
+            if (session.fxPresetIndex >= 0 && session.fxPresetIndex < static_cast<int> (presets.size()))
+                presetText = onyx::ellipsize (presetFont,
+                                              juce::String (presets[static_cast<size_t> (session.fxPresetIndex)].name.c_str())
+                                                  .toUpperCase(),
+                                              102.0f);
+            else
+                presetText = "FX Custom";
+        }
+        else if (chopsMode)
+        {
+            presetText = "Chop Presets";
+        }
+
+        if (presetButton.getButtonText() != presetText)
+            presetButton.setButtonText (presetText);
+    }
+
     exportTile.setEnabled (ready);
     const bool recording = processorRef.isRecordingArmed() || recordingStopPending;
     loadButton.setButtonText (busy ? "Cancel" : (recording ? "Stop rec" : "Load sample"));
@@ -5378,6 +5413,12 @@ void VortexAudioProcessorEditor::updateChopTiles()
                                                 + onyx::midDot() + " Off";
             tile.setContent (slotIndex + 1, vortex::chops::kEmptySlice, effectDetail,
                              {}, ! slot.enabled, juce::String (vortex::fx::fxShortName (slot.kind)));
+            tile.setTooltip ("FX " + juce::String (slotIndex + 1) + " " + onyx::midDot() + " "
+                             + juce::String (vortex::fx::fxName (slot.kind)) + " " + onyx::midDot() + " "
+                             + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant)) + " "
+                             + onyx::midDot() + " " + juce::String (slot.amount) + "%"
+                             + (slot.enabled ? " " + onyx::midDot() + " On" : " " + onyx::midDot() + " Off")
+                             + ". Click to toggle, wheel to change amount, right-click for all controls.");
             continue;
         }
 
@@ -5464,7 +5505,9 @@ void VortexAudioProcessorEditor::paintChopsPager (juce::Graphics& g) const
         label << "Effect rack " << onyx::midDot() << " " << juce::String (enabledCount)
               << " of " << juce::String (vortex::fx::kMaxSlots) << " on";
         label << " " << onyx::midDot() << " "
-              << (rendered.ok && rendered.plan.valid ? "RIGHT-CLICK A SLOT" : "SLICE THE LOOP FIRST");
+              << (rendered.ok && rendered.plan.valid
+                      ? "CLICK: ON/OFF " + onyx::midDot() + " WHEEL: AMOUNT " + onyx::midDot() + " RIGHT-CLICK: MENU"
+                      : "SLICE THE LOOP FIRST");
     }
     else if (pages > 1)
         label << "Page " << juce::String (chopsPage + 1) << " / " << juce::String (pages)
@@ -5497,12 +5540,22 @@ void VortexAudioProcessorEditor::paintChopRows (juce::Graphics& g) const
 
     g.setColour (onyx::faint.withMultipliedAlpha (textAlpha));
     g.setFont (font);
+
+    if (fxMode)
+    {
+        g.drawText ("EFFECT CHAIN",
+                    juce::Rectangle<float> (240.0f, 404.0f, 140.0f, 24.0f),
+                    juce::Justification::centredLeft, false);
+        g.drawText ("EFFECTS RUN FRONT TO BACK " + onyx::midDot() + " DISABLED SLOTS PASS THE DRY LOOP",
+                    juce::Rectangle<float> (static_cast<float> (m::padX), 493.0f,
+                                            static_cast<float> (m::padW), 14.0f),
+                    juce::Justification::centred, false);
+        return;
+    }
+
     g.drawText ("FORWARD",
                 juce::Rectangle<float> (240.0f, 404.0f, 140.0f, 24.0f),
                 juce::Justification::centredLeft, false);
-
-    if (fxMode)
-        return;
 
     g.setColour (onyx::faint.withMultipliedAlpha (textAlpha));
     g.setFont (font);
@@ -6488,6 +6541,45 @@ void VortexAudioProcessorEditor::applyFxToggle (int which, bool on)
     }
 
     updateControls();
+}
+
+void VortexAudioProcessorEditor::toggleFxSlotEnabled (int localSlot)
+{
+    if (job != nullptr || chopsRendering || ! fxMode || viewState() != ViewState::Ready)
+        return;
+
+    if (localSlot < 0 || localSlot >= static_cast<int> (fxSlots.size()))
+        return;
+
+    auto slot = fxSlots[static_cast<size_t> (localSlot)];
+    slot.enabled = ! slot.enabled;
+    commitFxSlot (localSlot, slot,
+                  "FX " + juce::String (localSlot + 1).paddedLeft ('0', 2)
+                      + (slot.enabled ? juce::String (" on ") + onyx::midDot() + " "
+                                      : juce::String (" off ") + onyx::midDot() + " ")
+                      + vortex::fx::fxName (slot.kind) + ".");
+}
+
+void VortexAudioProcessorEditor::adjustFxSlotAmount (int localSlot, int direction)
+{
+    if (job != nullptr || chopsRendering || ! fxMode || viewState() != ViewState::Ready || direction == 0)
+        return;
+
+    if (localSlot < 0 || localSlot >= static_cast<int> (fxSlots.size()))
+        return;
+
+    auto slot = fxSlots[static_cast<size_t> (localSlot)];
+    const int newAmount = juce::jlimit (vortex::fx::kMinAmount, vortex::fx::kMaxAmount,
+                                        slot.amount + (direction > 0 ? -5 : 5));
+
+    if (newAmount == slot.amount && slot.enabled)
+        return;
+
+    slot.amount = newAmount;
+    slot.enabled = true;
+    commitFxSlot (localSlot, slot,
+                  "FX " + juce::String (localSlot + 1).paddedLeft ('0', 2) + " "
+                      + vortex::fx::fxName (slot.kind) + " amount " + juce::String (slot.amount) + "%.");
 }
 
 void VortexAudioProcessorEditor::applyMasterFilter (double hpHz, double lpHz)
