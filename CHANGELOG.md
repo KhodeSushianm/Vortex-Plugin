@@ -4,6 +4,31 @@ All notable changes to Vortex are documented here. Versions follow the plugin
 version in `CMakeLists.txt`; phases describe the build order rather than a
 separate release line.
 
+## [Unreleased]
+
+### Added
+
+- Centered preset browser from the top-bar `PRESET` button: `CHOP PRESETS` and
+  `FX PRESETS` scopes, `MORE` / `FAVOURITES` / `OVERWRITE` tabs, favourite
+  hearts, user preset add/overwrite/delete and built-in FX rack presets.
+- Per-slot post-effect `Tone` (0..100, 100 = open) on every FX slot, with menu
+  options, reset, card marker and session persistence.
+- FX cards: power LED, effect name, mode pill, amount readout, quarter-ticked
+  amount meter and Tone marker. Click toggles, horizontal drag or wheel changes
+  amount, right-click opens all controls.
+- Expanded FX rack to eight slots and fourteen effects (Halftime, Resample,
+  Movement, Filter, Tape Stop, Freeze), with 200+ built-in presets.
+- User chop/FX presets and favourites stored in session XML alongside the FX
+  rack (XML v9 -> v10).
+- CoreTests coverage for every effect/mode, preset invariants, default rack,
+  disabled-slot passthrough and amount/Tone/variant validation.
+
+### Changed
+
+- Docs aligned with the current pad/FX workflow: `README.md`, `docs/chops.md`,
+  `docs/fx.md`, `docs/PROJECT_STATUS_AND_NEXT_STEPS.md` and
+  `docs/PROJECT_STATUS_AND_AI_HANDOFF.md`.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

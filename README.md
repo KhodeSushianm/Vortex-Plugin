@@ -16,7 +16,12 @@ slot, leave slots empty, reverse, pitch-shift, repeat, mute or reset them, then
 render and export one final loop.
 **Arrange mode** (Phase 5) adds four feature-aware structural arrangements built
 from the same rendered slices: Faithful Flow, Energy Arc, Broken Groove and
-Breakdown Return.
+Breakdown Return; its engine stays available for legacy sessions while the
+current pad opens in `CHOPS` and `FX` modes.
+**FX rack mode** runs the final loop through eight effect slots with fourteen
+effects, per-slot amount, mode and post-effect `Tone`, master HP/LP filters and
+global bypass, collapse, wet-only, tail and mix controls. The preset browser
+stores favourites and user chop/FX presets in session XML v10.
 
 > **Scope:** melodic and instrumental material only (synths, keys, strings, pads,
 > vocals, etc.). Drum/percussion samples are intentionally not supported.
@@ -34,6 +39,9 @@ Breakdown Return.
 | 5 | Intelligent arrangement: four feature-aware arrangements + Arrange mode | ✅ done (v1.2.0) |
 | 6-7 | Chops mode, memory/CPU/UX improvements, test hardening | ✅ done (v1.1.0) |
 
+Current build: **v1.5.0** in `CMakeLists.txt`, with the RevChop-style eight-slot
+chop pad, eight-slot/fourteen-effect FX rack, preset browser and session XML v10.
+
 ## What v1.1.0 does
 
 The v1.1.0 milestone completes the improvement chain on top of the 1.0.0
@@ -45,7 +53,8 @@ release:
   drag-hover cleanup, stable pause selection and tooltip polish.
 * **Chops mode** — editable per-slice tiles with drag-to-place and a right-click
   Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset menu, a `RENDER CHOPS` hero, final-loop-only
-  24-bit ACID export and session-state persistence (XML v4).
+  24-bit ACID export and session-state persistence (introduced in XML v4; the
+  current session schema is XML v10).
 * **Test hardening and release** — expanded edge-path coverage, golden render
   hash, cancellation checks at every stage boundary, benchmark evidence and a
   tag-driven `v1.1.0` Windows VST3 package with SHA-256 checksum.
@@ -53,7 +62,7 @@ release:
 ## What Phase 4 does
 
 Phase 4 completes the **v1.0.0** Windows release without changing the engine
-contract, preview protocol, state XML v3 or Onyx layout:
+contract, preview protocol, state XML format (v3 at that release) or Onyx layout:
 
 * **Versioned release** — `CMakeLists.txt` declares version 1.0.0; the editor
   footer reads `V1.0.0 · ONYX` from the same `VORTEX_VERSION` definition the
@@ -87,15 +96,18 @@ itself after `SLICE`.
 After a loop is rendered, the pad opens with one tile per slice:
 
 * **Numbered chop tiles** — every slice of the rendered loop gets a numbered tile
-  with its own mini-waveform, paged six at a time with `PREV`/`NEXT` (mouse wheel
-  over a tile also turns pages).
-* **Place and edit** — left-click and drag a tile onto another slot to place
-  that chop there; the source slot keeps its chop, so one slice can fill many
-  slots. Right-click opens `Reverse`, `Pitch` (-12..+12 semitones), `Repeat`
-  (x2/x3/x4), `Mute`, `Duplicate To Next Slot`, `Clear Slot` and `Reset`.
-  A cleared slot renders silence, so the loop can contain rests. Pitch edits
-  preserve each slot's length using Rubber Band and are cached per
-  slice/pitch pair.
+  with its own mini-waveform. The pad shows two rows of eight: the `FORWARD` row
+  plays each slot as edited, and the `REVERSED` row previews the same slot
+  reversed. Eight chops show per page with `PREV`/`NEXT` in the pad header;
+  rolling the mouse wheel over a tile also turns pages.
+* **Reverse, place and edit** — clicking a tile in the `REVERSED` row flips that
+  slot between forward and reversed. Left-click and drag a tile from the upper
+  row onto another slot to place that chop there; the source slot keeps its
+  chop, so one slice can fill many slots. Right-click opens `Reverse`, `Pitch`
+  (-12..+12 semitones), `Repeat` (x2/x3/x4), `Mute`, `Duplicate To Next Slot`,
+  `Clear Slot`, `Shuffle Pad` and `Reset`. A cleared slot renders silence, so
+  the loop can contain rests. Pitch edits preserve each slot's length using
+  Rubber Band and are cached per slice/pitch pair.
 * **Random pad** — the `RANDOM` button in the right column (or `Shuffle Pad`
   in a slot's right-click menu) builds a new seeded pad: random slices, rests,
   reverses, pitch shifts and repeats. `UNDO` restores the previous pad.
@@ -107,8 +119,9 @@ After a loop is rendered, the pad opens with one tile per slice:
   per-chop WAV files are written.
 * **Invalidation and persistence** — changing bars, grid, transpose, source
   tempo or host tempo resets the chop edits and stale final output. Chops mode,
-  edits and the plan signature are stored in session state XML v4; older
-  sessions load with Chops off and default chops.
+  edits, the plan signature, the FX rack, preset favourites and user presets are
+  stored in session state XML v10; older sessions load with Chops off and
+  default chops.
 
 See `docs/chops.md` for the edit model, render pipeline and state details.
 
@@ -127,26 +140,42 @@ slice and chop it right away.
 
 ## What the effect rack does
 
-After a loop is rendered, the mode switch also offers `FX`: six effect slots
+After a loop is rendered, the mode switch also offers `FX`: eight effect slots
 that run on the final chop render.
 
-* **Six slots, eight effects** — Low Pass, High Pass, Drive, Chorus, Delay,
-  Reverb, Gate and Stutter. Right-click a slot to choose the effect, set an
-  amount (10..100), turn the slot on or off, reset it, load a preset, or clear
-  the whole rack.
-* **Presets** — `Off`, `Lo-Fi Tape`, `Dub Echo`, `Stutter Gate`, `Wide Chorus`
-  and `Telephone` set a whole rack at once. The current rack is saved with the
-  project.
+* **Eight slots, fourteen effects** — Low Pass, High Pass, Drive, Chorus, Delay,
+  Reverb, Gate, Stutter, Halftime, Resample, Movement, Filter, Tape Stop and
+  Freeze. Each tile is an FX card with a power LED, effect name, mode pill,
+  amount readout and amount meter with a post-effect Tone marker.
+* **Tile controls** — click a card to turn that slot on or off; drag horizontally
+  on a card or roll the mouse wheel over it to change the amount (wheel steps
+  of 5, drag about 2 px per percent; dragging a disabled slot enables it).
+  Right-click opens the full menu: `Turn On`/`Turn Off`, `Effect`, `Mode`,
+  `Amount` (0..100), `Tone` (0..100, 100 fully open), `FX Presets`, `Reset` and
+  `Clear Rack`.
+* **Presets and favourites** — `Off`, `Lo-Fi Tape`, `Dub Echo`, `Stutter Gate`,
+  `Wide Chorus`, `Telephone` and 200+ built-in racks across all effects. The
+  top-bar `PRESET` button opens the preset browser with `CHOP PRESETS` and
+  `FX PRESETS` scopes, `MORE`/`FAVOURITES`/`OVERWRITE` tabs, hearts for
+  favourites, and `ADD`/`OVERWRITE`/`DELETE` for user presets. The current rack
+  and preset state are saved with the project.
 * **Chain order** — slots run front to back. An off slot passes its input
   through, and an empty rack returns the loop unchanged.
+* **Master FX page controls** — `BYPASS ALL FX`, `COLLAPSE UNUSED`, `FX ONLY`
+  (wet signal without the dry loop), `INCLUDE FX TAIL` (two-second silent tail
+  for delay/reverb ring-out), `FX MIX` (scales every enabled slot) and master
+  HP/LP filter knobs.
 * **Process and export** — the hero button becomes `PROCESS`. It renders the
   pad through the rack, writes one 24-bit WAV with an `FX` suffix when a slot
   is on, and shows the final tile for audition and drag to the DAW.
 * **Tempo-aware effects** — Delay, Gate and Stutter follow the host BPM.
-* **Persistence** — the rack and its mode live in session state XML v5; older
-  sessions load with the rack off.
+* **Persistence** — the rack, its mode, global FX controls, preset favourites
+  and user presets live in session state XML v10 (`kind`, `amount`, `variant`,
+  `tone` and `enabled` per slot); older sessions load with the rack off and
+  eight default slots, Tone at 100.
 
-See `docs/fx.md` for the effect ranges, contract and state details.
+See `docs/fx.md` for the effect ranges, card interactions, contract and state
+details.
 
 ## What Phase 3b does
 
@@ -157,7 +186,8 @@ export, state and preview behaviour intact:
 * **Onyx layout** — top bar with live Tempo/Key HUD and status LED; recessed
   waveform display with file meta and a display-state line; the `Main loop`
   drag row; a 3 × 2 grid of six variation tiles (always all six styles — the
-  style picker is gone); and a right column with the 208 px **SLICE** hero
+  style picker is gone; the later pad replaces this grid with the Chops/FX
+  rows); and a right column with the 208 px **SLICE** hero
   (progress ring, `S L I C E` while rendering, pulsing `RE-SLICE` when stale),
   `BARS` / `GRID` / `TRANSPOSE` knobs and the seed strip.
 * **Explicit view states** — Empty, Analysed, Rendering, Stale and Ready drive
@@ -364,24 +394,27 @@ g++ -std=c++23 -O2 -I Source Tests/CoreTests.cpp \
 3. Check the detected tempo/key; drag the **Bars** and **Grid** knobs vertically
    (or scroll the wheel) to change them.
 4. Optionally drag **Transpose** (-12..+12 semitones) and shuffle the **Seed**.
-5. Press **SLICE** — the loop is rendered at the host tempo and all six seeded
-   variations are built and exported. Changing bars, grid, transpose, seed or
-   the host tempo marks the result stale until **RE-SLICE** is pressed.
+5. Press **SLICE** — the loop is rendered at the host tempo and the pad opens
+   with the chop grid. Changing bars, grid, transpose, seed or the host tempo
+   marks the result stale until **RE-SLICE** is pressed.
 6. Audition the raw sample with the `INPUT` pill in the waveform (or by clicking
    the waveform). Audition the output by clicking a rendered tile, the main row,
    or the round play/pause button. While FL Studio is playing the preview locks
    to the Playlist bar lines; with the transport stopped it free-runs. Click
    again to stop.
-7. Drag the main row or any variation tile onto the Playlist or Channel Rack.
+7. Drag the main row or a final-output tile onto the Playlist or Channel Rack.
    The WAV carries ACID tempo and transposed root-note metadata, so FL Studio
    imports it in time and in key.
-8. The pad opens after the render. Drag a tile onto the slot where it should
-   play, right-click for Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset or
-   `Shuffle Pad`, then press `PROCESS`. Audition or drag the final-output tile;
-   only that final loop WAV is written. Changing bars, grid, transpose or tempo
-   resets the edits.
-9. Right-click a slot in `FX` mode to set a rack or a preset, then press
-   `PROCESS` again to hear the loop through it.
+8. In `CHOPS`, drag an upper-row tile onto the slot where it should play, click
+   a `REVERSED` row tile to flip a slot, or right-click for
+   Reverse/Pitch/Repeat/Mute/Duplicate/Clear/Reset or `Shuffle Pad`; then press
+   `RENDER CHOPS`. Audition or drag the final-output tile; only that final loop
+   WAV is written. Changing bars, grid, transpose or tempo resets the edits.
+9. In `FX`, click a card to turn a slot on or off, drag or roll the wheel on a
+   card to change its amount, and right-click for all controls (effect, mode,
+   amount, Tone, presets, reset). Use the master FX controls as needed, then
+   press `PROCESS` to audition and drag the processed final loop. Open `PRESET`
+   to load built-in chop/FX presets, mark favourites or save user presets.
 10. To use audio from the DAW instead of a file, open the load menu and pick
     `Record from DAW input (sidechain)`.
 
@@ -396,8 +429,10 @@ Renders land in `Documents/Vortex/Renders/`.
   picker covers ±12 semitones (the engine accepts ±24).
 * Changing transpose, seed, grid or bars invalidates the current export; press
   SLICE again to rebuild (there is no live re-render).
-* The editor always renders all six arrangement styles; the legacy
-  `variationStyle` state value is kept for compatibility but ignored.
+* The engine still renders all six arrangement styles for legacy sessions; the
+  current pad UI hides the variation/arrangement tabs and focuses on `CHOPS` and
+  `FX`. The legacy `variationStyle` state value is kept for compatibility but
+  ignored.
 * Tempo detection is octave-ambiguous on material whose pulse is genuinely
   ambiguous (e.g. 8th-note-only patterns); the analyser reports its confidence
   and the half/double alternative so a manual override can follow.

@@ -1,9 +1,10 @@
 # Vortex Plugin — Project Status & Next Steps
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
 **Repository:** `Suushian/Vortex-Plugin`
-**Branch:** `main` only
-**Last code commit before this update:** `946e248`
+**Branch:** `main`
+**Last verified merged commit at review:** `c020c50` (PR #40)
+**Current release line:** `1.5.0` (`CMakeLists.txt`)
 
 > This document is the operational handoff for a future AI contributor. Treat
 > GitHub state and CI evidence as authoritative; do not infer a green build from
@@ -11,12 +12,17 @@
 
 ## Executive status
 
-- **Milestone count:** 8 (Phases 0–7; Phase 3b is a sub-phase of Phase 3).
+- **Milestone count:** 8 (Phases 0-7; Phase 3b is a sub-phase of Phase 3).
 - **Verified milestones:** 8 of 8 (**100%**).
-- **Outstanding work:** none from the numbered phase plan.
+- **Outstanding planned work:** none from the numbered phase plan.
 - **Phase 5 gate:** satisfied. Windows CI run 111 (run ID `51117786339`) built,
   tested and packaged commit `8f4826f` successfully. That commit contains the
   corrected arrangement cancellation test.
+- **Post-plan maintenance:** the RevChop parity work merged PRs #38 (preset
+  browser, favourites, user presets, XML v9), #39 (FX tile controls and header
+  polish), and #40 (per-slot Tone, XML v10). The FX card visuals/drag control
+  and docs/QA pass is the current maintenance increment; its Windows CI run is
+  the merge gate.
 
 The earlier version of this document reported Phase 5 as pending because no run
 existed for the fix commit. That gap is now closed: the Phase 5 branch was
@@ -33,13 +39,44 @@ merged into `main` as a fast-forward, and CI ran on the resulting `main` HEAD.
 | 3b — Onyx redesign | Complete | 980 × 680 Onyx UI, explicit view states, controls, tiles, audition. |
 | 4 — v1.0.0 release | Complete | Performance work, versioning, packaging, checksum, tag-driven release. |
 | 5 — Intelligent Arrangement | **Complete (verified)** | Four feature-aware arrangements, audio rendering, Arrange mode, cancellation, tests. Evidence below. |
-| 6 — Chops mode | Complete | Chop edit model and renderer, UI interactions, final-loop export, state XML v4, regression coverage. |
-| 7 — Test hardening / v1.1.0 | Complete | Edge-path tests, golden render hash, cancellation boundaries, benchmark, packaging. |
+| 6 - Chops mode | Complete | Chop edit model and renderer, RevChop-style two-row eight-slot pad, final-loop export, per-slot Tone/FX integration, state XML v10, regression coverage. |
+| 7 - Test hardening / v1.1.0 | Complete | Edge-path tests, golden render hash, cancellation boundaries, benchmark, packaging. |
 
-Maintenance after Phase 7: PRs #30–35 (Chops swap animation, layout/focus
-refinements, larger Onyx window, lighter animations and idle CPU work) shipped as
-v1.1.1. The 1.1.2 interface pass followed (resizable Onyx surface, shared layout
-metrics, readable secondary text, chop undo).
+Maintenance after Phase 7: PRs #30-35 (Chops swap animation, layout/focus
+refinements, larger Onyx window, lighter animations and idle CPU work) shipped
+as v1.1.1. The 1.1.2 interface pass followed (resizable Onyx surface, shared
+layout metrics, readable secondary text, chop undo). The 1.3-1.5 RevChop parity
+line then added the Chop/FX pad layout, preset browser, user presets and
+favourites, expanded FX rack and session XML v10.
+
+### Recent maintenance (2026-12-23 to 2026-12-24)
+
+| PR | Merge commit | Delivered |
+|---|---|---|
+| #38 | `22fc6ae` | Preset browser overlay, favourites, user chop/FX presets, XML v9. |
+| #39 | `8190aed` | FX tile click/wheel controls, preset name in the top bar, refreshed `docs/fx.md`. |
+| #40 | `c020c50` | Per-slot post-effect Tone (0..100), Tone submenu/reset, XML v10, CoreTests coverage. |
+| current | pending | FX card visuals (power LED, effect name, mode pill, amount meter, Tone marker), drag-to-adjust amount, docs alignment and QA tests. |
+
+### FX card and QA pass (current increment)
+
+- `VortexChopTile` gained an `FxSlot` card mode: power indicator, effect name,
+  mode pill, amount/`OFF` readout, amount meter with quarter ticks and a Tone
+  marker; disabled slots render dimmed while preserving the Onyx palette.
+- FX interactions: click toggles on/off; horizontal drag changes amount
+  (2 px per percent, clamped 0..100) with a preview ring and live tile update;
+  wheel changes amount in 5% steps; right-click opens the full menu.
+- `updateChopTiles` now feeds structured FX slot data and cancels interrupted
+  drags on mode change or busy state. Existing chop drag/swap behaviour is
+  unchanged.
+- `Tests/CoreTests.cpp` now covers every effect and mode variant (key round
+  trip, names, validation, length/channels/sample-rate preservation, finite
+  output, untouched input), preset uniqueness/Off ordering, default rack
+  invariants, disabled-slot passthrough and amount/Tone/variant validation.
+- Docs aligned to current behaviour: `README.md`, `docs/chops.md`,
+  `docs/fx.md`, this status file and `docs/PROJECT_STATUS_AND_AI_HANDOFF.md`.
+- QA limitation: UI changes are verified by code inspection and CI build/tests;
+  no interactive Windows host GUI session has been recorded for the FX cards.
 
 ## Phase 5 — verification evidence
 
@@ -111,7 +148,8 @@ All three remote branches were deleted afterwards on explicit user request. Only
 
 ## Suggested follow-ups (not started, not approved)
 
-- Verify the Arrange tiles visually in a host; no GUI session has been recorded.
+- Verify the FX cards, chop pad and preset browser visually in a Windows host;
+  no interactive GUI session has been recorded.
 - Meter detection beyond the 4/4 assumption.
 - Optional CI matrix for a second compiler or platform.
 
@@ -129,4 +167,6 @@ All three remote branches were deleted afterwards on explicit user request. Only
 
 All eight numbered milestones are complete and CI-verified. Phase 5 was the last
 open gate and it is now closed by run 111. The repository holds a single `main`
-branch at version 1.2.0.
+branch at version 1.5.0 with the RevChop-style chop/FX pad, FX cards, preset
+browser and session XML v10; the FX card/docs/QA increment is verified by the
+Windows CI build/test gate and the docs now match the shipped behaviour.

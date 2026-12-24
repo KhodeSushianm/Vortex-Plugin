@@ -1,9 +1,9 @@
 # Vortex Project Phase Status & AI Handoff
 
-Last reviewed: 2026-12-22
+Last reviewed: 2026-12-24
 Repository: `Suushian/Vortex-Plugin`
-Branch: `main` (only branch; the phase branches were merged and deleted)
-Last code commit before this update: `946e248`
+Branch: `main` (feature branches are merged and deleted)
+Last verified merged code commit: `c020c50` (PR #40)
 
 ## Executive status
 
@@ -15,6 +15,11 @@ Last code commit before this update: `946e248`
 - Previous versions of this file reported Phase 5 as `BLOCKED / NOT VERIFIED`.
   That statement was correct at the time and is now superseded by the run above.
 - No later phase is started or pending.
+- **RevChop parity maintenance** is current through PR #40 on `main`: PR #38
+  added the preset browser/favourites/user presets and XML v9; PR #39 added FX
+  tile controls and header polish; PR #40 added per-slot Tone and XML v10. The
+  follow-up FX card visuals/drag amount + docs/QA pass is tracked in
+  `docs/PROJECT_STATUS_AND_NEXT_STEPS.md`; current version is `1.5.0`.
 
 ## Phase record
 
@@ -83,9 +88,10 @@ while the engine reports `EngineStage::Planning`. Commit `8f4826f` corrected the
 test. Do not rerun #107 as proof; it tests the older SHA.
 
 ### Phase 6 — Chops mode
-**Complete; PRs #26–#28 merged.** Editable chop tiles, drag-to-swap, right-click
+**Complete; PRs #26–#28 merged.** Editable chop tiles, RevChop-style forward and
+reversed rows of eight, drag-to-place (the source slot keeps its chop), right-click
 Reverse/Pitch/Repeat/Mute/Reset, final-loop-only 24-bit ACID export, XML v4
-persistence, regression tests, plus undo/redo in v1.1.2.
+persistence at the time (now XML v10), regression tests, plus undo/redo in v1.1.2.
 
 ### Phase 7 — Test hardening and v1.1.0
 **Complete; PR #29 merged.** Edge-path coverage, golden render hash, cancellation
