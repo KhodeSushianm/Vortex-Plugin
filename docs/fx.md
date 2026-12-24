@@ -16,7 +16,9 @@ rack you set.
      Stutter, Halftime, Resample, Movement, Filter, Tape Stop or Freeze.
    * `Mode` – effect-specific variants (e.g. Hall / Room / Plate / Shimmer for
      Reverb).
-   * `Amount` – 10..100 in ten-point steps.
+   * `Amount` – 0..100 in ten-point steps (the slot's depth/mix).
+   * `Tone` – 0..100 post-effect low-pass; 100 is fully open, while lower
+     values darken the effect output from 18 kHz down to 400 Hz.
    * `FX Presets` – the full built-in rack library (and user presets from the
      PRESET browser).
    * `Reset` – effect amount back to 50, mode to Std and slot off.
@@ -51,7 +53,9 @@ its input through unchanged.
 | Freeze | Beat-length grain freeze mix |
 
 All effects are processed offline on the finished loop; every mode respects the
-slot's amount and global FX mix.
+slot's amount and global FX mix. The per-slot Tone control runs after the effect
+and is a no-op at its default 100, so existing sessions and presets keep their
+exact output.
 
 ## Contract
 
@@ -78,19 +82,21 @@ The top-bar PRESET button opens the centered preset browser over the pad.
 - Type a name and press ADD to save the current chop pad or effect rack as a
   user preset. In the OVERWRITE tab, OVERWRITE replaces the selected saved
   preset with the current state and DELETE removes it.
-- User presets and favourites are stored in session XML version 9.
+- User presets and favourites are stored in session XML version 10.
 ## State
 
-`PluginProcessor` stores the rack in session XML version 9:
+`PluginProcessor` stores the rack in session XML version 10:
 
 ```xml
 <Favourites>...</Favourites>
 <UserFxPresets>...</UserFxPresets>
 <UserChopPresets>...</UserChopPresets>
 <Fx mode="1">
-  <Slot kind="lowpass" amount="45" enabled="1"/>
+  <Slot kind="lowpass" amount="45" variant="0" tone="80" enabled="1"/>
 </Fx>
 ```
+
+`tone` is 0..100 (100 is open) and defaults to 100 when loading older sessions.
 
 `kind` is one of `lowpass`, `highpass`, `drive`, `chorus`, `delay`, `reverb`,
 `gate`, `stutter`, `halftime`, `resample`, `movement`, `filter`, `tapestop` or

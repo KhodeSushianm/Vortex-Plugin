@@ -1074,6 +1074,9 @@ bool validateChain (const FxChain& chain, std::string* error)
 
         if (slot.variant < 0 || slot.variant >= fxVariantCount (slot.kind))
             return fail ("effect variant is out of range");
+
+        if (slot.tone < kMinTone || slot.tone > kMaxTone)
+            return fail ("effect tone must be between 0 and 100");
     }
 
     return true;
@@ -1187,6 +1190,16 @@ bool processChain (const AudioClip& input,
             case FxKind::Freeze:
                 applyFreeze (result, amount, bpm);
                 break;
+        }
+
+        // Per-slot Tone: a post-effect low-pass that is fully open at 100, so
+        // default/new slots keep bit-identical processing.
+        if (slot.tone < kMaxTone)
+        {
+            const double t = static_cast<double> (slot.tone - kMinTone)
+                             / static_cast<double> (kMaxTone - kMinTone);
+            const double cutoff = 400.0 * std::pow (18000.0 / 400.0, t);
+            applyFilter (result, cutoff, false);
         }
     }
 

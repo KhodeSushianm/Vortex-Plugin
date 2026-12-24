@@ -5409,6 +5409,10 @@ void VortexAudioProcessorEditor::updateChopTiles()
                                                 + onyx::midDot() + " "
                                                 + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant))
                                                 + " " + onyx::midDot() + " " + juce::String (slot.amount) + "%"
+                                                + (slot.tone < vortex::fx::kMaxTone
+                                                       ? juce::String (" ") + onyx::midDot() + " T"
+                                                             + juce::String (slot.tone)
+                                                       : juce::String())
                                           : juce::String (vortex::fx::fxName (slot.kind)) + " "
                                                 + onyx::midDot() + " Off";
             tile.setContent (slotIndex + 1, vortex::chops::kEmptySlice, effectDetail,
@@ -5416,7 +5420,8 @@ void VortexAudioProcessorEditor::updateChopTiles()
             tile.setTooltip ("FX " + juce::String (slotIndex + 1) + " " + onyx::midDot() + " "
                              + juce::String (vortex::fx::fxName (slot.kind)) + " " + onyx::midDot() + " "
                              + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant)) + " "
-                             + onyx::midDot() + " " + juce::String (slot.amount) + "%"
+                             + onyx::midDot() + " " + juce::String (slot.amount) + "% " + onyx::midDot()
+                             + " Tone " + juce::String (slot.tone) + "%"
                              + (slot.enabled ? " " + onyx::midDot() + " On" : " " + onyx::midDot() + " Off")
                              + ". Click to toggle, wheel to change amount, right-click for all controls.");
             continue;
@@ -6645,6 +6650,13 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
     for (int amount = 10; amount <= vortex::fx::kMaxAmount; amount += 10)
         amountMenu.addItem (1000 + amount, juce::String (amount), true, slot.amount == amount);
 
+    juce::PopupMenu toneMenu;
+
+    for (int tone = 0; tone <= vortex::fx::kMaxTone; tone += 10)
+        toneMenu.addItem (7000 + tone,
+                          tone == vortex::fx::kMaxTone ? juce::String ("100 (open)") : juce::String (tone),
+                          true, slot.tone == tone);
+
     const auto presets = vortex::fx::fxPresets();
     juce::PopupMenu presetMenu;
 
@@ -6656,6 +6668,7 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
     menu.addSubMenu ("Effect  (" + juce::String (vortex::fx::fxName (slot.kind)) + ")", kindMenu);
     menu.addSubMenu ("Mode  (" + juce::String (vortex::fx::fxVariantName (slot.kind, slot.variant)) + ")", variantMenu, vortex::fx::fxVariantCount (slot.kind) > 1);
     menu.addSubMenu ("Amount  (" + juce::String (slot.amount) + ")", amountMenu);
+    menu.addSubMenu ("Tone  (" + juce::String (slot.tone) + ")", toneMenu);
     menu.addSubMenu ("FX Presets", presetMenu);
     menu.addItem (2, "Reset");
     menu.addSeparator();
@@ -6707,6 +6720,7 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
                                 updated.enabled = false;
                                 updated.amount = 50;
                                 updated.variant = 0;
+                                updated.tone = vortex::fx::kMaxTone;
                                 action = "reset";
                             }
                             else if (result >= 2000 && result < 3000)
@@ -6733,6 +6747,13 @@ void VortexAudioProcessorEditor::showFxMenu (int localSlot, juce::Point<int> scr
                                 updated.amount = result - 1000;
                                 updated.enabled = true;
                                 action = "amount " + juce::String (updated.amount);
+                            }
+                            else if (result >= 7000 && result < 8000)
+                            {
+                                updated.tone = juce::jlimit (vortex::fx::kMinTone, vortex::fx::kMaxTone,
+                                                             result - 7000);
+                                updated.enabled = true;
+                                action = "tone " + juce::String (updated.tone);
                             }
                             else
                             {
