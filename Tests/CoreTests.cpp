@@ -3285,10 +3285,10 @@ void testFx()
     {
         vortex::fx::FxChain chain;
 
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < vortex::fx::kMaxSlots + 1; ++i)
             chain.slots.push_back (slotFor (vortex::fx::FxKind::Drive, 50));
 
-        check (! vortex::fx::validateChain (chain, &error), "a rack with nine slots is rejected");
+        check (! vortex::fx::validateChain (chain, &error), "a rack with too many slots is rejected");
 
         chain.slots.resize (vortex::fx::kMaxSlots);
         check (vortex::fx::validateChain (chain, &error), "a rack with eight slots is accepted");
