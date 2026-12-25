@@ -259,78 +259,57 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
     if (fade)
         g.beginTransparencyLayer (opacity);
 
-    const auto circle = body.reduced (0.5f).translated (0.0f, press * 1.1f);
+    const auto plate = body.translated (0.0f, press * 0.9f);
+    const float corner = 8.0f;
+
+    const auto top = onyx::surfaceHi.interpolatedWith (onyx::surface, hover * 0.5f);
+    const auto bottom = juce::Colour::fromRGB (14, 16, 19).interpolatedWith (juce::Colour::fromRGB (21, 24, 28), hover * 0.6f);
+
+    g.setColour (juce::Colours::black.withAlpha (0.34f));
+    g.fillRoundedRectangle (plate.translated (0.0f, 2.0f).expanded (0.5f), corner);
+    onyx::fillRoundedGradient (g, plate, corner, top, bottom);
 
     if (kind == Kind::Preview && play > 0.001f)
     {
         const float breath = 0.5f + 0.5f * std::sin (glowPhase);
-        g.setColour (onyx::white.withAlpha ((0.055f + 0.035f * breath + 0.02f * hover) * play));
-        g.fillEllipse (circle.expanded (3.5f + 1.5f * breath + 1.0f * hover));
-        g.setColour (onyx::white.withAlpha ((0.03f + 0.015f * breath) * play));
-        g.fillEllipse (circle.expanded (6.5f + 1.0f * breath));
+        g.setColour (onyx::silver.withAlpha ((0.10f + 0.06f * breath) * play));
+        g.fillRoundedRectangle (plate.expanded (2.0f + breath * 1.5f), corner + 2.0f);
     }
 
-    // Soft drop shadow under the cap.
-    g.setColour (juce::Colours::black.withAlpha (0.42f));
-    g.fillEllipse (circle.translated (0.0f, 2.2f).expanded (0.6f));
-
-    const auto top = juce::Colour::fromRGB (28, 31, 37).interpolatedWith (juce::Colour::fromRGB (37, 41, 48), hover);
-    const auto bottom = juce::Colour::fromRGB (16, 18, 22).interpolatedWith (juce::Colour::fromRGB (21, 23, 28), hover);
-
-    onyx::fillRoundedGradient (g, circle, circle.getWidth() * 0.5f, top, bottom);
-
-    // Subtle top glass highlight.
-    {
-        juce::Graphics::ScopedSaveState state (g);
-        juce::Path clip;
-        clip.addEllipse (circle);
-        g.reduceClipRegion (clip);
-        const juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.10f + 0.05f * hover), circle.getX(), circle.getY(),
-                                          juce::Colours::white.withAlpha (0.0f), circle.getX(), circle.getCentreY(), false);
-        g.setGradientFill (sheen);
-        g.fillRect (circle.withHeight (circle.getHeight() * 0.55f));
-    }
-
-    auto border = onyx::line.interpolatedWith (juce::Colour::fromRGB (70, 77, 88), hover);
-
+    auto border = onyx::line.interpolatedWith (onyx::muted, 0.55f * hover);
     if (kind == Kind::Preview && play > 0.001f)
-        border = border.interpolatedWith (onyx::white.withAlpha (0.52f + 0.16f * (0.5f + 0.5f * std::sin (glowPhase))), play);
+        border = onyx::silver;
 
     g.setColour (border);
-    g.drawEllipse (circle.reduced (0.5f), 1.0f);
+    g.drawRoundedRectangle (plate.reduced (0.5f), corner - 0.5f, 1.0f);
 
-    const auto iconColour = onyx::text.withAlpha (enabled ? (0.90f + 0.10f * hover) : 0.90f);
+    const auto iconColour = (kind == Kind::Preview && play > 0.001f)
+                                ? onyx::white
+                                : onyx::silver.interpolatedWith (onyx::white, 0.6f * hover);
 
     if (kind == Kind::Preview)
     {
-        const auto iconBox = circle.withSizeKeepingCentre (12.0f, 12.0f);
+        // RevChop-style waveform glyph on the secondary right-column button.
+        const float iconW = std::min (40.0f, std::max (16.0f, plate.getWidth() * 0.42f));
+        const float iconH = std::min (18.0f, std::max (8.0f, plate.getHeight() * 0.46f));
+        const float cx = plate.getCentreX();
+        const float cy = plate.getCentreY();
+        const float heights[] { 0.40f, 0.72f, 1.0f, 0.60f, 0.34f, 0.82f, 0.46f };
+        constexpr int bars = 7;
 
-        if (play < 0.999f)
-        {
-            const float scale = 0.86f + 0.14f * (1.0f - play);
-            const auto triangleBox = iconBox.withSizeKeepingCentre (iconBox.getWidth() * scale,
-                                                                   iconBox.getHeight() * scale);
-            juce::Path triangle;
-            triangle.startNewSubPath (triangleBox.getX() + 2.0f, triangleBox.getY() + 0.6f);
-            triangle.lineTo (triangleBox.getRight() - 0.4f, triangleBox.getCentreY());
-            triangle.lineTo (triangleBox.getX() + 2.0f, triangleBox.getBottom() - 0.6f);
-            triangle.closeSubPath();
-            g.setColour (iconColour.withAlpha (iconColour.getFloatAlpha() * (1.0f - play)));
-            g.fillPath (triangle);
-        }
+        g.setColour (iconColour);
 
-        if (play > 0.001f)
+        for (int i = 0; i < bars; ++i)
         {
-            const float barW = iconBox.getWidth() * 0.21f * (0.86f + 0.14f * play);
-            const float gapCenter = iconBox.getCentreX();
-            g.setColour (iconColour.withAlpha (iconColour.getFloatAlpha() * play));
-            g.fillRoundedRectangle (gapCenter - 3.0f - barW * 0.5f, iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
-            g.fillRoundedRectangle (gapCenter + 3.0f - barW * 0.5f, iconBox.getY(), barW, iconBox.getHeight(), 0.7f);
+            const float x = cx - iconW * 0.5f + (static_cast<float> (i) + 0.5f) * iconW / static_cast<float> (bars);
+            const float h = iconH * heights[i];
+            const float bw = std::max (1.6f, iconW / static_cast<float> (bars) * 0.5f);
+            g.fillRoundedRectangle (x - bw * 0.5f, cy - h * 0.5f, bw, h, 0.8f);
         }
     }
     else
     {
-        const auto iconBox = circle.withSizeKeepingCentre (11.0f, 11.0f);
+        const auto iconBox = plate.withSizeKeepingCentre (12.0f, 12.0f);
         const auto centre = iconBox.getCentre();
         const auto transform = juce::AffineTransform::rotation (hover * juce::MathConstants<float>::halfPi, centre.x, centre.y);
 
@@ -358,8 +337,8 @@ void VortexIconButton::paintButton (juce::Graphics& g, bool, bool)
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
-        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawEllipse (circle.expanded (2.25f), 2.0f);
+        g.setColour (onyx::white.withAlpha (0.95f));
+        g.drawRoundedRectangle (plate.expanded (2.0f), corner + 2.0f, 1.8f);
     }
 }
 
@@ -521,6 +500,15 @@ void VortexGhostButton::focusLost (juce::Component::FocusChangeType cause)
 
 
 
+void VortexGhostButton::setFlat (bool shouldBeFlat)
+{
+    if (flat == shouldBeFlat)
+        return;
+
+    flat = shouldBeFlat;
+    repaint();
+}
+
 void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 {
     const bool enabled = isEnabled();
@@ -538,98 +526,89 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
                             .withTrimmedRight (static_cast<float> (horizontalMargin))
                             .withTrimmedTop (static_cast<float> (topMargin))
                             .withTrimmedBottom (static_cast<float> (bottomMargin));
-    const auto body = layout.translated (0.0f, press * (segment ? 0.5f : 1.0f));
-    const float corner = (pill || segment) ? body.getHeight() * 0.5f : 8.0f;
+    const auto body = layout.translated (0.0f, press * (segment ? 0.4f : 1.0f));
+    const float corner = 7.0f;
 
-    if (segment)
+    if (flat)
     {
-        // Segment inside a shared track: calm, flat and part of the panel
-        // rather than a floating button with its own shadow.
+        g.setColour (onyx::text.interpolatedWith (onyx::white, std::max (sel, 0.8f * hover)));
+        g.setFont (onyx::uiFont (10.5f, true, 0.06f));
+        g.drawText (onyx::ellipsize (onyx::uiFont (10.5f, true, 0.06f), getButtonText().toUpperCase(), body.getWidth()),
+                    body, juce::Justification::centred, false);
+    }
+    else if (segment)
+    {
+        // RevChop-style segmented control: the active segment is a solid
+        // accent chip with dark text, idle segments are flat and quiet.
         if (sel > 0.001f)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.30f));
-            g.fillRoundedRectangle (body.translated (0.0f, 1.2f).expanded (0.5f), corner);
+            const float alpha = juce::jlimit (0.0f, 1.0f, sel);
+            const auto top = onyx::silver.interpolatedWith (onyx::white, 0.18f + 0.22f * hover);
+            const auto bottom = onyx::silver.interpolatedWith (onyx::muted, 0.22f);
 
-            const auto segTop = juce::Colour::fromRGB (31, 35, 42)
-                                    .interpolatedWith (juce::Colour::fromRGB (38, 43, 51), hover);
-            const auto segBottom = juce::Colour::fromRGB (20, 22, 27)
-                                       .interpolatedWith (juce::Colour::fromRGB (25, 28, 34), hover);
-            onyx::fillRoundedGradient (g, body, corner, segTop, segBottom);
+            g.setColour (juce::Colours::black.withAlpha (0.28f * alpha));
+            g.fillRoundedRectangle (body.translated (0.0f, 1.0f), corner);
 
-            {
-                juce::Graphics::ScopedSaveState state (g);
-                juce::Path clip;
-                clip.addRoundedRectangle (body, corner);
-                g.reduceClipRegion (clip);
-                g.setColour (juce::Colours::white.withAlpha (0.09f + 0.04f * hover));
-                g.fillRect (body.withHeight (1.0f));
-            }
-
-            g.setColour (onyx::white.withAlpha (0.26f + 0.12f * hover));
-            g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
-        }
-        else if (hover > 0.001f)
-        {
-            g.setColour (juce::Colours::white.withAlpha (0.045f * hover));
-            g.fillRoundedRectangle (body, corner);
-        }
-
-        g.setColour (onyx::muted.interpolatedWith (onyx::white, std::max (sel, 0.55f * hover)));
-        g.setFont (onyx::uiFont (10.5f, true, 0.10f));
-        g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
-
-        if (fade)
+            g.beginTransparencyLayer (alpha);
+            onyx::fillRoundedGradient (g, body, corner, top, bottom);
+            g.setColour (onyx::white.withAlpha (0.30f));
+            g.fillRect (body.getX() + corner, body.getY() + 1.0f, body.getWidth() - corner * 2.0f, 1.0f);
             g.endTransparencyLayer();
 
-        if (hasKeyboardFocus (true) && keyboardFocusVisible)
+            g.setColour (onyx::bg0.withAlpha (0.92f * alpha));
+            g.setFont (onyx::uiFont (9.0f, true, 0.01f));
+            g.drawText (getButtonText(), body, juce::Justification::centred, false);
+        }
+        else
         {
-            g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-            g.drawRoundedRectangle (body.reduced (1.5f), std::max (2.0f, corner - 1.5f), 1.6f);
+            if (hover > 0.001f)
+            {
+                g.setColour (onyx::white.withAlpha (0.055f * hover));
+                g.fillRoundedRectangle (body, corner);
+            }
+
+            g.setColour (onyx::muted.interpolatedWith (onyx::white, 0.6f * hover));
+            g.setFont (onyx::uiFont (9.0f, true, 0.01f));
+            g.drawText (getButtonText(), body, juce::Justification::centred, false);
+        }
+    }
+    else
+    {
+        const bool accentOutline = selected;
+        const auto top = onyx::surfaceHi.interpolatedWith (onyx::surface, hover * 0.6f);
+        const auto bottom = juce::Colour::fromRGB (15, 17, 21).interpolatedWith (juce::Colour::fromRGB (22, 25, 30), hover);
+
+        g.setColour (juce::Colours::black.withAlpha (0.34f));
+        g.fillRoundedRectangle (body.translated (0.0f, 2.0f).expanded (0.4f), corner);
+        onyx::fillRoundedGradient (g, body, corner, top, bottom);
+
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (body, corner);
+            g.reduceClipRegion (clip);
+            g.setColour (onyx::white.withAlpha (0.06f + 0.03f * hover));
+            g.fillRect (body.withHeight (1.0f));
+            g.setColour (juce::Colours::black.withAlpha (0.18f));
+            g.fillRect (body.withTop (body.getBottom() - 1.0f));
         }
 
-        return;
+        g.setColour (accentOutline ? onyx::silver.withAlpha (0.92f)
+                                   : onyx::line.interpolatedWith (onyx::muted, 0.55f * hover));
+        g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
+
+        g.setColour (accentOutline ? onyx::white : onyx::text.interpolatedWith (onyx::white, 0.8f * hover));
+        g.setFont (onyx::uiFont (10.0f, true, 0.08f));
+        g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
     }
-
-    const auto top = juce::Colour::fromRGB (28, 31, 37)
-                         .interpolatedWith (juce::Colour::fromRGB (36, 40, 48), hover)
-                         .interpolatedWith (juce::Colour::fromRGB (40, 45, 53), sel * 0.9f);
-    const auto bottom = juce::Colour::fromRGB (18, 20, 24)
-                            .interpolatedWith (juce::Colour::fromRGB (22, 25, 30), hover)
-                            .interpolatedWith (juce::Colour::fromRGB (25, 28, 34), sel * 0.9f);
-
-    g.setColour (juce::Colours::black.withAlpha (0.32f));
-    g.fillRoundedRectangle (body.translated (0.0f, 2.0f).expanded (0.5f), corner);
-
-    onyx::fillRoundedGradient (g, body, corner, top, bottom);
-
-    {
-        juce::Graphics::ScopedSaveState state (g);
-        juce::Path clip;
-        clip.addRoundedRectangle (body, corner);
-        g.reduceClipRegion (clip);
-        g.setColour (juce::Colours::white.withAlpha (0.07f + 0.03f * hover + 0.04f * sel));
-        g.fillRect (body.withHeight (1.0f));
-        g.setColour (juce::Colours::black.withAlpha (0.16f));
-        g.fillRect (body.withTop (body.getBottom() - 1.0f));
-    }
-
-    const auto border = juce::Colour::fromRGB (42, 46, 54)
-                            .interpolatedWith (juce::Colour::fromRGB (64, 70, 82), hover)
-                            .interpolatedWith (onyx::white.withAlpha (0.62f), sel);
-    g.setColour (border);
-    g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
-
-    g.setColour (onyx::text.interpolatedWith (onyx::white, sel));
-    g.setFont (onyx::uiFont (11.0f, true, 0.08f));
-    g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
 
     if (fade)
         g.endTransparencyLayer();
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
-        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (layout.reduced (1.5f), std::max (2.0f, (pill ? layout.getHeight() * 0.5f : 8.0f) - 1.5f), 2.0f);
+        g.setColour (onyx::white.withAlpha (0.95f));
+        g.drawRoundedRectangle (body.reduced (1.5f), std::max (2.0f, corner - 1.5f), 1.6f);
     }
 }
 
@@ -1008,6 +987,7 @@ void VortexKnob::mouseDown (const juce::MouseEvent& e)
     pressed = true;
     dragging = true;
     dragStartY = e.position.y;
+    dragStartX = e.position.x;
     dragStartIndex = animatedIndex;
     startAnimating();
 }
@@ -1019,7 +999,8 @@ void VortexKnob::mouseDrag (const juce::MouseEvent& e)
 
     constexpr float pixelsForFullRange = 210.0f;
     const float lastIndex = static_cast<float> (values.size() - 1);
-    const float delta = (dragStartY - e.position.y) / pixelsForFullRange * lastIndex;
+    const float travel = horizontal ? (e.position.x - dragStartX) : (dragStartY - e.position.y);
+    const float delta = travel / pixelsForFullRange * lastIndex;
     const float position = juce::jlimit (0.0f, lastIndex, dragStartIndex + delta);
 
     animatedIndex = position;
@@ -1153,10 +1134,31 @@ void VortexKnob::focusLost (juce::Component::FocusChangeType)
 }
 
 
+void VortexKnob::setDialDiameter (int diameter)
+{
+    diameter = juce::jlimit (16, 140, diameter);
+
+    if (dialDiameter == diameter)
+        return;
+
+    dialDiameter = diameter;
+    repaint();
+}
+
+void VortexKnob::setHorizontal (bool shouldBeHorizontal)
+{
+    if (horizontal == shouldBeHorizontal)
+        return;
+
+    horizontal = shouldBeHorizontal;
+    repaint();
+}
+
 void VortexKnob::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
     const float width = bounds.getWidth();
+    const float height = bounds.getHeight();
     const float hover = interactive ? hoverT : 0.0f;
     const float press = interactive ? pressT : 0.0f;
     const float opacity = 0.45f + 0.55f * enabledT;
@@ -1165,242 +1167,228 @@ void VortexKnob::paint (juce::Graphics& g)
     if (fade)
         g.beginTransparencyLayer (opacity);
 
-    // Label.
-    g.setColour (onyx::faint.interpolatedWith (onyx::muted, 0.55f + 0.45f * hover));
-    g.setFont (onyx::uiFont (10.5f, true, 0.14f));
-    g.drawText (label.toUpperCase(), juce::Rectangle<float> (bounds.getX(), 0.0f, width, 14.0f),
-                juce::Justification::centred, false);
+    const int value = getValue();
+    const bool signedValue = ! values.empty() && values.front() < 0;
 
-    // 3D dial.
-    constexpr float dialSize = 58.0f;
-    const juce::Rectangle<float> dial ((width - dialSize) * 0.5f, 16.0f, dialSize, dialSize);
-    const float cx = dial.getCentreX();
-    const float cy = dial.getCentreY() + press * 0.5f;
-    constexpr float ringRadius = 26.2f;
-    constexpr float ringWidth = 3.2f;
+    if (horizontal)
+    {
+        // RevChop-style footer slider: label and value on top, filled track,
+        // white thumb and tick labels below.
+        const auto labelFont = onyx::uiFont (10.5f, true, 0.16f);
+        const auto valueFont = onyx::uiFont (10.5f, true, 0.04f);
+        const float trackY = height * 0.46f;
+        const float trackX = 7.0f;
+        const float trackW = std::max (10.0f, width - 14.0f);
+
+        const auto valueText = juce::String (signedValue && value > 0 ? "+" : "") + juce::String (value);
+        const auto suffixUp = suffix.toUpperCase();
+        const auto valueFull = suffixUp.isEmpty() ? valueText : valueText + " " + suffixUp;
+
+        g.setColour (onyx::text.interpolatedWith (onyx::white, hover * 0.5f));
+        g.setFont (labelFont);
+        g.drawText (label.toUpperCase(), juce::Rectangle<float> (0.0f, 0.0f, width * 0.5f, 16.0f),
+                    juce::Justification::centredLeft, false);
+
+        g.setColour (onyx::silver.interpolatedWith (onyx::white, 0.25f + 0.25f * hover));
+        g.setFont (valueFont);
+        g.drawText (valueFull, juce::Rectangle<float> (width * 0.5f, 0.0f, width * 0.5f, 16.0f),
+                    juce::Justification::centredRight, false);
+
+        const float t = values.size() > 1
+                            ? juce::jlimit (0.0f, 1.0f, animatedIndex / static_cast<float> (values.size() - 1))
+                            : 0.0f;
+        const float thumbX = trackX + trackW * t;
+
+        g.setColour (juce::Colour::fromRGB (40, 44, 51));
+        g.fillRoundedRectangle (trackX, trackY - 2.0f, trackW, 4.0f, 2.0f);
+
+        if (t > 0.001f)
+        {
+            g.setColour (onyx::silver);
+            g.fillRoundedRectangle (trackX, trackY - 2.0f, std::max (4.0f, trackW * t), 4.0f, 2.0f);
+        }
+
+        const float thumbR = 6.0f - press * 0.5f;
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillEllipse (thumbX - thumbR - 1.5f, trackY - thumbR - 0.5f, (thumbR + 1.5f) * 2.0f, (thumbR + 1.5f) * 2.0f);
+        g.setColour (onyx::white);
+        g.fillEllipse (thumbX - thumbR, trackY - thumbR, thumbR * 2.0f, thumbR * 2.0f);
+        g.setColour (onyx::muted.withAlpha (0.5f));
+        g.drawEllipse (thumbX - thumbR, trackY - thumbR, thumbR * 2.0f, thumbR * 2.0f, 0.8f);
+
+        {
+            const auto tickFont = onyx::uiFont (8.0f, true, 0.02f);
+            g.setFont (tickFont);
+
+            for (int i = 0; i < 5; ++i)
+            {
+                const float frac = static_cast<float> (i) / 4.0f;
+                const float x = trackX + trackW * frac;
+
+                g.setColour (onyx::faint.withAlpha (0.85f));
+                g.fillRect (x - 0.5f, trackY + 8.0f, 1.0f, 3.0f);
+
+                const int tickValue = values.empty() ? 0
+                    : juce::roundToInt (static_cast<float> (values.front())
+                        + static_cast<float> (values.back() - values.front()) * frac);
+                const auto tickText = juce::String (signedValue && tickValue > 0 ? "+" : "") + juce::String (tickValue);
+
+                g.setColour (onyx::faint.withAlpha (0.80f));
+                g.drawText (tickText, juce::Rectangle<float> (x - 22.0f, trackY + 13.0f, 44.0f, 11.0f),
+                            (i == 0 ? juce::Justification::centredLeft
+                                    : (i == 4 ? juce::Justification::centredRight : juce::Justification::centred)), false);
+            }
+        }
+
+        if (fade)
+            g.endTransparencyLayer();
+
+        if (hasKeyboardFocus (true) && keyboardFocusVisible)
+        {
+            g.setColour (onyx::white.withAlpha (0.95f));
+            g.drawRoundedRectangle (bounds.reduced (1.0f), 8.0f, 1.6f);
+        }
+
+        return;
+    }
+
+    // RevChop-style rotary knob: dark metal dial, accent arc, label and value
+    // pill below the dial.
+    const float dialSize = juce::jlimit (24.0f, 110.0f,
+                                         juce::jmin (static_cast<float> (dialDiameter), width - 4.0f, height - 34.0f));
+    const float cx = width * 0.5f;
+    const float cy = 2.0f + dialSize * 0.5f + press * 0.5f;
+    const float radius = dialSize * 0.5f;
     constexpr float startDeg = -135.0f;
     constexpr float sweepDeg = 270.0f;
     const float t = values.size() > 1
                         ? juce::jlimit (0.0f, 1.0f, animatedIndex / static_cast<float> (values.size() - 1))
                         : 0.0f;
 
-    // Soft hover halo.
     if (hover > 0.001f)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.028f * hover));
-        g.fillEllipse (dial.expanded (3.0f));
+        const juce::ColourGradient halo (onyx::silver.withAlpha (0.06f * hover), cx, cy,
+                                         onyx::silver.withAlpha (0.0f), cx + radius * 1.35f, cy, true);
+        g.setGradientFill (halo);
+        g.fillEllipse (cx - radius * 1.35f, cy - radius * 1.35f, radius * 2.7f, radius * 2.7f);
     }
 
-    // Layered drop shadow.
     for (int i = 4; i >= 1; --i)
     {
-        const float spread = 1.2f + static_cast<float> (i) * 0.9f;
+        const float spread = 1.0f + static_cast<float> (i) * (dialSize / 58.0f) * 0.9f;
         g.setColour (juce::Colours::black.withAlpha (0.085f));
-        g.fillEllipse (dial.translated (0.0f, 2.0f + static_cast<float> (i) * 1.25f).expanded (spread));
+        g.fillEllipse (cx - radius - spread, cy - radius - spread + 1.6f + static_cast<float> (i),
+                       (radius + spread) * 2.0f, (radius + spread) * 2.0f);
     }
 
-    // Outer bezel (machined dark metal).
+    // Value arc around the dial: recessed track plus accent progress.
     {
-        juce::ColourGradient bezel (juce::Colour::fromRGB (67, 74, 86), cx - 12.0f, cy - 14.0f,
-                                    juce::Colour::fromRGB (10, 11, 14), cx + 22.0f, cy + 24.0f, true);
-        bezel.addColour (0.55, juce::Colour::fromRGB (26, 29, 35));
-        g.setGradientFill (bezel);
-        g.fillEllipse (dial.reduced (0.6f));
-    }
+        const float arcR = radius + 2.5f;
+        juce::Path track;
+        track.addCentredArc (cx, cy, arcR, arcR, 0.0f,
+                             juce::degreesToRadians (startDeg), juce::degreesToRadians (startDeg + sweepDeg), true);
+        g.setColour (onyx::line.withAlpha (0.95f));
+        g.strokePath (track, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
 
-    {
-        constexpr float bezelRadius = 28.2f;
-        g.setColour (juce::Colour::fromRGB (76, 83, 96).withAlpha (0.55f + 0.20f * hover));
-        g.drawEllipse (cx - bezelRadius, cy - bezelRadius, bezelRadius * 2.0f, bezelRadius * 2.0f, 0.9f);
-        g.setColour (juce::Colours::white.withAlpha (0.07f + 0.04f * hover));
-        juce::Path topArc;
-        topArc.addCentredArc (cx, cy, 27.0f, 27.0f, 0.0f,
-                              juce::degreesToRadians (-118.0f), juce::degreesToRadians (-48.0f), true);
-        g.strokePath (topArc, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    // Fine detent ticks on the bezel.
-    {
-        constexpr int tickCount = 40;
-        for (int i = 0; i <= tickCount; ++i)
+        if (t > 0.001f)
         {
-            const float angle = juce::degreesToRadians (startDeg + sweepDeg * static_cast<float> (i)
-                                                          / static_cast<float> (tickCount));
-            const float dx = std::sin (angle);
-            const float dy = -std::cos (angle);
-            const bool major = (i % 5) == 0;
-            const float inner = major ? 22.9f : 23.5f;
-            const float outer = 24.5f;
-            g.setColour (juce::Colours::white.withAlpha ((major ? 0.16f : 0.08f) * (0.75f + 0.35f * hover)));
-            g.drawLine (cx + dx * inner, cy + dy * inner, cx + dx * outer, cy + dy * outer, major ? 1.0f : 0.7f);
+            juce::Path fill;
+            fill.addCentredArc (cx, cy, arcR, arcR, 0.0f,
+                                juce::degreesToRadians (startDeg),
+                                juce::degreesToRadians (startDeg + sweepDeg * t), true);
+            g.setColour (onyx::silver.interpolatedWith (onyx::white, 0.45f + 0.35f * hover));
+            g.strokePath (fill, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
         }
     }
 
-    // Value arc: recessed track + silver progress with a small end dot.
+    // Outer bezel.
     {
-        juce::Path track;
-        track.addCentredArc (cx, cy, ringRadius, ringRadius, 0.0f,
-                             juce::degreesToRadians (startDeg), juce::degreesToRadians (startDeg + sweepDeg), true);
-        g.setColour (juce::Colour::fromRGB (32, 35, 41));
-        g.strokePath (track, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.strokePath (track, juce::PathStrokeType (ringWidth + 1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+        juce::ColourGradient bezel (juce::Colour::fromRGB (58, 63, 72), cx - radius * 0.4f, cy - radius * 0.5f,
+                                    juce::Colour::fromRGB (8, 9, 11), cx + radius * 0.7f, cy + radius * 0.8f, false);
+        bezel.addColour (0.55f, juce::Colour::fromRGB (24, 27, 32));
+        g.setGradientFill (bezel);
+        g.fillEllipse (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
     }
 
-    if (t > 0.002f)
+    // Brushed metal cap.
+    const float capR = radius - 2.6f - press * 0.4f;
     {
-        const float endAngle = startDeg + sweepDeg * t;
-        juce::Path fill;
-        fill.addCentredArc (cx, cy, ringRadius, ringRadius, 0.0f,
-                            juce::degreesToRadians (startDeg), juce::degreesToRadians (endAngle), true);
-
-        // Soft glow under the filled arc.
-        g.setColour (onyx::white.withAlpha (0.08f));
-        g.strokePath (fill, juce::PathStrokeType (ringWidth + 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-
-        g.setColour (onyx::silver.interpolatedWith (onyx::white, 0.35f + 0.35f * hover));
-        g.strokePath (fill, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-
-        const float rad = juce::degreesToRadians (endAngle);
-        const float dotRadius = 2.0f;
-        g.setColour (onyx::white);
-        g.fillEllipse (cx + std::sin (rad) * ringRadius - dotRadius,
-                       cy - std::cos (rad) * ringRadius - dotRadius,
-                       dotRadius * 2.0f, dotRadius * 2.0f);
-    }
-
-    // Raised cap.
-    const float capRadius = 21.0f - press * 0.35f;
-    const juce::Rectangle<float> cap (cx - capRadius, cy - capRadius, capRadius * 2.0f, capRadius * 2.0f);
-    {
-        const float fx = cx - capRadius * 0.42f;
-        const float fy = cy - capRadius * 0.48f;
-        const auto c0 = juce::Colour::fromRGB (76, 84, 98).interpolatedWith (juce::Colour::fromRGB (92, 101, 117), hover);
-        const auto c1 = juce::Colour::fromRGB (44, 49, 58).interpolatedWith (juce::Colour::fromRGB (54, 60, 71), hover);
-        const auto c2 = juce::Colour::fromRGB (24, 27, 33);
+        const float fx = cx - capR * 0.38f;
+        const float fy = cy - capR * 0.45f;
+        const auto c0 = juce::Colour::fromRGB (92, 99, 111).interpolatedWith (juce::Colour::fromRGB (112, 120, 134), hover);
+        const auto c1 = juce::Colour::fromRGB (58, 63, 73);
+        const auto c2 = juce::Colour::fromRGB (30, 33, 39);
         const auto c3 = juce::Colour::fromRGB (12, 14, 17);
-
-        juce::ColourGradient capGradient (c0, fx, fy, c3, fx + capRadius * 1.85f, fy + capRadius * 1.45f, true);
-        capGradient.addColour (0.38, c1);
-        capGradient.addColour (0.78, c2);
-        g.setGradientFill (capGradient);
-        g.fillEllipse (cap);
+        juce::ColourGradient cap (c0, fx, fy, c3, cx + capR * 0.95f, cy + capR * 0.95f, false);
+        cap.addColour (0.34f, c1);
+        cap.addColour (0.70f, c2);
+        g.setGradientFill (cap);
+        g.fillEllipse (cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
     }
 
-    // Cap details, clipped to the cap.
     {
         juce::Graphics::ScopedSaveState state (g);
         juce::Path clip;
-        clip.addEllipse (cap);
+        clip.addEllipse (cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
         g.reduceClipRegion (clip);
 
-        // Lower inner shade.
-        const juce::ColourGradient bottomShade (juce::Colours::black.withAlpha (0.0f), cx, cy + 3.0f,
-                                                juce::Colours::black.withAlpha (0.42f), cx, cap.getBottom(), false);
-        g.setGradientFill (bottomShade);
-        g.fillRect (cap.withTop (cy + 3.0f));
-
-        // Top glass highlight.
-        const juce::ColourGradient topLight (juce::Colours::white.withAlpha (0.17f + 0.05f * hover), cx, cap.getY(),
-                                             juce::Colours::white.withAlpha (0.0f), cx, cap.getY() + capRadius * 0.95f, false);
-        g.setGradientFill (topLight);
-        g.fillRect (cap.withHeight (capRadius * 0.95f));
-
-        // Knurled edge grooves.
-        constexpr int grooves = 44;
-        for (int i = 0; i < grooves; ++i)
+        for (int i = 0; i < 28; ++i)
         {
-            const float angle = juce::MathConstants<float>::twoPi * static_cast<float> (i) / static_cast<float> (grooves);
-            const float dx = std::sin (angle);
-            const float dy = -std::cos (angle);
-            const float alpha = 0.055f + 0.045f * std::max (0.0f, dx * 0.5f + dy * 0.5f);
-            g.setColour (juce::Colours::white.withAlpha (alpha));
-            g.drawLine (cx + dx * capRadius * 0.84f, cy + dy * capRadius * 0.84f,
-                        cx + dx * capRadius * 0.985f, cy + dy * capRadius * 0.985f, 0.9f);
+            const float y = cy - capR + (static_cast<float> (i) + 0.5f) * (capR * 2.0f / 28.0f);
+            g.setColour (onyx::white.withAlpha (i % 2 == 0 ? 0.035f : 0.018f));
+            g.fillRect (cx - capR, y, capR * 2.0f, 0.7f);
         }
 
-        // Inner machined ring.
-        g.setColour (juce::Colours::white.withAlpha (0.10f + 0.04f * hover));
-        g.drawEllipse (cx - capRadius * 0.78f, cy - capRadius * 0.78f,
-                       capRadius * 1.56f, capRadius * 1.56f, 0.9f);
-        g.setColour (juce::Colours::black.withAlpha (0.34f));
-        g.drawEllipse (cx - capRadius * 0.72f, cy - capRadius * 0.72f,
-                       capRadius * 1.44f, capRadius * 1.44f, 0.9f);
+        const juce::ColourGradient lower (juce::Colours::black.withAlpha (0.0f), cx, cy,
+                                          juce::Colours::black.withAlpha (0.42f), cx, cy + capR, false);
+        g.setGradientFill (lower);
+        g.fillRect (cx - capR, cy, capR * 2.0f, capR);
     }
 
-    // Cap rim highlight.
-    {
-        g.setColour (onyx::white.withAlpha (0.18f + 0.10f * hover));
-        juce::Path rim;
-        rim.addCentredArc (cx, cy, capRadius - 0.8f, capRadius - 0.8f, 0.0f,
-                           juce::degreesToRadians (-112.0f), juce::degreesToRadians (-42.0f), true);
-        g.strokePath (rim, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.drawEllipse (cap.reduced (0.5f), 1.0f);
-    }
-
-    // Centre medallion.
-    {
-        const float medallionR = 4.2f;
-        juce::ColourGradient medallion (juce::Colour::fromRGB (45, 50, 60), cx - 1.5f, cy - 1.8f,
-                                        juce::Colour::fromRGB (12, 14, 17), cx + 3.0f, cy + 3.2f, true);
-        g.setGradientFill (medallion);
-        g.fillEllipse (cx - medallionR, cy - medallionR, medallionR * 2.0f, medallionR * 2.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.16f));
-        g.drawEllipse (cx - medallionR, cy - medallionR, medallionR * 2.0f, medallionR * 2.0f, 0.8f);
-    }
-
-    // Pointer (with a soft dark shadow for depth).
+    // Pointer.
     {
         const float rotation = juce::degreesToRadians (startDeg + sweepDeg * t);
         const float dx = std::sin (rotation);
         const float dy = -std::cos (rotation);
-
         g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.drawLine (cx + dx * 6.8f + 0.5f, cy + dy * 6.8f + 1.0f,
-                    cx + dx * 17.0f + 0.5f, cy + dy * 17.0f + 1.0f, 3.4f);
-
-        g.setColour (onyx::white.withAlpha (0.16f));
-        g.drawLine (cx + dx * 6.4f, cy + dy * 6.4f, cx + dx * 17.2f, cy + dy * 17.2f, 4.6f);
-
+        g.drawLine (cx + dx * capR * 0.22f + 0.5f, cy + dy * capR * 0.22f + 1.0f,
+                    cx + dx * capR * 0.80f + 0.5f, cy + dy * capR * 0.80f + 1.0f, 2.6f);
         g.setColour (onyx::white);
-        g.drawLine (cx + dx * 6.6f, cy + dy * 6.6f, cx + dx * 17.0f, cy + dy * 17.0f, 2.4f);
-
-        g.fillEllipse (cx + dx * 6.6f - 1.5f, cy + dy * 6.6f - 1.5f, 3.0f, 3.0f);
+        g.drawLine (cx + dx * capR * 0.22f, cy + dy * capR * 0.22f,
+                    cx + dx * capR * 0.80f, cy + dy * capR * 0.80f, 1.9f);
     }
 
-    // Value text.
-    const int value = getValue();
-    const bool signedValue = ! values.empty() && values.front() < 0;
+    g.setColour (onyx::white.withAlpha (0.16f + 0.08f * hover));
+    g.drawEllipse (cx - capR, cy - capR, capR * 2.0f, capR * 2.0f, 0.9f);
+
+    // Label and value pill below the dial.
+    const float labelY = 2.0f + dialSize + 5.0f;
+    g.setColour (onyx::text.interpolatedWith (onyx::white, 0.5f * hover));
+    g.setFont (onyx::uiFont (10.0f, true, 0.16f));
+    g.drawText (label.toUpperCase(), juce::Rectangle<float> (0.0f, labelY, width, 13.0f),
+                juce::Justification::centred, false);
+
     const auto valueText = juce::String (signedValue && value > 0 ? "+" : "") + juce::String (value);
-    const auto valueFont = onyx::uiFont (16.0f, true, 0.01f);
-    const auto suffixFont = onyx::uiFont (10.5f, true, 0.08f);
-    const float valueWidth = onyx::textWidth (valueFont, valueText);
-    const float suffixWidth = suffix.isEmpty() ? 0.0f : onyx::textWidth (suffixFont, suffix.toUpperCase());
-    const float totalWidth = valueWidth + (suffix.isEmpty() ? 0.0f : 4.0f + suffixWidth);
-    const float startX = (width - totalWidth) * 0.5f;
-
-    g.setColour (onyx::text);
+    const auto suffixUp = suffix.toUpperCase();
+    const auto valueFull = suffixUp.isEmpty() ? valueText : valueText + " " + suffixUp;
+    const auto valueFont = onyx::uiFont (9.0f, true, 0.04f);
+    const float valueW = std::min (width - 6.0f, onyx::textWidth (valueFont, valueFull) + 14.0f);
+    const juce::Rectangle<float> pill (cx - valueW * 0.5f, labelY + 14.0f, valueW, 15.0f);
+    g.setColour (onyx::bg0.withAlpha (0.65f));
+    g.fillRoundedRectangle (pill, 7.5f);
+    g.setColour (onyx::line.interpolatedWith (onyx::muted, hover * 0.6f));
+    g.drawRoundedRectangle (pill.reduced (0.5f), 7.0f, 1.0f);
+    g.setColour (onyx::silver.interpolatedWith (onyx::white, 0.35f + 0.25f * hover));
     g.setFont (valueFont);
-    g.drawText (valueText, juce::Rectangle<float> (startX, 76.0f, valueWidth + 2.0f, 20.0f),
-                juce::Justification::centredLeft, false);
-
-    if (suffix.isNotEmpty())
-    {
-        g.setColour (onyx::muted);
-        g.setFont (suffixFont);
-        g.drawText (suffix.toUpperCase(), juce::Rectangle<float> (startX + valueWidth + 4.0f, 81.0f, suffixWidth + 3.0f, 14.0f),
-                    juce::Justification::centredLeft, false);
-    }
+    g.drawText (valueFull, pill, juce::Justification::centred, false);
 
     if (fade)
         g.endTransparencyLayer();
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
-        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 12.0f, 2.0f);
+        g.setColour (onyx::white.withAlpha (0.95f));
+        g.drawRoundedRectangle (bounds.reduced (1.5f), 10.0f, 1.6f);
     }
 }
 
@@ -1587,12 +1575,9 @@ void VortexHeroButton::mouseUp (const juce::MouseEvent& e)
 
 bool VortexHeroButton::hitTest (int x, int y)
 {
-    const auto centre = getLocalBounds().toFloat().getCentre();
-    const float bodySize = std::max (1.0f, static_cast<float> (getWidth()) - 2.0f * paintMargin);
-    const float radius = bodySize * 0.5f * (85.0f / 104.0f);
-    const float dx = static_cast<float> (x) - centre.x;
-    const float dy = static_cast<float> (y) - centre.y;
-    return dx * dx + dy * dy <= radius * radius;
+    const auto body = getLocalBounds().toFloat().reduced (static_cast<float> (paintMargin));
+    const auto button = body.withHeight (std::max (28.0f, body.getHeight() - 20.0f));
+    return button.expanded (2.0f).contains (static_cast<float> (x), static_cast<float> (y));
 }
 
 bool VortexHeroButton::keyPressed (const juce::KeyPress& key)
@@ -1626,207 +1611,107 @@ void VortexHeroButton::focusLost (juce::Component::FocusChangeType)
 void VortexHeroButton::paint (juce::Graphics& g)
 {
     const auto body = getLocalBounds().toFloat().reduced (static_cast<float> (paintMargin));
-    const auto centre = body.getCentre();
-    const float ringRadius = std::min (body.getWidth(), body.getHeight()) * 0.5f - 1.25f;
-    constexpr float ringWidth = 2.5f;
     const bool disabled = look == Look::Disabled;
     const bool rendering = look == Look::Rendering;
     const bool pulse = look == Look::Pulse;
     const bool active = look == Look::Active || pulse;
-    const float pulseValue = pulse ? (0.5f + 0.5f * std::sin (pulsePhase)) : 0.0f;
+    const float hover = active ? juce::jlimit (0.0f, 1.0f, hoverT) : 0.0f;
+    const float press = active ? juce::jlimit (0.0f, 1.0f, pressT) : 0.0f;
+    const float opacity = (disabled ? 0.42f : 1.0f) * (0.35f + 0.65f * enabledT);
+    const bool fade = opacity < 0.999f;
 
-    // ---- Progress ring ----
+    if (fade)
+        g.beginTransparencyLayer (opacity);
+
+    const auto button = body.withHeight (std::max (28.0f, body.getHeight() - 20.0f))
+                            .translated (0.0f, press * 1.0f);
+    constexpr float corner = 9.0f;
+
+    // RevChop PROCESS button: dark metal plate with an accent outline and a
+    // waveform glyph, caption below.
+    g.setColour (juce::Colours::black.withAlpha (0.36f));
+    g.fillRoundedRectangle (button.translated (0.0f, 2.2f).expanded (0.6f), corner);
+
     {
-        const float ringOpacity = disabled ? 0.30f : 1.0f;
-
-        {
-            juce::Path track;
-            track.addEllipse (centre.x - ringRadius, centre.y - ringRadius, ringRadius * 2.0f, ringRadius * 2.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.055f * ringOpacity));
-            g.strokePath (track, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-        }
-
-        g.setColour (juce::Colours::white.withAlpha (0.045f * ringOpacity));
-        g.drawEllipse (body.reduced (0.5f), 1.0f);
-
-        if (! disabled)
-        {
-            const float p = rendering ? juce::jlimit (0.0f, 1.0f, progressShown) : 1.0f;
-            const float start = rendering ? spinRadians : 0.0f;
-            const float sweep = p * juce::MathConstants<float>::twoPi;
-
-            if (sweep >= juce::MathConstants<float>::twoPi - 0.001f)
-            {
-                juce::Path full;
-                full.addEllipse (centre.x - ringRadius, centre.y - ringRadius, ringRadius * 2.0f, ringRadius * 2.0f);
-                g.setColour (onyx::white.withAlpha (0.9f));
-                g.strokePath (full, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-            }
-            else if (sweep > 0.001f)
-            {
-                juce::Path arc;
-                arc.addCentredArc (centre.x, centre.y, ringRadius, ringRadius, 0.0f, start, start + sweep, true);
-                g.setColour (onyx::white.withAlpha (0.9f));
-                g.strokePath (arc, juce::PathStrokeType (ringWidth, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-            }
-        }
+        const auto top = onyx::surfaceHi.interpolatedWith (onyx::surface, 0.35f * hover);
+        const auto bottom = juce::Colour::fromRGB (13, 15, 18).interpolatedWith (juce::Colour::fromRGB (20, 23, 27), hover * 0.6f);
+        onyx::fillRoundedGradient (g, button, corner, top, bottom);
     }
 
-    // ---- Silver disc ----
-    const float discScale = std::min (body.getWidth(), body.getHeight()) / 208.0f;
-    const float discRadius = 83.0f * discScale * (pressed ? 0.994f : 1.0f);
-    const float discCy = centre.y + pressT * 1.0f;
-    const float hover = active ? hoverT : 0.0f;
-    const juce::Rectangle<float> disc (centre.x - discRadius, discCy - discRadius, discRadius * 2.0f, discRadius * 2.0f);
-
-    const float discOpacity = 0.35f + 0.65f * enabledT;
-    const bool discFade = discOpacity < 0.999f;
-
-    if (discFade)
-        g.beginTransparencyLayer (discOpacity);
-
-    // Soft drop shadow.
+    if (active)
     {
-        const float baseAlpha = pressed ? 0.045f : 0.058f;
-        const float baseOffset = pressed ? 8.0f : 12.0f;
-        const float spread = pressed ? 1.2f : 1.6f;
-
-        for (int i = 6; i >= 1; --i)
-        {
-            const float fi = static_cast<float> (i);
-            g.setColour (juce::Colours::black.withAlpha (baseAlpha));
-            g.fillEllipse (disc.translated (0.0f, baseOffset + fi * 0.7f).expanded (fi * spread));
-        }
+        const float glow = pulse ? (0.45f + 0.35f * std::sin (pulsePhase)) : 1.0f;
+        g.setColour (onyx::silver.withAlpha (0.06f * glow));
+        g.fillRoundedRectangle (button.expanded (3.0f), corner + 3.0f);
     }
 
-    // Stale pulse halo.
-    if (pulse && pulseValue > 0.001f)
-    {
-        g.setColour (onyx::white.withAlpha (0.055f * pulseValue));
-        g.fillEllipse (disc.expanded (7.0f + 5.0f * pulseValue));
-    }
+    g.setColour (active ? onyx::silver.interpolatedWith (onyx::white, 0.25f + 0.35f * hover)
+                        : onyx::line);
+    g.drawRoundedRectangle (button.reduced (0.5f), corner, active ? 1.3f : 1.0f);
 
-    // Disc face: radial gradient centred at 36% / 28%.
-    {
-        auto c0 = juce::Colour::fromRGB (255, 255, 255);
-        auto c1 = juce::Colour::fromRGB (238, 241, 245);
-        auto c2 = juce::Colour::fromRGB (211, 217, 225);
-        auto c3 = juce::Colour::fromRGB (168, 176, 187);
-
-        if (disabled)
-        {
-            c0 = onyx::desaturate (c0, 1.0f);
-            c1 = onyx::desaturate (c1, 1.0f);
-            c2 = onyx::desaturate (c2, 1.0f);
-            c3 = onyx::desaturate (c3, 1.0f);
-        }
-        else if (rendering)
-        {
-            c0 = onyx::desaturate (c0, 0.6f, 0.82f);
-            c1 = onyx::desaturate (c1, 0.6f, 0.82f);
-            c2 = onyx::desaturate (c2, 0.6f, 0.82f);
-            c3 = onyx::desaturate (c3, 0.6f, 0.82f);
-        }
-        else if (hover > 0.001f)
-        {
-            const float lift = 0.03f * hover;
-            c0 = c0.interpolatedWith (juce::Colours::white, lift);
-            c1 = c1.interpolatedWith (juce::Colours::white, lift);
-            c2 = c2.interpolatedWith (juce::Colours::white, lift);
-            c3 = c3.interpolatedWith (juce::Colours::white, lift);
-        }
-
-        const float fx = disc.getX() + 0.36f * disc.getWidth();
-        const float fy = disc.getY() + 0.28f * disc.getHeight();
-        juce::ColourGradient face (c0, fx, fy, c3, fx + 160.0f, fy, true);
-        face.addColour (0.26, c1);
-        face.addColour (0.62, c2);
-        g.setGradientFill (face);
-        g.fillEllipse (disc);
-    }
-
-    // Inset shading, clipped to the disc.
     {
         juce::Graphics::ScopedSaveState state (g);
         juce::Path clip;
-        clip.addEllipse (disc);
+        clip.addRoundedRectangle (button, corner);
         g.reduceClipRegion (clip);
-
-        // Lower inner shade (rgba(96,104,116,.4)).
-        {
-            const juce::Colour shade = juce::Colour::fromRGB (96, 104, 116);
-            const juce::ColourGradient bottomShade (shade.withAlpha (0.0f), centre.x, disc.getY() + disc.getHeight() * 0.50f,
-                                                    shade.withAlpha (pressed ? 0.5f : 0.40f), centre.x, disc.getBottom(), false);
-            g.setGradientFill (bottomShade);
-            g.fillRect (disc);
-        }
-
-        // Top glass highlight.
-        {
-            const juce::ColourGradient topLight (juce::Colours::white.withAlpha (pressed ? 0.55f : 0.88f), centre.x, disc.getY(),
-                                                 juce::Colours::white.withAlpha (0.0f), centre.x, disc.getY() + 6.0f, false);
-            g.setGradientFill (topLight);
-            g.fillRect (disc.withHeight (6.0f));
-        }
-
-        // Pressed: deeper inner top shadow.
-        if (pressed)
-        {
-            const juce::ColourGradient innerTop (juce::Colours::black.withAlpha (0.30f * pressT), centre.x, disc.getY(),
-                                                 juce::Colours::black.withAlpha (0.0f), centre.x, disc.getY() + 12.0f, false);
-            g.setGradientFill (innerTop);
-            g.fillRect (disc.withHeight (12.0f));
-        }
+        g.setColour (onyx::white.withAlpha (0.05f + 0.04f * hover));
+        g.fillRect (button.withHeight (1.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
+        g.fillRect (button.withTop (button.getBottom() - 1.0f));
     }
 
-    // Rim hairline.
-    g.setColour (onyx::white.withAlpha (pulse ? 0.22f + 0.20f * pulseValue : 0.22f));
-    g.drawEllipse (disc.reduced (0.5f), 1.0f);
-
-    // Face content: scissors, label, sub-label.
+    // Waveform icon.
     {
-        juce::Graphics::ScopedSaveState state (g);
-        juce::Path clip;
-        clip.addEllipse (disc.reduced (2.0f));
-        g.reduceClipRegion (clip);
+        constexpr int bars = 9;
+        const float iconW = std::min (56.0f, button.getWidth() * 0.46f);
+        const float iconH = std::min (24.0f, button.getHeight() * 0.44f);
+        const float startX = button.getCentreX() - iconW * 0.5f;
+        const float cy = button.getCentreY();
+        const auto iconColour = active ? onyx::silver.interpolatedWith (onyx::white, 0.55f + 0.30f * hover)
+                                       : onyx::faint;
+        const float heights[] { 0.42f, 0.78f, 0.56f, 1.0f, 0.70f, 0.90f, 0.50f, 0.74f, 0.38f };
 
-        const float top = discCy - 34.0f * discScale;
-        const auto iconBox = juce::Rectangle<float> (centre.x - 12.0f * discScale, top,
-                                                     24.0f * discScale, 24.0f * discScale);
-        const auto ink = juce::Colour::fromRGB (16, 18, 22);
+        g.setColour (iconColour);
 
-        g.setColour (ink.withAlpha (0.86f));
-        g.strokePath (onyx::scaledPath (onyx::scissorsIconPath(), iconBox, 22.0f),
-                      juce::PathStrokeType (1.5f * iconBox.getWidth() / 24.0f,
-                                            juce::PathStrokeType::curved,
-                                            juce::PathStrokeType::rounded));
+        for (int i = 0; i < bars; ++i)
+        {
+            const float x = startX + (static_cast<float> (i) + 0.5f) * iconW / static_cast<float> (bars);
+            const float halfH = iconH * 0.5f * heights[i];
+            const float barW = std::max (1.8f, iconW / static_cast<float> (bars) * 0.55f);
+            g.fillRoundedRectangle (x - barW * 0.5f, cy - halfH, barW, halfH * 2.0f, 0.9f);
+        }
+    }
 
-        const float content = juce::jlimit (0.0f, 1.0f, contentT);
-        const float contentY = (1.0f - content) * 4.0f * discScale;
-        g.setColour (ink.withAlpha (content));
-        const auto labelFont = onyx::textWidth (onyx::uiFont (16.5f, true, 0.24f), label) <= 148.0f
-                                   ? onyx::uiFont (16.5f, true, 0.24f)
-                                   : onyx::uiFont (13.5f, true, 0.10f);
-        g.setFont (labelFont);
-        g.drawText (onyx::ellipsize (labelFont, label, 148.0f),
-                    juce::Rectangle<float> (centre.x - 76.0f, top + 29.0f * discScale + contentY, 152.0f, 19.0f * discScale),
-                    juce::Justification::centred, false);
+    // Rendering progress bar along the bottom edge.
+    if (rendering)
+    {
+        const float p = juce::jlimit (0.0f, 1.0f, progressShown);
+        const auto barArea = button.reduced (10.0f, 0.0f).withHeight (3.0f).withY (button.getBottom() - 8.0f);
+        g.setColour (onyx::line.withAlpha (0.9f));
+        g.fillRoundedRectangle (barArea, 1.5f);
+        g.setColour (onyx::silver);
+        g.fillRoundedRectangle (barArea.withWidth (std::max (3.0f, barArea.getWidth() * p)), 1.5f);
+    }
 
-        g.setColour (juce::Colour::fromRGB (62, 70, 82).withAlpha (content));
-        g.setFont (onyx::uiFont (9.5f, true, 0.14f));
-        g.drawText (sub.toUpperCase(), juce::Rectangle<float> (centre.x - 76.0f, top + 52.0f * discScale + contentY, 152.0f, 13.0f * discScale),
+    // Caption below the button (PROCESS / RE-SLICE ...).
+    {
+        const auto captionFont = onyx::uiFont (9.5f, true, 0.18f);
+        juce::String caption = label.isNotEmpty() ? label : juce::String ("PROCESS");
+        caption = caption.replace (" ", "");
+        g.setColour (active ? onyx::text.interpolatedWith (onyx::white, 0.3f * hover) : onyx::faint);
+        g.setFont (captionFont);
+        g.drawText (caption.toUpperCase(),
+                    juce::Rectangle<float> (body.getX(), button.getBottom() + 4.0f, body.getWidth(), 15.0f),
                     juce::Justification::centred, false);
     }
 
-    if (discFade)
+    if (fade)
         g.endTransparencyLayer();
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
-        const float focusRadius = ringRadius + 3.25f;
-        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawEllipse (centre.x - focusRadius, centre.y - focusRadius,
-                       focusRadius * 2.0f, focusRadius * 2.0f, 2.0f);
+        g.setColour (onyx::white.withAlpha (0.95f));
+        g.drawRoundedRectangle (button.expanded (2.0f), corner + 2.0f, 1.6f);
     }
 }
 
@@ -3309,8 +3194,8 @@ void VortexChopTile::paint (juce::Graphics& g)
     if (fade)
         g.beginTransparencyLayer (opacity);
 
-    // 4px paint margin keeps the hover lift, drop halo and swap flash inside
-    // the component bounds while the visual tile keeps its 188 x 91 cell.
+    // 4px paint margin keeps hover lift, drop halo and swap flash inside the
+    // component bounds.
     const auto body = bounds.reduced (4.0f).translated (0.0f, -1.5f * hover + 0.8f * press);
     const float content = juce::jlimit (0.0f, 1.0f, contentT);
 
@@ -3319,145 +3204,246 @@ void VortexChopTile::paint (juce::Graphics& g)
         if (dropTarget)
         {
             g.setColour (onyx::white.withAlpha (0.035f * drag));
-            g.fillRoundedRectangle (body.expanded (3.5f), 15.5f);
-            g.setColour (onyx::white.withAlpha (0.045f * drag));
-            g.fillRoundedRectangle (body.expanded (1.8f), 13.8f);
+            g.fillRoundedRectangle (body.expanded (3.0f), 12.0f);
         }
 
         if (flash > 0.001f)
         {
             g.setColour (onyx::white.withAlpha (0.16f * flash));
-            g.fillRoundedRectangle (body.expanded (1.0f + 2.5f * flash), 13.0f + 2.5f * flash);
+            g.fillRoundedRectangle (body.expanded (1.0f + 2.0f * flash), 10.0f + 2.0f * flash);
         }
 
-        g.setColour (onyx::white.withAlpha (dropTarget ? 0.18f * drag
-                                                       : std::max (0.04f * hover, 0.55f * flash)));
-        g.drawRoundedRectangle (body.expanded (0.75f), 12.75f, dropTarget ? 1.3f : 1.0f);
+        g.setColour (onyx::white.withAlpha (dropTarget ? 0.20f * drag : std::max (0.05f * hover, 0.55f * flash)));
+        g.drawRoundedRectangle (body.expanded (0.75f), 9.0f, dropTarget ? 1.3f : 1.0f);
     }
 
+    // Tile plate.
     {
-        const juce::ColourGradient bodyGradient (juce::Colour::fromRGB (23, 26, 32), body.getX(), body.getY(),
-                                                 juce::Colour::fromRGB (16, 18, 22),
-                                                 body.getX() + body.getWidth() * 0.26f, body.getBottom(), false);
+        juce::ColourGradient bodyGradient (juce::Colour::fromRGB (23, 25, 30), body.getX(), body.getY(),
+                                           juce::Colour::fromRGB (11, 12, 15), body.getX(), body.getBottom(), false);
         g.setGradientFill (bodyGradient);
-        g.fillRoundedRectangle (body, 12.0f);
+        g.fillRoundedRectangle (body, 8.0f);
 
         juce::Graphics::ScopedSaveState state (g);
         juce::Path clip;
-        clip.addRoundedRectangle (body, 12.0f);
+        clip.addRoundedRectangle (body, 8.0f);
         g.reduceClipRegion (clip);
-        g.setColour (juce::Colours::white.withAlpha (0.055f + 0.02f * hover));
+        g.setColour (onyx::white.withAlpha (0.05f + 0.025f * hover));
         g.fillRect (body.withHeight (1.0f));
-        g.setColour (juce::Colours::black.withAlpha (0.14f));
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
         g.fillRect (body.withTop (body.getBottom() - 1.0f));
     }
 
-    const auto baseBorder = juce::Colour::fromRGB (34, 38, 45).interpolatedWith (juce::Colour::fromRGB (54, 60, 70), hover);
-    const auto border = baseBorder.interpolatedWith (onyx::white.withAlpha (0.88f), dropTarget ? drag : 0.0f);
+    const auto border = onyx::line.interpolatedWith (onyx::muted, 0.55f * hover)
+                            .interpolatedWith (onyx::white.withAlpha (0.88f), dropTarget ? drag : 0.0f);
     g.setColour (border);
-    g.drawRoundedRectangle (body.reduced (0.5f), 12.0f, dropTarget ? 1.4f : 1.0f);
+    g.drawRoundedRectangle (body.reduced (0.5f), 8.0f, dropTarget ? 1.4f : 1.0f);
 
     if (fxCard)
     {
-        const float innerX = body.getX() + 11.0f;
-        const float innerW = body.getWidth() - 22.0f;
+        // ---- RevChop-style effect card ----
+        const float innerX = body.getX() + 7.0f;
+        const float innerW = std::max (10.0f, body.getWidth() - 14.0f);
         const bool on = fxEnabled;
         const bool previewing = fxDragging;
+        const auto accent = onyx::silver.interpolatedWith (onyx::white, previewing ? 0.55f : 0.15f + 0.25f * hover);
 
         if (previewing)
         {
-            g.setColour (onyx::white.withAlpha (0.55f));
-            g.drawRoundedRectangle (body.reduced (1.0f), 11.5f, 1.3f);
+            g.setColour (onyx::silver.withAlpha (0.75f));
+            g.drawRoundedRectangle (body.reduced (1.0f), 7.5f, 1.3f);
         }
 
-        // Power badge: filled LED when the slot is on, outline when off.
-        const juce::Rectangle<float> badge (innerX, body.getY() + 6.0f, 10.0f, 10.0f);
-
-        if (on)
+        // Header: power icon, effect name, drag dots.
         {
-            g.setColour (onyx::white.withAlpha (0.94f));
-            g.fillRoundedRectangle (badge, 3.0f);
-            g.setColour (juce::Colour::fromRGB (15, 17, 20));
-            g.fillEllipse (badge.getCentreX() - 2.0f, badge.getCentreY() - 2.0f, 4.0f, 4.0f);
+            const float px = innerX + 5.0f;
+            const float py = body.getY() + 11.0f;
+            juce::Path ring;
+            ring.addCentredArc (px, py, 4.2f, 4.2f, 0.0f, juce::degreesToRadians (-62.0f), juce::degreesToRadians (242.0f), true);
+            g.setColour (on ? accent : onyx::ghost);
+            g.strokePath (ring, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (on ? accent : onyx::ghost);
+            g.drawLine (px, py - 6.4f, px, py - 1.6f, 1.4f);
+
+            const float nameX = innerX + 13.0f;
+            const float nameW = std::max (0.0f, innerW - 13.0f - 10.0f);
+            const auto nameFont = onyx::uiFont (8.4f, true, 0.04f);
+            g.setColour (on ? onyx::text : onyx::muted);
+            g.setFont (nameFont);
+            g.drawText (onyx::ellipsize (nameFont, fxEffect.toUpperCase(), nameW),
+                        juce::Rectangle<float> (nameX, body.getY() + 4.0f, nameW, 14.0f),
+                        juce::Justification::centredLeft, false);
+
+            g.setColour (onyx::faint.withAlpha (0.55f));
+
+            for (int col = 0; col < 2; ++col)
+                for (int row = 0; row < 3; ++row)
+                    g.fillEllipse (innerX + innerW - 7.0f + static_cast<float> (col) * 3.4f,
+                                   body.getY() + 7.0f + static_cast<float> (row) * 3.4f, 1.7f, 1.7f);
         }
-        else
+
+        // Display well with a stylised effect curve.
         {
-            g.setColour (juce::Colour::fromRGB (62, 68, 78));
-            g.drawRoundedRectangle (badge, 3.0f, 1.0f);
-            g.fillEllipse (badge.getCentreX() - 1.5f, badge.getCentreY() - 1.5f, 3.0f, 3.0f);
+            const juce::Rectangle<float> well (innerX, body.getY() + 24.0f, innerW, 92.0f);
+            g.setColour (onyx::well);
+            g.fillRoundedRectangle (well, 6.0f);
+            g.setColour (onyx::lineSoft);
+            g.drawRoundedRectangle (well.reduced (0.5f), 5.5f, 1.0f);
+
+            juce::Graphics::ScopedSaveState state (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (well, 6.0f);
+            g.reduceClipRegion (clip);
+
+            const float cy = well.getCentreY();
+            juce::Path wave;
+            const float phase = static_cast<float> (number) * 0.9f + static_cast<float> (fxAmount) * 0.03f;
+            constexpr int steps = 36;
+
+            for (int i = 0; i <= steps; ++i)
+            {
+                const float u = static_cast<float> (i) / static_cast<float> (steps);
+                const float x = well.getX() + 8.0f + (well.getWidth() - 16.0f) * u;
+                const float env = 0.35f + 0.65f * std::sin (u * 3.14159265f);
+                const float shape = std::sin ((u * 6.0f + phase) * 3.14159265f)
+                                    + 0.35f * std::sin ((u * 14.0f + phase * 0.5f) * 3.14159265f);
+                const float y = cy - juce::jlimit (-1.0f, 1.0f, shape * env) * well.getHeight() * 0.28f;
+
+                if (i == 0)
+                    wave.startNewSubPath (x, y);
+                else
+                    wave.lineTo (x, y);
+            }
+
+            g.setColour ((on ? accent : onyx::ghost).withAlpha (previewing ? 1.0f : 0.86f));
+            g.strokePath (wave, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            g.setColour (onyx::line.withAlpha (0.7f));
+            g.fillRect (well.getX() + 8.0f, cy - 0.5f, well.getWidth() - 16.0f, 1.0f);
         }
 
-        // Effect name + slot number.
-        const float numW = 14.0f;
-        const float nameX = innerX + 14.0f;
-        const float nameW = std::max (0.0f, innerW - 14.0f - numW);
-        const auto nameFont = onyx::uiFont (9.5f, true, 0.05f);
-        g.setColour (on ? onyx::text : onyx::muted);
-        g.setFont (nameFont);
-        g.drawText (onyx::ellipsize (nameFont, fxEffect.toUpperCase(), nameW),
-                    juce::Rectangle<float> (nameX, body.getY() + 5.0f, nameW, 12.0f),
-                    juce::Justification::centredLeft, false);
-        g.setColour (onyx::faint.withAlpha (on ? 0.9f : 0.55f));
-        g.setFont (onyx::uiFont (8.0f, true, 0.08f));
-        g.drawText (juce::String (number).paddedLeft ('0', 2),
-                    juce::Rectangle<float> (innerX + innerW - numW, body.getY() + 6.0f, numW, 11.0f),
-                    juce::Justification::centredRight, false);
-
-        // Mode pill on the left, amount (or OFF) on the right.
-        const auto valueFont = onyx::uiFont (9.5f, true, 0.02f);
+        // MIX label and value.
+        const auto valueFont = onyx::uiFont (8.4f, true, 0.04f);
         const auto valueText = on ? juce::String (fxAmount) + "%" : juce::String ("OFF");
-        const float valueW = std::min (innerW, onyx::textWidth (valueFont, valueText) + 2.0f);
-        const float pillMaxW = std::max (0.0f, innerW - valueW - 4.0f);
-        const auto pillFont = onyx::uiFont (7.5f, true, 0.08f);
-        const auto modeText = onyx::ellipsize (pillFont, fxMode.toUpperCase(), std::max (0.0f, pillMaxW - 10.0f));
-        const float pillW = std::min (pillMaxW, onyx::textWidth (pillFont, modeText) + 10.0f);
-        const juce::Rectangle<float> pill (innerX, body.getY() + 22.0f, pillW, 13.0f);
-
-        if (pillW > 6.0f)
-        {
-            g.setColour (juce::Colour::fromRGB (30, 34, 41).withAlpha (on ? 0.95f : 0.55f));
-            g.fillRoundedRectangle (pill, 6.5f);
-            g.setColour (on ? juce::Colour::fromRGB (62, 68, 78) : juce::Colour::fromRGB (40, 44, 51));
-            g.drawRoundedRectangle (pill.reduced (0.5f), 6.0f, 1.0f);
-            g.setColour (on ? onyx::silver : onyx::ghost);
-            g.setFont (pillFont);
-            g.drawText (modeText, pill, juce::Justification::centred, false);
-        }
-
+        g.setColour (onyx::faint);
+        g.setFont (onyx::uiFont (7.8f, true, 0.14f));
+        g.drawText ("MIX", juce::Rectangle<float> (innerX, body.getY() + 121.0f, innerW * 0.5f, 11.0f),
+                    juce::Justification::centredLeft, false);
         g.setColour (on ? onyx::text : onyx::muted);
         g.setFont (valueFont);
-        g.drawText (valueText,
-                    juce::Rectangle<float> (innerX + innerW - valueW, body.getY() + 21.0f, valueW, 14.0f),
+        g.drawText (valueText, juce::Rectangle<float> (innerX, body.getY() + 121.0f, innerW, 11.0f),
                     juce::Justification::centredRight, false);
 
-        // Amount meter with quarter ticks and the post-effect tone marker.
-        const juce::Rectangle<float> meter (innerX, body.getBottom() - 13.0f, innerW, 4.0f);
-        g.setColour (juce::Colour::fromRGB (9, 10, 12).withAlpha (0.90f));
-        g.fillRoundedRectangle (meter, 2.0f);
-        g.setColour (juce::Colour::fromRGB (36, 40, 47));
-        g.drawRoundedRectangle (meter.reduced (0.5f), 1.5f, 1.0f);
-        g.setColour (juce::Colour::fromRGB (44, 49, 57).withAlpha (on ? 0.85f : 0.45f));
-
-        for (const float fraction : { 0.25f, 0.5f, 0.75f })
-            g.fillRect (meter.getX() + meter.getWidth() * fraction, meter.getY() + 1.0f,
-                        1.0f, meter.getHeight() - 2.0f);
-
-        if (on && fxAmount > 0)
+        // Amount pill.
         {
-            const float fillW = std::max (2.0f, meter.getWidth() * (static_cast<float> (fxAmount) / 100.0f));
-            const juce::Rectangle<float> fill (meter.getX(), meter.getY(), fillW, meter.getHeight());
-            g.setColour (onyx::silver.withAlpha (0.94f));
-            g.fillRoundedRectangle (fill, 2.0f);
-            g.setColour (onyx::white.withAlpha (0.90f));
-            g.fillRoundedRectangle (fill.withWidth (std::min (fillW, 4.0f)), 2.0f);
+            const juce::Rectangle<float> pill (innerX, body.getY() + 135.0f, innerW, 18.0f);
+            g.setColour (onyx::bg0.withAlpha (0.9f));
+            g.fillRoundedRectangle (pill, 5.0f);
+            g.setColour (on ? onyx::silver.withAlpha (0.88f) : onyx::line);
+            g.drawRoundedRectangle (pill.reduced (0.5f), 4.5f, 1.0f);
+
+            if (on && fxAmount > 0)
+            {
+                g.setColour (onyx::silver.withAlpha (0.18f));
+                g.fillRoundedRectangle (pill.reduced (1.5f).withWidth (std::max (3.0f, (pill.getWidth() - 3.0f) * static_cast<float> (fxAmount) / 100.0f)), 4.0f);
+            }
+
+            g.setColour (on ? onyx::silver : onyx::ghost);
+            g.setFont (onyx::uiFont (8.6f, true, 0.04f));
+            g.drawText (valueText, pill, juce::Justification::centred, false);
+
+            const float cy2 = pill.getCentreY();
+            juce::Path left, right;
+            left.startNewSubPath (pill.getX() + 8.0f, cy2 - 2.6f);
+            left.lineTo (pill.getX() + 5.4f, cy2);
+            left.lineTo (pill.getX() + 8.0f, cy2 + 2.6f);
+            right.startNewSubPath (pill.getRight() - 8.0f, cy2 - 2.6f);
+            right.lineTo (pill.getRight() - 5.4f, cy2);
+            right.lineTo (pill.getRight() - 8.0f, cy2 + 2.6f);
+            g.setColour ((on ? onyx::silver : onyx::ghost).withAlpha (0.8f));
+            g.strokePath (left, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath (right, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        if (fxTone < 100)
+        // Mode pill.
         {
-            const float toneX = meter.getX() + meter.getWidth() * (static_cast<float> (fxTone) / 100.0f);
-            g.setColour ((on ? onyx::silver : onyx::ghost).withAlpha (0.92f));
-            g.fillRoundedRectangle (juce::jlimit (meter.getX(), meter.getRight() - 2.0f, toneX - 1.0f),
-                                    meter.getY() - 3.0f, 2.0f, 8.0f, 1.0f);
+            const juce::Rectangle<float> pill (innerX, body.getY() + 158.0f, innerW, 18.0f);
+            g.setColour (onyx::bg0.withAlpha (0.9f));
+            g.fillRoundedRectangle (pill, 5.0f);
+            g.setColour (on ? onyx::silver.withAlpha (0.80f) : onyx::line);
+            g.drawRoundedRectangle (pill.reduced (0.5f), 4.5f, 1.0f);
+
+            const auto modeText = onyx::ellipsize (onyx::uiFont (8.2f, true, 0.05f),
+                                                   fxMode.toUpperCase(), std::max (4.0f, pill.getWidth() - 24.0f));
+            g.setColour (on ? onyx::silver : onyx::ghost);
+            g.setFont (onyx::uiFont (8.2f, true, 0.05f));
+            g.drawText (modeText, pill, juce::Justification::centred, false);
+
+            const float cy2 = pill.getCentreY();
+            juce::Path left, right;
+            left.startNewSubPath (pill.getX() + 8.0f, cy2 - 2.6f);
+            left.lineTo (pill.getX() + 5.4f, cy2);
+            left.lineTo (pill.getX() + 8.0f, cy2 + 2.6f);
+            right.startNewSubPath (pill.getRight() - 8.0f, cy2 - 2.6f);
+            right.lineTo (pill.getRight() - 5.4f, cy2);
+            right.lineTo (pill.getRight() - 8.0f, cy2 + 2.6f);
+            g.setColour ((on ? onyx::silver : onyx::ghost).withAlpha (0.8f));
+            g.strokePath (left, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath (right, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        // Two small parameter knobs (amount + tone) at the bottom of the card.
+        {
+            const float knobY = body.getBottom() - 62.0f;
+            constexpr float r = 14.0f;
+            const float centres[2] = { innerX + innerW * 0.28f, innerX + innerW * 0.72f };
+            const float values01[2] = { on ? static_cast<float> (fxAmount) / 100.0f : 0.0f,
+                                        static_cast<float> (fxTone) / 100.0f };
+            const char* const captions[2] = { "MIX", "TONE" };
+
+            for (int k = 0; k < 2; ++k)
+            {
+                const float kx = centres[k];
+                const float ky = knobY;
+                constexpr float start = -135.0f;
+                constexpr float sweep = 270.0f;
+
+                juce::Path track;
+                track.addCentredArc (kx, ky, r + 2.0f, r + 2.0f, 0.0f,
+                                     juce::degreesToRadians (start), juce::degreesToRadians (start + sweep), true);
+                g.setColour (onyx::line.withAlpha (0.95f));
+                g.strokePath (track, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+                if (values01[k] > 0.001f)
+                {
+                    juce::Path fill;
+                    fill.addCentredArc (kx, ky, r + 2.0f, r + 2.0f, 0.0f,
+                                        juce::degreesToRadians (start),
+                                        juce::degreesToRadians (start + sweep * values01[k]), true);
+                    g.setColour (on ? accent : onyx::ghost);
+                    g.strokePath (fill, juce::PathStrokeType (1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+                }
+
+                juce::ColourGradient cap (juce::Colour::fromRGB (84, 91, 103).withAlpha (on ? 1.0f : 0.55f), kx - r * 0.4f, ky - r * 0.5f,
+                                          juce::Colour::fromRGB (12, 14, 17), kx + r * 0.7f, ky + r * 0.8f, false);
+                cap.addColour (0.55f, juce::Colour::fromRGB (30, 33, 39));
+                g.setGradientFill (cap);
+                g.fillEllipse (kx - r, ky - r, r * 2.0f, r * 2.0f);
+                g.setColour (onyx::white.withAlpha (on ? 0.16f : 0.08f));
+                g.drawEllipse (kx - r, ky - r, r * 2.0f, r * 2.0f, 0.8f);
+
+                const float rotation = juce::degreesToRadians (start + sweep * values01[k]);
+                const float dx = std::sin (rotation);
+                const float dy = -std::cos (rotation);
+                g.setColour (on ? onyx::white : onyx::muted);
+                g.drawLine (kx + dx * r * 0.25f, ky + dy * r * 0.25f,
+                            kx + dx * r * 0.78f, ky + dy * r * 0.78f, 1.6f);
+
+                g.setColour (on ? onyx::text : onyx::muted);
+                g.setFont (onyx::uiFont (7.6f, true, 0.12f));
+                g.drawText (captions[k], juce::Rectangle<float> (kx - 26.0f, knobY + r + 6.0f, 52.0f, 11.0f),
+                            juce::Justification::centred, false);
+            }
         }
 
         if (fade)
@@ -3465,79 +3451,74 @@ void VortexChopTile::paint (juce::Graphics& g)
 
         if (hasKeyboardFocus (true) && keyboardFocusVisible)
         {
-            g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-            g.drawRoundedRectangle (bounds.reduced (4.0f).reduced (1.5f), 12.0f, 2.0f);
+            g.setColour (onyx::white.withAlpha (0.95f));
+            g.drawRoundedRectangle (body.reduced (1.5f), 7.0f, 1.8f);
         }
 
         return;
     }
 
-    const float innerX = body.getX() + 11.0f;
-    const float innerW = body.getWidth() - 22.0f;
-    const auto numberText = juce::String (number).paddedLeft ('0', 2);
+    // ---- Chop tile: RevChop-style tall card with big number and waveform ----
+    const bool reversed = tailText == "REV";
+    const auto numberText = juce::String (number);
+    g.setColour ((muted ? onyx::muted : onyx::text).withAlpha (content));
+    g.setFont (onyx::uiFont (14.0f, true, 0.06f));
+    g.drawText (numberText, juce::Rectangle<float> (body.getX(), body.getY() + 7.0f, body.getWidth(), 18.0f),
+                juce::Justification::centred, false);
 
-    g.setColour (muted ? onyx::muted : onyx::text);
-    g.setFont (onyx::uiFont (13.0f, true, 0.08f));
-    g.drawText (numberText, juce::Rectangle<float> (innerX, body.getY() + 6.0f, 30.0f, 17.0f),
-                juce::Justification::centredLeft, false);
-
-    g.setColour (onyx::faint);
-    g.setFont (onyx::uiFont (8.5f, true, 0.10f));
-    g.drawText (tailText.isNotEmpty() ? tailText
-                                      : (sourceSlice < 0 ? juce::String ("EMPTY")
-                                                         : "S" + juce::String (sourceSlice + 1).paddedLeft ('0', 2)),
-                juce::Rectangle<float> (innerX + 30.0f, body.getY() + 8.0f, 62.0f, 14.0f),
-                juce::Justification::centredLeft, false);
-
-    // Drag grip: 2 x 3 dots, top-right.
-    {
-        const float gx = body.getRight() - 11.0f - 6.0f;
-        const float gy = body.getY() + 10.0f;
-        g.setColour (onyx::faint.withAlpha (0.45f));
-
-        for (int col = 0; col < 2; ++col)
-            for (int row = 0; row < 3; ++row)
-                g.fillEllipse (gx + static_cast<float> (col) * 4.0f, gy + static_cast<float> (row) * 4.0f, 2.0f, 2.0f);
-    }
-
-    const auto detailFont = onyx::uiFont (8.5f, false, 0.07f);
-    g.setColour ((muted ? onyx::err.withAlpha (0.85f) : onyx::muted).withAlpha (content));
-    g.setFont (detailFont);
-    g.drawText (onyx::ellipsize (detailFont, detail.toUpperCase(), innerW),
-                juce::Rectangle<float> (innerX, body.getY() + 23.0f + (1.0f - content) * 2.0f, innerW, 12.0f),
-                juce::Justification::centredLeft, false);
-
-    const juce::Rectangle<float> waveArea (innerX, body.getBottom() - 8.0f - 25.0f, innerW, 25.0f);
+    const float innerX = body.getX() + 7.0f;
+    const float innerW = std::max (8.0f, body.getWidth() - 14.0f);
+    const juce::Rectangle<float> waveArea (innerX, body.getY() + 30.0f, innerW,
+                                           std::max (20.0f, body.getHeight() - 42.0f));
 
     if (peaks.empty())
     {
-        g.setColour (juce::Colour::fromRGB (36, 39, 45).withAlpha (0.7f * content));
-        g.fillRect (waveArea.getX(), waveArea.getCentreY(), waveArea.getWidth(), 1.0f);
+        const auto emptyArea = waveArea.withSizeKeepingCentre (waveArea.getWidth(),
+                                                               std::min (waveArea.getHeight(), 56.0f));
+        onyx::drawDashedRoundedRect (g, emptyArea, 6.0f, onyx::line.withAlpha (0.9f), 1.0f, 3.0f, 3.0f);
+
+        if (muted || sourceSlice < 0)
+        {
+            g.setColour (onyx::ghost.withAlpha (0.85f * content));
+            g.setFont (onyx::uiFont (7.6f, true, 0.14f));
+            g.drawText (muted ? "MUTED" : "EMPTY", waveArea, juce::Justification::centred, false);
+        }
     }
     else
     {
-        onyx::fillWaveGradient (g, peaks, waveArea, (muted ? 0.22f : 1.0f) * content, 0.94f);
+        const auto waveColourTop = reversed ? onyx::white : onyx::silver;
+        const auto waveColourBottom = reversed ? onyx::silver : onyx::muted;
+        const float waveOpacity = (muted ? 0.22f : 1.0f) * content;
+        const auto path = onyx::waveAreaPath (peaks, waveArea, 0.96f);
+
+        if (! path.isEmpty())
+        {
+            juce::ColourGradient gradient (waveColourTop.withAlpha (0.95f * waveOpacity), waveArea.getX(), waveArea.getY(),
+                                           waveColourBottom.withAlpha (0.72f * waveOpacity), waveArea.getX(), waveArea.getBottom(), false);
+            g.setGradientFill (gradient);
+            g.fillPath (path);
+        }
     }
 
     if (muted)
     {
-        g.setColour (onyx::err.withAlpha (0.60f));
+        g.setColour (onyx::err.withAlpha (0.65f));
         g.drawLine (waveArea.getX(), waveArea.getCentreY(), waveArea.getRight(), waveArea.getCentreY(), 1.0f);
     }
 
     if (dropTarget)
     {
         g.setColour (juce::Colours::black.withAlpha (0.52f * drag));
-        g.fillRoundedRectangle (body, 12.0f);
+        g.fillRoundedRectangle (body, 8.0f);
 
-        const auto pill = body.withSizeKeepingCentre (juce::jmin (body.getWidth() - 24.0f, 96.0f), 24.0f);
+        const auto pill = body.withSizeKeepingCentre (juce::jmin (body.getWidth() - 8.0f, 58.0f), 18.0f);
         g.setColour (onyx::white.withAlpha (0.12f * drag));
-        g.fillRoundedRectangle (pill, 12.0f);
+        g.fillRoundedRectangle (pill, 9.0f);
         g.setColour (onyx::white.withAlpha (0.86f * drag));
-        g.drawRoundedRectangle (pill.reduced (0.5f), 12.0f, 1.0f);
+        g.drawRoundedRectangle (pill.reduced (0.5f), 8.5f, 1.0f);
         g.setColour (onyx::white.withAlpha (0.92f * drag));
-        g.setFont (onyx::uiFont (8.5f, true, 0.12f));
-        g.drawText ("PLACE HERE", pill, juce::Justification::centred, false);
+        g.setFont (onyx::uiFont (7.0f, true, 0.08f));
+        g.drawText ("PLACE", pill, juce::Justification::centred, false);
     }
 
     if (fade)
@@ -3545,7 +3526,7 @@ void VortexChopTile::paint (juce::Graphics& g)
 
     if (hasKeyboardFocus (true) && keyboardFocusVisible)
     {
-        g.setColour (juce::Colour::fromRGB (238, 242, 248).withAlpha (0.95f));
-        g.drawRoundedRectangle (bounds.reduced (4.0f).reduced (1.5f), 12.0f, 2.0f);
+        g.setColour (onyx::white.withAlpha (0.95f));
+        g.drawRoundedRectangle (body.reduced (1.5f), 7.0f, 1.8f);
     }
 }

@@ -95,6 +95,9 @@ public:
     /** Draws the button as a segment inside a segmented control track. */
     void setSegment (bool shouldBeSegment);
 
+    /** Flat style: only the label is painted (used inside the preset pill). */
+    void setFlat (bool shouldBeFlat);
+
     /** Fires when the pointer is dragged more than a few pixels (external drags). */
     std::function<void()> onDragStart;
 
@@ -125,6 +128,7 @@ private:
     bool selected = false;
     bool pill = false;
     bool segment = false;
+    bool flat = false;
     bool dragBegan = false;
     double lastTickMs = 0.0;
 };
@@ -190,6 +194,13 @@ public:
     bool isInteractive() const noexcept { return interactive; }
     void stepForAccessibility (int direction);
 
+    /** Sets the dial diameter in pixels (large FADE/MIX dials, small FX dials). */
+    void setDialDiameter (int diameter);
+
+    /** Horizontal slider style for the PITCH / OUTPUT / FX MIX controls. */
+    void setHorizontal (bool shouldBeHorizontal);
+    bool isHorizontal() const noexcept { return horizontal; }
+
     std::function<void (int)> onChange;
     std::function<void()> onReset;
 
@@ -219,6 +230,9 @@ private:
     bool interactive = true;
     bool pressed = false;
     bool dragging = false;
+    bool horizontal = false;
+    int dialDiameter = 58;
+    float dragStartX = 0.0f;
     float dragStartY = 0.0f;
     float dragStartIndex = 0.0f;
     float hoverT = 0.0f;
@@ -913,10 +927,10 @@ private:
     VortexGhostButton renderFolderButton { "Renders" };
     VortexGhostButton variationsTab { "Variations" };
     VortexGhostButton arrangementsTab { "Arrange" };
-    VortexGhostButton chopsTab { "Chops" };
+    VortexGhostButton chopsTab { "CHOPS" };
     VortexGhostButton fxTab { "FX" };
-    VortexGhostButton chopPrevButton { "Prev" };
-    VortexGhostButton chopNextButton { "Next" };
+    VortexGhostButton chopPrevButton { "<" };
+    VortexGhostButton chopNextButton { ">" };
     VortexGhostButton generateButton { "Generate" };
     VortexGhostButton undoButton { "Undo" };
     VortexGhostButton redoButton { "Redo" };
@@ -944,10 +958,10 @@ private:
     VortexGhostButton lengthTransientButton { "Transient" };
 
     // FX page header toggles.
-    VortexGhostButton fxBypassButton { "Bypass All" };
-    VortexGhostButton fxCollapseButton { "Collapse" };
+    VortexGhostButton fxBypassButton { "Bypass All FX" };
+    VortexGhostButton fxCollapseButton { "Collapse Unused" };
     VortexGhostButton fxOnlyButton { "FX Only" };
-    VortexGhostButton fxTailButton { "Tail" };
+    VortexGhostButton fxTailButton { "Include FX Tail" };
 
     int chopLengthMode = -1;
     int transientSensitivity = 50;
