@@ -6,6 +6,16 @@ separate release line.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-25
+
+### Fixed
+
+- FX cards now show on the FX page before a sample is sliced.
+- FX page hides the chop-only controls (FADE knob, PROCESS column, empty pad).
+- FX header toggles read as proper buttons; MIX slider no longer crowds them.
+- Footer slider tick labels are no longer clipped at the edges.
+- Removed the hard-edged glow rectangles behind the right column.
+
 ## [1.6.0] - 2026-12-25
 
 ### Changed

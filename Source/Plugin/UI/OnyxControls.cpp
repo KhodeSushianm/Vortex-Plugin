@@ -1234,7 +1234,10 @@ void VortexKnob::paint (juce::Graphics& g)
                 const auto tickText = juce::String (signedValue && tickValue > 0 ? "+" : "") + juce::String (tickValue);
 
                 g.setColour (onyx::faint.withAlpha (0.80f));
-                g.drawText (tickText, juce::Rectangle<float> (x - 22.0f, trackY + 13.0f, 44.0f, 11.0f),
+                // The end labels sit inside the track so they are never clipped
+                // by the left or right edge of the knob bounds.
+                const float labelX = i == 0 ? trackX : (i == 4 ? trackX + trackW - 44.0f : x - 22.0f);
+                g.drawText (tickText, juce::Rectangle<float> (labelX, trackY + 13.0f, 44.0f, 11.0f),
                             (i == 0 ? juce::Justification::centredLeft
                                     : (i == 4 ? juce::Justification::centredRight : juce::Justification::centred)), false);
             }

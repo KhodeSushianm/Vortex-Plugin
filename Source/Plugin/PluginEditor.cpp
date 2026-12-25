@@ -1793,7 +1793,7 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
 
     auto wireFxToggle = [this] (VortexGhostButton& button, int which)
     {
-        button.setSegment (true);
+        button.setSegment (false);
         button.onClick = [this, which] { applyFxToggle (which, ! (which == 0 ? fxBypassAll : (which == 1 ? fxCollapseUnused
                                                                                                     : (which == 2 ? fxOnly : includeFxTail)))); };
         surface->addAndMakeVisible (button);
@@ -2202,17 +2202,18 @@ void VortexAudioProcessorEditor::paintDisplay (juce::Graphics& g) const
             g.drawEllipse (cx - r, cy - r * 0.82f, r * 2.0f, r * 1.64f, 1.0f);
         }
 
-        // Accent glows at the left and right edges of the pad.
+        // Soft accent glows at the left and right edges of the pad. Radial so
+        // they fade out completely and never read as a hard rectangle.
         {
-            const juce::ColourGradient leftGlow (onyx::silver.withAlpha (0.10f), 196.0f, cy - 10.0f,
-                                                 onyx::silver.withAlpha (0.0f), 230.0f, cy - 10.0f, true);
+            const juce::ColourGradient leftGlow (onyx::silver.withAlpha (0.075f), 198.0f, cy,
+                                                 onyx::silver.withAlpha (0.0f), 318.0f, cy, true);
             g.setGradientFill (leftGlow);
-            g.fillRect (162.0f, cy - 70.0f, 68.0f, 120.0f);
+            g.fillEllipse (78.0f, cy - 130.0f, 240.0f, 260.0f);
 
-            const juce::ColourGradient rightGlow (onyx::silver.withAlpha (0.0f), 750.0f, cy - 10.0f,
-                                                  onyx::silver.withAlpha (0.10f), 784.0f, cy - 10.0f, true);
+            const juce::ColourGradient rightGlow (onyx::silver.withAlpha (0.075f), 782.0f, cy,
+                                                  onyx::silver.withAlpha (0.0f), 902.0f, cy, true);
             g.setGradientFill (rightGlow);
-            g.fillRect (750.0f, cy - 70.0f, 68.0f, 120.0f);
+            g.fillEllipse (662.0f, cy - 130.0f, 240.0f, 260.0f);
         }
 
         // Faint diagonal hatch.
@@ -2281,6 +2282,10 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
 {
     const auto state = viewState();
 
+    // The FX page shows the rack cards, so it never paints the empty chop pad.
+    if (fxMode && ! chopsMode)
+        return;
+
     if (! chopsMode && (state == ViewState::Ready || state == ViewState::Stale))
         return;
 
@@ -2301,11 +2306,11 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
         {
             case ViewState::Empty:
                 title = "Nothing to chop yet";
-                body = "Drop a melodic sample above, choose the grid, then press SLICE.";
+                body = "Drop a melodic sample or press NEW SOURCE, choose the length, then press PROCESS.";
                 break;
 
             case ViewState::Analysed:
-                title = "Press slice first";
+                title = "Press process first";
                 body = "Render the loop, then edit its chops here.";
                 break;
 
@@ -2343,7 +2348,7 @@ void VortexAudioProcessorEditor::paintGridEmptyNote (juce::Graphics& g) const
         {
             case ViewState::Empty:
                 title = "Nothing sliced yet";
-                body = "Drop a melodic sample above, choose the grid, then press SLICE.";
+                body = "Drop a melodic sample or press NEW SOURCE, choose the length, then press PROCESS.";
                 break;
 
             case ViewState::Analysed:
@@ -2584,10 +2589,10 @@ void VortexAudioProcessorEditor::layoutSurface()
             { 324 + i * lengthButtonW, 85, lengthButtonW, 20 }));
 
     // FX page header controls.
-    fxCollapseButton.setBounds (VortexGhostButton::layoutBounds ({ 318, 80, 118, 26 }));
-    fxOnlyButton.setBounds (VortexGhostButton::layoutBounds ({ 444, 80, 74, 26 }));
-    fxBypassButton.setBounds (VortexGhostButton::layoutBounds ({ 774, 80, 172, 26 }));
-    fxTailButton.setBounds (VortexGhostButton::layoutBounds ({ 774, 500, 172, 26 }));
+    fxCollapseButton.setBounds (VortexGhostButton::layoutBounds ({ 318, 80, 118, 24 }));
+    fxOnlyButton.setBounds (VortexGhostButton::layoutBounds ({ 442, 80, 74, 24 }));
+    fxBypassButton.setBounds (VortexGhostButton::layoutBounds ({ 776, 80, 170, 24 }));
+    fxTailButton.setBounds (VortexGhostButton::layoutBounds ({ 404, 504, 172, 24 }));
 
     // Footer: FADE inside the panel left, MIX on the panel bottom edge, PITCH
     // and OUTPUT sliders in the footer, master filter in FX mode.
@@ -2597,7 +2602,7 @@ void VortexAudioProcessorEditor::layoutSurface()
 
     if (fxPage)
     {
-        mixKnob.setBounds (520, 66, 200, 48);
+        mixKnob.setBounds (524, 73, 188, 44);
         masterHpKnob.setBounds (322, 566, 80, 96);
         masterLpKnob.setBounds (580, 566, 80, 96);
     }
@@ -2878,6 +2883,11 @@ void VortexAudioProcessorEditor::applyStateToUi()
     // grid stay available while chopping; in FX mode the column carries the
     // master filter instead (switch to Chops to change bars/grid).
     const bool fxPageActive = fxMode && ! chopsMode;
+    fadeKnob.setVisible (! fxPageActive);
+    heroButton.setVisible (! fxPageActive);
+    previewButton.setVisible (! fxPageActive);
+    exportTile.setVisible (! fxPageActive);
+    loadButton.setVisible (! fxPageActive);
     barsKnob.setVisible (false);
     gridKnob.setVisible (false);
     transposeKnob.setVisible (false);
@@ -5186,7 +5196,9 @@ void VortexAudioProcessorEditor::onChopsFinished (vortex::AudioClip audio, const
 void VortexAudioProcessorEditor::updateChopTiles()
 {
     const auto state = viewState();
-    const bool active = (chopsMode || fxMode) && state == ViewState::Ready;
+    // The FX rack is always visible, even before a sample is loaded; chop tiles
+    // only exist once a loop is rendered.
+    const bool active = fxMode || (chopsMode && state == ViewState::Ready);
     const bool busy = job != nullptr || chopsRendering;
     const int pageStart = fxMode ? 0 : chopsPage * m::padSlots;
 
