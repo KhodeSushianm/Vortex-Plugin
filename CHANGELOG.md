@@ -6,6 +6,13 @@ separate release line.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
+### Changed
+
+- New RevChop-style appearance: top bar, mode switch, chop tiles, FX cards,
+  sliders and footer. The Onyx colour palette is unchanged.
+
 ### Added
 
 - Centered preset browser from the top-bar `PRESET` button: `CHOP PRESETS` and
