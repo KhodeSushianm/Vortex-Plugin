@@ -1630,6 +1630,26 @@ VortexAudioProcessorEditor::VortexAudioProcessorEditor (VortexAudioProcessor& p)
     presetButton.setFlat (true);
     surface->addAndMakeVisible (presetButton);
 
+    // RevChop-style glyphs on the top-bar actions.
+    generateButton.setIcon (VortexGhostButton::Icon::dice, true);
+    undoButton.setIcon (VortexGhostButton::Icon::undo, false);
+    redoButton.setIcon (VortexGhostButton::Icon::redo, false);
+
+    settingsButton.setExplicitFocusOrder (34);
+    settingsButton.setTitle ("Settings");
+    settingsButton.setDescription ("Open the renders folder menu.");
+    settingsButton.setTooltip ("Settings: renders folder and project folder.");
+    settingsButton.onClick = [this] { showRenderFolderMenu(); };
+    settingsButton.setIcon (VortexGhostButton::Icon::gear, false);
+    surface->addAndMakeVisible (settingsButton);
+
+    bypassButton.setExplicitFocusOrder (35);
+    bypassButton.setTitle ("Bypass FX");
+    bypassButton.setDescription ("Skip the whole effect rack and master filter.");
+    bypassButton.setTooltip ("Bypass all FX (applies instantly to the current output).");
+    bypassButton.onClick = [this] { applyFxToggle (0, ! fxBypassAll); };
+    surface->addAndMakeVisible (bypassButton);
+
     // Bottom strip: the wide export tile accepts a drag into the DAW.
     exportTile.setExplicitFocusOrder (22);
     exportTile.setTitle ("Drag to export");
@@ -2088,23 +2108,25 @@ void VortexAudioProcessorEditor::paintTopBar (juce::Graphics& g) const
         g.fillPath (heart);
     }
 
-    // Status LED and status label at the far right.
+    // "2x OS" quality pill between the settings gear and BYPASS, then the
+    // status LED at the far right (the RevChop top-bar order).
+    {
+        const juce::Rectangle<float> pill (758.0f, 13.0f, 58.0f, 26.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRoundedRectangle (pill.translated (0.0f, 1.0f), pill.getHeight() * 0.5f);
+        g.setColour (juce::Colour::fromRGB (20, 22, 27));
+        g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+        g.setColour (onyx::silver.withAlpha (0.55f));
+        g.drawRoundedRectangle (pill.reduced (0.5f), pill.getHeight() * 0.5f - 0.5f, 1.0f);
+        g.setColour (onyx::text);
+        g.setFont (onyx::uiFont (9.5f, true, 0.10f));
+        g.drawText ("2x OS", pill, juce::Justification::centred, false);
+    }
+
+    // Status LED at the far right.
     {
         const auto state = viewState();
-        const auto label = statusLabel().toUpperCase();
-        const auto statusFont = onyx::uiFont (9.5f, true, 0.14f);
-        const float statusW = onyx::textWidth (statusFont, label);
-        const float rightEdge = m::designW - 34.0f;
-        const float textX = rightEdge - statusW;
-        const float textIn = juce::jlimit (0.0f, 1.0f, chromeTextT);
-        const float textAlpha = 0.40f + 0.60f * textIn;
-
-        g.setColour ((statusWarning ? onyx::err : onyx::muted).withMultipliedAlpha (textAlpha));
-        g.setFont (statusFont);
-        g.drawText (label, juce::Rectangle<float> (textX - 2.0f, 0.0f, statusW + 4.0f, barHeight),
-                    juce::Justification::centredLeft, false);
-
-        const juce::Point<float> led (rightEdge + 6.0f, barHeight * 0.5f);
+        const juce::Point<float> led (960.0f, barHeight * 0.5f);
         juce::Colour ledColour = onyx::ghost;
         bool glow = false;
 
@@ -2569,6 +2591,8 @@ void VortexAudioProcessorEditor::layoutSurface()
     undoButton.setBounds (VortexGhostButton::layoutBounds ({ 562, 11, 42, 30 }));
     redoButton.setBounds (VortexGhostButton::layoutBounds ({ 608, 11, 42, 30 }));
     seedButton.setBounds (VortexIconButton::layoutBounds ({ 660, 13, 26, 26 }));
+    settingsButton.setBounds (VortexGhostButton::layoutBounds ({ 712, 11, 34, 30 }));
+    bypassButton.setBounds (VortexGhostButton::layoutBounds ({ 830, 11, 76, 30 }));
 
     // Right action column inside the panel: PROCESS, audition, drag, NEW SOURCE.
     heroButton.setBounds (VortexHeroButton::layoutBounds ({ 800, 206, 152, 92 }));
@@ -2932,6 +2956,9 @@ void VortexAudioProcessorEditor::applyStateToUi()
     undoButton.setEnabled (! busy && ! chopUndoStack.empty());
     redoButton.setEnabled (! busy && ! chopRedoStack.empty());
     presetButton.setEnabled (! busy);
+    settingsButton.setEnabled (! busy);
+    bypassButton.setEnabled (! busy);
+    bypassButton.setSelected (fxBypassAll);
 
     {
         // RevChop shows the loaded preset name in the top bar; fall back to

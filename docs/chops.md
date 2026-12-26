@@ -27,14 +27,23 @@ frames.
 
 ## UI behaviour
 
-- The `CHOPS | FX` switch sits in the pad header.
-- The pad follows the RevChop arrangement: a full-width `FORWARD` row of eight
-  chops sits above a `REVERSED` row of the same eight chops. Chops are numbered
-  in output order and shown eight per page with a mini waveform and pager
-  controls. Mouse wheel over a tile turns pages.
+- The `CHOPS | FX` switch sits at the top-left of the main panel; the compact
+  Chops page is the default view.
+- The `CHOP MODE / LENGTH` segmented control (1/4 Bar, 1/2 Bar, 1 Bar, 2 Bars,
+  4 Bars, Transient) sits at the top-centre of the panel, with the FADE dial on
+  the left.
+- The pad follows the RevChop arrangement: a `FORWARD` row of eight tall chops
+  sits above a `REVERSED` row of the same eight chops. Chops are numbered in
+  output order and shown eight per page with a mini waveform and a small page
+  caption. Mouse wheel over a tile turns pages.
 - Clicking a chop in the `REVERSED` row flips that slot between forward and
   reverse, so the lower row is a one-click reverse for the upper row.
-- The `NEXT` and `PREV` pills sit at the right end of the pad header.
+- The previous / next page arrows sit at the right end of the top-bar preset
+  pill, next to the preset name and favourite heart.
+- The top bar also carries undo/redo glyph buttons, the settings gear (renders
+  folder menu), the `2x OS` pill, the global BYPASS toggle and the status LED.
+- The bottom strip carries PITCH and OUTPUT horizontal sliders around the large
+  central MIX dial, with a value pill under each dial.
 - Left-click drag carries a translucent copy of the tile and places that chop
   in the slot under the cursor. The source slot keeps its chop, so the same
   chop can fill several slots.
@@ -44,10 +53,11 @@ frames.
 - The `RANDOM` button in the right column (or `Shuffle Pad`) builds a seeded
   random pad: random slices, rests, reverses, pitch shifts and repeats. The
   same seed always builds the same pad, and the seed row shows its value.
-- The hero button becomes `RENDER CHOPS`. Rendering runs on a worker thread and
-  can be cancelled with Escape or the load/cancel button.
-- When rendering finishes, a final-output tile appears. Click it (or press
-  Space) to audition the final loop, or drag it to the host.
+- The right-column button becomes PROCESS. Rendering runs on a worker thread
+  and can be cancelled with Escape or the load/cancel button.
+- When rendering finishes, the DRAG TO EXPORT tile and the preview button are
+  enabled. Click preview (or press Space) to audition the final loop, or drag
+  the tile to the host.
 - Copying/exporting in Chops mode writes only the final loop as a 24-bit WAV
   with an ACID chunk, named with the normal loop metadata plus `_Chops`. No
   per-chop WAV files or slice folders are written.

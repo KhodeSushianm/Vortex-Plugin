@@ -39,8 +39,20 @@ stores favourites and user chop/FX presets in session XML v10.
 | 5 | Intelligent arrangement: four feature-aware arrangements + Arrange mode | ✅ done (v1.2.0) |
 | 6-7 | Chops mode, memory/CPU/UX improvements, test hardening | ✅ done (v1.1.0) |
 
-Current build: **v1.5.0** in `CMakeLists.txt`, with the RevChop-style eight-slot
+Current build: **v1.6.1** in `CMakeLists.txt`, with the RevChop-style eight-slot
 chop pad, eight-slot/fourteen-effect FX rack, preset browser and session XML v10.
+
+The editor is a compact single-panel RevChop layout in the Onyx palette: a top
+bar (two-tone wordmark, preset pill with page arrows, GENERATE with a dice
+glyph, undo/redo glyph buttons, shuffle, settings gear, `2x OS` pill, BYPASS and
+a status LED), a `CHOPS | FX` tab switch, the centred `CHOP MODE / LENGTH`
+segmented control with a FADE dial, a two-row pad of eight tall chips per row
+(`FORWARD` above `REVERSED`) over concentric rings, a right column with
+PROCESS / audition / DRAG TO EXPORT / NEW SOURCE, and a bottom strip with
+PITCH and OUTPUT horizontal sliders around the large central MIX dial. The FX
+page swaps the pad for eight tall effect cards with display graphs and two
+parameter knobs, and the footer swaps MIX for the master HP/LP filter. The
+earlier waveform/hero pipeline stays in the code base but is hidden.
 
 ## What v1.1.0 does
 
