@@ -7,10 +7,11 @@ rack you set.
 ## Use
 
 1. Press `SLICE` to render the loop.
-2. Open `FX`. The rack shows eight cards in a single row. Each card shows a
-   power LED (filled when on, outline when off), the slot number, effect name,
-   mode pill, amount readout (`OFF` when disabled) and an amount meter with
-   quarter ticks plus a Tone marker when Tone is below 100.
+2. Open `FX`. The rack shows eight tall cards in a single row. Each card shows a
+   power icon (filled when on, outline when off), the effect name, drag dots,
+   a display well with a stylised effect curve, amount and mode pills, and
+   Amount / Tone parameter controls at the bottom (the amount readout shows
+   `OFF` when the slot is disabled).
 3. Click a card to turn that slot on or off, drag horizontally on a card
    (about 2 px per percent, clamped 0..100) or roll the mouse wheel over it to
    nudge the amount in 5% steps. Dragging or wheeling a disabled slot enables
@@ -27,10 +28,12 @@ rack you set.
      PRESET browser).
    * `Reset` – effect amount back to 50, mode to Std and slot off.
    * `Clear Rack` – all eight slots off and back to their default effects.
-4. Use the global FX page controls: `BYPASS ALL FX`, `COLLAPSE UNUSED`,
-   `FX ONLY` (wet signal without the dry loop), `INCLUDE FX TAIL` (append two
-   seconds of silence so delays and reverbs ring out), `FX MIX` (scales every
-   enabled slot) and the master HP/LP filter knobs.
+4. Use the global FX page controls: `COLLAPSE UNUSED` and `BYPASS ALL FX` on
+   the header row beside `FX MIX` (scales every enabled slot), `FX ONLY` (wet
+   signal without the dry loop) on the header row, `INCLUDE FX TAIL` (append two
+   seconds of silence so delays and reverbs ring out) under the cards, and the
+   master HP/LP filter knobs in the footer where Chops keeps the central MIX
+   dial. The top-bar BYPASS pill also mirrors the global rack bypass.
 5. Press `PROCESS`. The rack runs in slot order, front to back, then the final
    WAV is written and can be auditioned or dragged to the DAW.
 

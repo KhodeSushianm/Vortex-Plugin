@@ -98,6 +98,13 @@ public:
     /** Flat style: only the label is painted (used inside the preset pill). */
     void setFlat (bool shouldBeFlat);
 
+    /** Optional glyph drawn beside (or instead of) the text label. */
+    enum class Icon { none, dice, undo, redo, gear, chevronLeft, chevronRight, chevronDown, waveReverse };
+
+    /** Sets the glyph. When drawLabel is false the button becomes icon-only. */
+    void setIcon (Icon newIcon, bool drawLabel = true);
+    Icon getIcon() const noexcept { return icon; }
+
     /** Fires when the pointer is dragged more than a few pixels (external drags). */
     std::function<void()> onDragStart;
 
@@ -130,6 +137,8 @@ private:
     bool segment = false;
     bool flat = false;
     bool dragBegan = false;
+    Icon icon = Icon::none;
+    bool drawIconLabel = true;
     double lastTickMs = 0.0;
 };
 
@@ -935,6 +944,8 @@ private:
     VortexGhostButton undoButton { "Undo" };
     VortexGhostButton redoButton { "Redo" };
     VortexGhostButton presetButton { "Preset" };
+    VortexGhostButton settingsButton { "Settings" };
+    VortexGhostButton bypassButton { "Bypass" };
     VortexPresetBrowser presetBrowser;
     VortexGhostButton exportTile { "Drag to export" };
 

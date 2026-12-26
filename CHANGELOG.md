@@ -6,6 +6,18 @@ separate release line.
 
 ## [Unreleased]
 
+### Added
+
+- Top-bar glyphs: GENERATE shows a dice, undo/redo use curved-arrow glyphs and
+  the settings gear opens the renders folder menu.
+- Top-bar settings gear, `2x OS` quality pill, global BYPASS toggle and the
+  compact status LED to the right of the RevChop action cluster.
+
+### Changed
+
+- README and the Chops/FX guides now describe the 1.6 compact RevChop layout
+  instead of the hidden waveform/hero pipeline.
+
 ## [1.6.1] - 2026-12-25
 
 ### Fixed

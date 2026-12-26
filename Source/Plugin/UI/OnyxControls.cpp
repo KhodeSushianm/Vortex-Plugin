@@ -61,6 +61,129 @@ bool showsFocusRing (juce::Component::FocusChangeType cause) noexcept
     return cause != juce::Component::FocusChangeType::focusChangedByMouseClick;
 }
 
+void drawGhostIcon (juce::Graphics& g, VortexGhostButton::Icon icon, juce::Rectangle<float> area, juce::Colour colour)
+{
+    using Icon = VortexGhostButton::Icon;
+    const float s = std::min (area.getWidth(), area.getHeight());
+    const auto c = area.getCentre();
+
+    if (s <= 2.0f || icon == Icon::none)
+        return;
+
+    g.setColour (colour);
+    const juce::PathStrokeType stroke (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+
+    switch (icon)
+    {
+        case Icon::dice:
+        {
+            const float d = s * 0.92f;
+            const auto r = juce::Rectangle<float> (c.x - d * 0.5f, c.y - d * 0.5f, d, d);
+            g.fillRoundedRectangle (r, d * 0.26f);
+            g.setColour (juce::Colour::fromRGB (14, 16, 20));
+            const float pr = d * 0.085f;
+            const float off = d * 0.24f;
+            const juce::Point<float> pips[] { { c.x - off, c.y - off }, { c.x + off, c.y - off },
+                                              { c.x, c.y }, { c.x - off, c.y + off }, { c.x + off, c.y + off } };
+
+            for (const auto& p : pips)
+                g.fillEllipse (p.x - pr, p.y - pr, pr * 2.0f, pr * 2.0f);
+
+            break;
+        }
+        case Icon::undo:
+        case Icon::redo:
+        {
+            const bool redo = icon == Icon::redo;
+            const float side = redo ? 1.0f : -1.0f;
+            const float r = s * 0.32f;
+            const float cy = c.y + s * 0.04f;
+            juce::Path arc;
+            arc.addCentredArc (c.x, cy, r, r, 0.0f,
+                               juce::degreesToRadians (-105.0f), juce::degreesToRadians (90.0f), true);
+            g.strokePath (arc, stroke);
+
+            const juce::Point<float> tip (c.x + side * r * 0.95f, cy - r * 0.16f);
+            juce::Path head;
+            head.startNewSubPath (tip.x - side * s * 0.17f, tip.y - s * 0.13f);
+            head.lineTo (tip.x, tip.y);
+            head.lineTo (tip.x - side * s * 0.17f, tip.y + s * 0.13f);
+            g.strokePath (head, stroke);
+            break;
+        }
+        case Icon::gear:
+        {
+            const float r = s * 0.33f;
+            const float inner = s * 0.13f;
+            g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 1.6f);
+
+            for (int i = 0; i < 8; ++i)
+            {
+                const float a = juce::MathConstants<float>::twoPi * static_cast<float> (i) / 8.0f;
+                const float dx = std::sin (a);
+                const float dy = -std::cos (a);
+                g.drawLine (c.x + dx * r * 0.84f, c.y + dy * r * 0.84f,
+                            c.x + dx * r * 1.42f, c.y + dy * r * 1.42f, 2.0f);
+            }
+
+            g.drawEllipse (c.x - inner, c.y - inner, inner * 2.0f, inner * 2.0f, 1.4f);
+            break;
+        }
+        case Icon::chevronLeft:
+        case Icon::chevronRight:
+        case Icon::chevronDown:
+        {
+            juce::Path p;
+
+            if (icon == Icon::chevronLeft)
+            {
+                p.startNewSubPath (c.x + s * 0.11f, c.y - s * 0.24f);
+                p.lineTo (c.x - s * 0.12f, c.y);
+                p.lineTo (c.x + s * 0.11f, c.y + s * 0.24f);
+            }
+            else if (icon == Icon::chevronRight)
+            {
+                p.startNewSubPath (c.x - s * 0.11f, c.y - s * 0.24f);
+                p.lineTo (c.x + s * 0.12f, c.y);
+                p.lineTo (c.x - s * 0.11f, c.y + s * 0.24f);
+            }
+            else
+            {
+                p.startNewSubPath (c.x - s * 0.26f, c.y - s * 0.10f);
+                p.lineTo (c.x, c.y + s * 0.14f);
+                p.lineTo (c.x + s * 0.26f, c.y - s * 0.10f);
+            }
+
+            g.strokePath (p, stroke);
+            break;
+        }
+        case Icon::waveReverse:
+        {
+            const float bars[] { 0.26f, 0.48f, 0.86f, 0.42f, 1.0f, 0.62f, 0.74f, 0.30f };
+            const float bw = s * 0.08f;
+            const float gap = bw * 0.9f;
+            const float arrowW = s * 0.46f;
+            const float total = 8.0f * bw + 7.0f * gap + arrowW;
+            float x = c.x - total * 0.5f;
+
+            for (const float height : bars)
+            {
+                const float hh = s * height;
+                g.fillRoundedRectangle (x, c.y - hh * 0.5f, bw, hh, bw * 0.5f);
+                x += bw + gap;
+            }
+
+            juce::Path tri;
+            tri.addTriangle (x + arrowW, c.y - s * 0.24f, x + arrowW, c.y + s * 0.24f, x, c.y);
+            g.fillPath (tri);
+            break;
+        }
+        case Icon::none:
+        default:
+            break;
+    }
+}
+
 }
 
 //==============================================================================
@@ -509,6 +632,16 @@ void VortexGhostButton::setFlat (bool shouldBeFlat)
     repaint();
 }
 
+void VortexGhostButton::setIcon (Icon newIcon, bool drawLabel)
+{
+    if (icon == newIcon && drawIconLabel == drawLabel)
+        return;
+
+    icon = newIcon;
+    drawIconLabel = drawLabel;
+    repaint();
+}
+
 void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
 {
     const bool enabled = isEnabled();
@@ -597,9 +730,39 @@ void VortexGhostButton::paintButton (juce::Graphics& g, bool, bool)
                                    : onyx::line.interpolatedWith (onyx::muted, 0.55f * hover));
         g.drawRoundedRectangle (body.reduced (0.5f), corner, 1.0f);
 
-        g.setColour (accentOutline ? onyx::white : onyx::text.interpolatedWith (onyx::white, 0.8f * hover));
-        g.setFont (onyx::uiFont (10.0f, true, 0.08f));
-        g.drawText (getButtonText().toUpperCase(), body, juce::Justification::centred, false);
+        const auto labelColour = accentOutline ? onyx::white : onyx::text.interpolatedWith (onyx::white, 0.8f * hover);
+        const auto labelFont = onyx::uiFont (10.0f, true, 0.08f);
+        const auto label = getButtonText().toUpperCase();
+        g.setColour (labelColour);
+        g.setFont (labelFont);
+
+        if (icon != Icon::none)
+        {
+            const float iconSize = std::max (8.0f, std::min (20.0f, std::min (body.getHeight() - 6.0f,
+                                                                             body.getWidth() - 4.0f)));
+
+            if (! drawIconLabel || label.isEmpty())
+            {
+                drawGhostIcon (g, icon, body.withSizeKeepingCentre (iconSize, iconSize), labelColour);
+            }
+            else
+            {
+                const float textW = onyx::textWidth (labelFont, label);
+                const float contentW = iconSize + 6.0f + textW;
+                const float startX = body.getCentreX() - contentW * 0.5f;
+                drawGhostIcon (g, icon, { startX, body.getCentreY() - iconSize * 0.5f, iconSize, iconSize },
+                               labelColour);
+                g.setColour (labelColour);
+                g.setFont (labelFont);
+                g.drawText (label, juce::Rectangle<float> (startX + iconSize + 6.0f, body.getY(),
+                                                           textW + 6.0f, body.getHeight()),
+                            juce::Justification::centredLeft, false);
+            }
+        }
+        else
+        {
+            g.drawText (label, body, juce::Justification::centred, false);
+        }
     }
 
     if (fade)
